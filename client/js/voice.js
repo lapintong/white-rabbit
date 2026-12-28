@@ -1,7 +1,7 @@
 // Calls. Every participant connects straight to every other one, and the server only passes on the setup messages.
 import { heard, tr } from './i18n.js';
 import { openSignal, sealSignal } from './crypto.js';
-import { audioContext, openMic } from './mic.js';
+import { audioContext, openMic, recordMic } from './mic.js';
 import { SCALES, adjust, screenBitrate, steady } from './steady.js';
 import { emit, findChannel, getToken, on, prefs, sendLive, server, state, toast, update } from './store.js';
 
@@ -285,8 +285,9 @@ setInterval(async () => {
 let switching = Promise.resolve();
 /** Switch microphone, or open it with other settings, in the middle of a call or a test. */
 export const restartMic = () => (switching = switching.then(reopenMic));
+on('mic.reopen', () => restartMic());
 async function reopenMic() {
-  if (testing) { stopTest(); await testMic(); }
+  if (testing && testing.kind !== 'record') { const again = testing.kind === 'play' ? playTake : testMic; stopTest(); await again(); }
   if (!call.channelId) return;
   const { channelId } = call;
   let next;
@@ -313,13 +314,14 @@ async function reopenMic() {
 }
 
 /** Plays the microphone back to its owner, just as others would hear it. */
-export async function testMic() {
+export const testMic = () => hearSelf('live');
+async function hearSelf(kind) {
   if (testing) return;
-  const turn = testing = { el: new Audio() };
+  const turn = testing = { kind, el: new Audio() };
   applyMute();
   update();
   try {
-    const own = await openMic();
+    const own = await openMic(kind === 'play' ? take.blob : undefined);
     if (testing !== turn) return own.close();
     turn.input = own;
     turn.el.srcObject = own.stream;
@@ -328,21 +330,59 @@ export async function testMic() {
   } catch (e) {
     if (testing !== turn) return; // it was stopped before it began
     stopTest();
+    toast(kind === 'play' ? tr("The recording can't be played.") : mediaProblem(navigator.mediaDevices ? e : {}, tr('microphone')), true);
+  }
+}
+/* A recording to compare settings with. It is kept in memory only, until the voice settings are closed. */
+const LONGEST = 60; // seconds
+let take = null;
+export const currentTake = () => take;
+export const recorded = () => (testing?.since ? Math.min(LONGEST, Math.floor((performance.now() - testing.since) / 1000)) : 0);
+export async function recordTake() {
+  stopTest();
+  take = null;
+  const turn = testing = { kind: 'record', el: new Audio() }, { noise, denoise } = prefs;
+  applyMute();
+  update();
+  try {
+    const recorder = await recordMic();
+    if (testing !== turn) return recorder.close();
+    Object.assign(turn, { input: recorder, recorder, since: performance.now(), light: noise && !denoise, ticking: setInterval(() => (recorded() >= LONGEST ? finishTake() : update()), 250) });
+    update();
+  } catch (e) {
+    if (testing !== turn) return;
+    stopTest();
     toast(mediaProblem(navigator.mediaDevices ? e : {}, tr('microphone')), true);
   }
 }
+/** Ends the recording and plays it. */
+export async function finishTake() {
+  const turn = testing;
+  if (!turn?.recorder || turn.ending) return;
+  turn.ending = true;
+  clearInterval(turn.ticking);
+  const blob = await turn.recorder.finish();
+  if (testing !== turn) return; // the settings were closed
+  stopTest();
+  take = { blob, light: turn.light };
+  await playTake();
+}
+export const playTake = () => take && hearSelf('play');
+export function deleteTake() { stopTest(); take = null; update(); }
 export function stopTest() {
   if (!testing) return;
-  const { el, input: own } = testing;
+  const { el, input: own, ticking } = testing;
+  clearInterval(ticking);
   testing = null;
   el.srcObject = null;
   own?.close();
   applyMute();
   update();
 }
-export const isTesting = () => !!testing;
+/** 'live', 'record' or 'play', or null. */
+export const isTesting = () => testing?.kind ?? null;
 /** Whether there is an open microphone whose level can be shown. */
-export const listening = () => !!testing || (!!mic && !call.mute);
+export const listening = () => (testing ? testing.kind !== 'record' : !!mic && !call.mute);
 
 /* ---------- leaving a stream ---------- */
 

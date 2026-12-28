@@ -68,6 +68,12 @@ try {
   // Voice detection runs in the audio thread, which loads its code by itself.
   assert.equal(await page.evaluate(async () => { const c = new AudioContext(); await c.audioWorklet.addModule('/js/gate-worklet.js'); return new AudioWorkletNode(c, 'gate').numberOfOutputs; }), 1);
   assert.equal(await page.evaluate(async () => { const { STARTERS } = await import('/js/soundboard.js'), files = await Promise.all(STARTERS.map((s) => fetch(s.url))); return files.filter((r) => r.ok && r.headers.get('content-type') === 'audio/mpeg').length; }), 12, 'the app brings its own sounds');
+  // So does strong noise reduction, which is on from the start.
+  assert.ok(await page.evaluate(async () => {
+    const [{ prefs }, { openMic }] = await Promise.all([import('/js/store.js'), import('/js/mic.js')]);
+    (await openMic()).close();
+    return prefs.noise && prefs.denoise;
+  }), 'strong noise reduction starts');
   // Hiding the background works from the app's own files.
   await page.getByRole('button', { name: 'Camera and background' }).click();
   await page.locator('.back', { hasText: 'Arcade' }).click();

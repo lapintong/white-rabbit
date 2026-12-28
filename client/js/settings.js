@@ -4,8 +4,8 @@ import { VERSION } from './version.js';
 import { api, attempt, channelName, desktop, findChannel, fixedLanguage, go, others, prefs, server, set, setPrefs, signOut, signedOut, state, toast, update, upload, written } from './store.js';
 import { Avatar, Dialog, Field, Form, Icon, IconButton, Toggle, closeModal, confirm, copy, html, initials, percent, pickFile, pickImage, useEffect, useRef, useState, when } from './ui.js';
 import { VideoTab } from './camera.js';
-import { applyInput, canListen, chooseKey, stopChoosing, watchLevel } from './mic.js';
-import { applyOutput, call, isTesting, listening, restartMic, stopTest, testMic } from './voice.js';
+import { applyInput, canListen, chooseKey, isPreparing, stopChoosing, watchLevel } from './mic.js';
+import { applyOutput, call, currentTake, deleteTake, finishTake, isTesting, listening, playTake, recordTake, recorded, restartMic, stopTest, testMic } from './voice.js';
 import { changeNumber, deleteAccount, replaceKeys } from './crypto.js';
 import { LONGEST, SOUNDS, setOwn, setWanted, tryOut } from './sounds.js';
 import { CHANNEL_PERMS, P, PERM_GROUPS, permLabel } from './perms.js';
@@ -141,7 +141,7 @@ function AccountTab() {
     <hr /><h3>Delete account</h3><p>Your profile, friends and memberships are erased for good. Messages you sent stay where you sent them, from “Deleted account”.</p>
     <${Form} danger action="Delete my account" onSubmit=${async (f) => { await deleteAccount(f.get('number')); signedOut(); }}><${NumberField} /><//>`;
 }
-const VOICE = { micVolume: 1, output: 1, inputMode: 'voice', autoSense: true, sense: -50, talkKey: { code: 'ControlLeft', name: 'Left Ctrl' }, talkDelay: 200, talkAnywhere: true, noise: true, echo: true, agc: true };
+const VOICE = { micVolume: 1, output: 1, inputMode: 'voice', autoSense: true, sense: -50, talkKey: { code: 'ControlLeft', name: 'Left Ctrl' }, talkDelay: 200, talkAnywhere: true, noise: true, denoise: true, noiseCut: 0.5, nearOnly: false, echo: true, agc: true };
 const Slider = ({ label, hint, show, onInput, ...input }) => html`<${Field} label=${html`${label}<b class="value">${show}</b>`} hint=${hint}><input type="range" ...${input} aria-valuetext=${show} onInput=${(e) => onInput(Number(e.target.value))} /><//>`;
 /** The microphone's level as it is right now. It is drawn directly, because it moves 20 times a second. */
 function Level() {
@@ -166,6 +166,7 @@ function InputMode() {
   return html`<h3>When others hear you</h3>
     <div role="radiogroup" aria-label="When others hear you">${mode('voice', tr('Voice activity'), tr('The microphone opens by itself when you speak.'))}${mode('push', tr('Push to talk'), tr('The microphone is only open while you hold a key.'))}</div>
     ${prefs.inputMode === 'voice' ? html`<${Toggle} label="Find the sensitivity automatically" hint="Follows how loud your room is." checked=${prefs.autoSense} onChange=${(v) => put({ autoSense: v })} />
+      ${prefs.autoSense && html`<${Toggle} label="Ignore quieter voices" hint="Keeps out a TV or people behind you while you are silent. If you speak much more softly than usual, you may not be heard for a moment." checked=${prefs.nearOnly} onChange=${(v) => put({ nearOnly: v })} />`}
       ${!prefs.autoSense && html`<${Slider} label="Sensitivity" show=${prefs.sense <= -100 ? tr('Always open') : `${prefs.sense} dB`} min="-100" max="0" step="1" value=${prefs.sense} onInput=${(v) => put({ sense: v })} hint="Only sound louder than this is sent. Set it just above the noise of your room." />`}`
       : html`<div class="sound-row"><span>Key<small>${choosing ? tr('Press a key or an extra mouse button. Escape cancels.') : tr(prefs.talkKey.name)}</small></span><button type="button" class="btn quiet" disabled=${choosing} onClick=${change}>${choosing ? tr('Waiting for a key…') : tr('Change key')}</button></div>
       ${canListen ? html`<${Toggle} label="Also while another app is in front" hint="For games. Your system then reports every key you press to White Rabbit, only during calls. It ignores all but this one, and never stores or sends them." checked=${prefs.talkAnywhere} onChange=${(v) => put({ talkAnywhere: v })} />`
@@ -180,11 +181,26 @@ function useDevices() {
 }
 const Device = ({ label, kind, name, devices, after }) => html`<${Field} label=${label}><select value=${prefs[name]} onChange=${(e) => { setPrefs({ [name]: e.target.value }); after?.(); }}><option value="">System default</option>
   ${devices.filter((d) => d.kind === kind && d.deviceId && d.deviceId !== 'default').map((d) => html`<option value=${d.deviceId}>${d.label || tr('Unnamed device')}</option>`)}</select><//>`;
+/** The light filter works inside the browser's recording, so only the other two can be compared with one recording. */
+function Recorder() {
+  const doing = isTesting(), take = currentTake(), time = (s) => `0:${String(s).padStart(2, '0')}`.replace('0:60', '1:00');
+  return html`<div class="recorder"><div>${doing === 'record' ? html`<button type="button" class="btn danger" onClick=${finishTake}>Stop and listen</button><span role="timer">${time(recorded())} / 1:00</span>`
+    : html`${take && html`<button type="button" class="btn" onClick=${doing === 'play' ? stopTest : playTake}>${doing === 'play' ? tr('Stop playing') : tr('Play the recording')}</button>`}<button type="button" class="btn quiet" onClick=${recordTake}>${take ? tr('Record again') : tr('Record your voice')}</button>${take && html`<button type="button" class="link" onClick=${deleteTake}>Delete</button>`}`}</div>
+    <p class="muted">${doing === 'record' ? tr("Speak, and make the noises you want removed. A call doesn't hear you now.") : doing === 'play' ? (take.light ? tr('You hear yourself as others would.') : tr('You hear yourself as others would, again and again. Move the slider or choose Off to compare.')) : tr('Up to 1 minute, to hear how you sound to others. The recording stays on this device and is deleted when you leave these settings.')}</p></div>`;
+}
+function NoiseMode() {
+  const now = !prefs.noise ? 'off' : prefs.denoise ? 'strong' : 'light';
+  const pick = (value) => { if (currentTake() && (value === 'light') !== currentTake().light) deleteTake(); setPrefs({ noise: value !== 'off', ...(value !== 'off' && { denoise: value === 'strong' }) }); restartMic(); };
+  const mode = (value, label, hint) => html`<label class="choice"><input type="radio" name="noise" checked=${now === value} onChange=${() => pick(value)} /><span>${label}<small>${hint}</small></span></label>`;
+  return html`<h3>Reduce background noise</h3>
+    <div role="radiogroup" aria-label="Reduce background noise">${mode('strong', tr('Strong'), isPreparing() ? tr('Getting ready…') : tr('Also removes keyboards, mouse clicks and other sudden sounds. All of it happens on this device.'))}${mode('light', tr('Light::noise'), tr("Your browser's own filter, for steady sounds like a fan. It needs the least computing power."))}${mode('off', tr('Off::noise'), tr('For music and instruments.'))}</div>
+    ${now === 'strong' && html`<${Slider} label="How much to remove" show=${percent(prefs.noiseCut)} min="0.1" max="1" step="0.05" value=${prefs.noiseCut} onInput=${(v) => { setPrefs({ noiseCut: v }); applyInput(); }} hint="More makes it quieter around you, but can make your voice sound less natural. Record your voice below to compare." />`}<${Recorder} />`;
+}
 function VoiceTab() {
   const [devices, refresh] = useDevices();
-  useEffect(() => stopTest, []);
-  const testing = isTesting(), reopen = (key) => (v) => { setPrefs({ [key]: v }); restartMic(); };
-  const reset = () => { setPrefs(structuredClone(VOICE)); applyInput(); applyOutput(); restartMic(); toast(tr('Voice settings are back to the original')); };
+  useEffect(() => deleteTake, []);
+  const testing = isTesting() === 'live', reopen = (key) => (v) => { setPrefs({ [key]: v }); restartMic(); };
+  const reset = () => { deleteTake(); setPrefs(structuredClone(VOICE)); applyInput(); applyOutput(); restartMic(); toast(tr('Voice settings are back to the original')); };
   const named = devices.some((d) => d.label);
   return html`${!window.isSecureContext && html`<p class="error">Browsers only allow microphones and cameras on https:// addresses or localhost. The README explains how to turn on HTTPS.</p>`}
     <div class="two"><${Device} label="Microphone" kind="audioinput" name="mic" devices=${devices} after=${restartMic} /><${Device} label="Speaker" kind="audiooutput" name="speaker" devices=${devices} after=${applyOutput} /></div>
@@ -193,9 +209,9 @@ function VoiceTab() {
     ${!named && navigator.mediaDevices && html`<button type="button" class="btn quiet" onClick=${async () => { try { (await navigator.mediaDevices.getUserMedia({ audio: true })).getTracks().forEach((t) => t.stop()); refresh(); } catch { toast(tr('The microphone is blocked or missing.'), true); } }}>Show device names</button>`}
     <div class="mic-test"><button type="button" class=${`btn ${testing ? 'danger' : 'quiet'}`} onClick=${testing ? stopTest : testMic}>${testing ? tr('Stop the test') : tr('Test the microphone')}</button><${Level} /></div>
     <p class="muted">${testing ? tr`You hear yourself as others would.${call.channelId ? tr(" The call doesn't hear you during the test.") : ''}` : listening() ? tr('The bar turns green when others hear you.') : tr('The microphone stays off here until you start a test or join a call.')}</p>
+    <${NoiseMode} />
     <${InputMode} />
     <h3>Sound quality</h3>
-    <${Toggle} label="Reduce background noise" checked=${prefs.noise} onChange=${reopen('noise')} />
     <${Toggle} label="Cancel echo" hint="Keeps others from hearing themselves through your speakers." checked=${prefs.echo} onChange=${reopen('echo')} />
     <${Toggle} label="Even out my loudness" hint="Raises a quiet voice and lowers a loud one." checked=${prefs.agc} onChange=${reopen('agc')} />
     <button type="button" class="link" onClick=${reset}>Reset voice settings</button>`;

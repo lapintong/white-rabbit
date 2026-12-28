@@ -346,6 +346,7 @@ input.number { font-family: 'JetBrains Mono', monospace; text-transform: upperca
 .stream-volume, .no-sound { display: flex; align-items: center; gap: 6px; min-width: 0; padding-right: 9px; border-radius: var(--r); background: #081211c9; color: #fff; font-size: calc(13 * var(--u)); } .no-sound { padding-left: 9px; } .tile-tools .stream-volume .icon-btn { background: none; } .stream-volume input { width: 110px; min-width: 40px; flex: 0 1 auto; } .stream-volume output { width: 4.2ch; text-align: right; }
 .field > span .value { float: right; font-weight: 400; color: var(--soft); }
 .mic-test { display: flex; align-items: center; gap: 14px; margin-top: 12px; } .mic-test .btn { flex: none; }
+.recorder { margin-top: 14px; } .recorder > div { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; } .recorder p { margin-top: 6px; }
 .level { --level: 0%; --from: 0%; position: relative; flex: 1; height: 12px; border-radius: 6px; overflow: hidden; background: var(--raised); } .level::before { content: ''; position: absolute; inset: 0; width: var(--level); background: var(--faint); } .level.open::before { background: var(--ok); } .level::after { content: ''; position: absolute; top: 0; bottom: 0; left: var(--from); width: 2px; background: var(--text); }
 .talk { touch-action: none; user-select: none; -webkit-user-select: none; min-width: 190px; } .talk.on { background: var(--ok); color: #081211; }
 

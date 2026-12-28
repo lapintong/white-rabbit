@@ -50,6 +50,8 @@ const approve = async (p, names) => {
 /** The username follows from the pseudonym: “Ada Moreau” becomes ada_moreau. */
 async function person(name, display, at, waits = true) {
   const ctx = await browser.newContext({ viewport: { width: 1320, height: 820 }, permissions: ['microphone', 'camera', 'clipboard-read', 'clipboard-write'] });
+  // The test microphone beeps. Strong noise reduction, which is on from the start, rightly removes that.
+  await ctx.addInitScript(() => localStorage.getItem('prefs') ?? localStorage.setItem('prefs', '{"denoise":false}'));
   const page = await ctx.newPage();
   watch(page, name);
   await page.goto(base + at);
@@ -643,6 +645,38 @@ try {
   await quiet('the microphone volume is at zero');
   await ben.getByLabel('Microphone volume').fill('1');
   await speaks(true);
+  const noise = ben.getByRole('radiogroup', { name: 'Reduce background noise' });
+  await noise.getByRole('radio', { name: /^Strong/ }).check();
+  // Until the filter has started, the call goes on with the microphone as it was. Changes wait for each other, so after one more it is in use.
+  await ben.evaluate(async () => (await import('/js/voice.js')).restartMic());
+  await ben.getByLabel('How much to remove').fill('1');
+  const sense = ben.locator('.settings label.field', { hasText: /^Sensitivity/ }).locator('input');
+  await sense.fill('-30');
+  await quiet('strong noise reduction removes most of the beeps');
+  assert.ok(await noise.getByRole('radio', { name: /^Strong/ }).isChecked(), 'this device can run it');
+  await ben.getByLabel('How much to remove').fill('0.1');
+  await speaks(true); // removing only a little lets them through again, without opening the microphone again
+  await sense.fill('-60');
+  // A recording is made before noise is removed, so that one recording is enough to compare.
+  const level = () => ben.evaluate(async () => { const { watchLevel } = await import('/js/mic.js'); let most = -100; const stop = watchLevel((d) => { most = Math.max(most, d.level); }); await new Promise((r) => setTimeout(r, 2500)); stop(); return most; });
+  await ben.getByRole('button', { name: 'Record your voice' }).click();
+  await ben.getByRole('timer').getByText('0:03').waitFor();
+  await quiet('the call does not hear a recording');
+  await ben.getByRole('button', { name: 'Stop and listen' }).click();
+  await ben.getByRole('button', { name: 'Stop playing' }).waitFor();
+  await ben.evaluate(async () => { const { watchLevel } = await import('/js/mic.js'); await new Promise((r) => { const stop = watchLevel(() => { stop(); r(); }); }); }); // it is really playing
+  await shot(ben, 'noise');
+  const little = await level();
+  await ben.getByLabel('How much to remove').fill('1');
+  await ben.waitForTimeout(500);
+  const much = await level();
+  assert.ok(little > much + 15, `the slider works on a recording that is playing: ${little} and ${much}`);
+  await quiet('the call does not hear the recording either');
+  await ben.getByRole('button', { name: 'Stop playing' }).click();
+  await ben.getByRole('button', { name: 'Play the recording' }).waitFor();
+  await ben.locator('.recorder').getByRole('button', { name: 'Delete' }).click();
+  await ben.getByRole('button', { name: 'Record your voice' }).waitFor();
+  for (const name of [/^Off/, /^Light/]) { await noise.getByRole('radio', { name }).check(); await ben.waitForTimeout(500); await speaks(true); }
   await ben.getByRole('button', { name: 'Test the microphone' }).click();
   await ben.getByText('You hear yourself as others would.').waitFor();
   await quiet('the call does not hear a test');
@@ -673,6 +707,8 @@ try {
   await ben.getByRole('button', { name: 'Settings', exact: true }).click();
   await ben.getByRole('tab', { name: 'Voice', exact: true }).click();
   await ben.getByRole('button', { name: 'Reset voice settings' }).click();
+  await noise.getByRole('radio', { name: /^Strong/, checked: true }).waitFor(); // the original setting
+  await noise.getByRole('radio', { name: /^Light/ }).check();
   await ben.keyboard.press('Escape');
   await speaks(true);
   for (const p of [ada, ben]) await p.locator('.controls').getByRole('button', { name: 'Leave' }).click();

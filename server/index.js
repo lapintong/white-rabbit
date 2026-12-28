@@ -44,7 +44,7 @@ function serveClient(req, res, pathname) {
   const headers = { ...SECURITY, etag, 'cache-control': 'no-cache', 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream' };
   if (req.headers['if-none-match'] === etag) return res.writeHead(304, headers).end();
   if (req.method === 'HEAD') return res.writeHead(200, headers).end();
-  if (stat.size < 2048 || ['.woff2', '.mp3'].includes(path.extname(file)) || !/\bgzip\b/.test(req.headers['accept-encoding'] ?? '')) {
+  if (stat.size < 2048 || ['.woff2', '.mp3', '.gz'].includes(path.extname(file)) || !/\bgzip\b/.test(req.headers['accept-encoding'] ?? '')) {
     res.writeHead(200, headers);
     return fs.createReadStream(file).pipe(res);
   }

@@ -62,3 +62,30 @@ test('volume, without going over the top', () => {
   run(g, 0.1, 0.5);
   assert.equal(run(g, 0.5, 0.5).out, 0);
 });
+
+test('an even loudness raises a quiet voice and lowers a loud one', () => {
+  for (const peak of [0.02, 0.6]) {
+    const g = new Gate(RATE);
+    g.set({ even: true });
+    run(g, 0.5, 0);
+    const { out } = run(g, 4, peak, 0.5), plain = peak / Math.sqrt(3);
+    assert.ok(peak < 0.1 ? out > plain * 3 : out < plain * 0.5, `${plain} became ${out}`);
+  }
+});
+
+test('a TV behind the user stays out when quieter voices are ignored', () => {
+  const g = new Gate(RATE);
+  g.set({ near: true });
+  run(g, 1, 0.0002);
+  assert.ok(run(g, 3, 0.2).opened < 0.05);
+  run(g, 1, 0.0002);
+  assert.equal(run(g, 10, 0.012).opened, null, 'about 24 decibels quieter');
+  assert.ok(run(g, 1, 0.05).opened < 0.05, 'speaking a bit more softly still works');
+  run(g, 1, 0.0002);
+  let heard = false;
+  for (let i = 0; i < 120 && !heard; i++) { heard = run(g, 0.5, 0.012).opened !== null; run(g, 0.7, 0.0002); }
+  assert.ok(heard, 'after a while, a soft voice counts again');
+  g.set({ near: false });
+  run(g, 1, 0.0002);
+  assert.ok(run(g, 1, 0.012).opened < 0.05, 'without the option it is heard right away');
+});

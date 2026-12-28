@@ -2,8 +2,8 @@
 import { tr } from './i18n.js';
 import { colorIn, guild, inVoice, nameIn, prefs, setPrefs, state } from './store.js';
 import { Avatar, Icon, IconButton, html, openModal, percent, useEffect, useRef, useState } from './ui.js';
-import { hold, talking } from './mic.js';
-import { answerDirect, applyOutput, boardOf, call, connectionTo, isDirect, isOffered, isWatching, join, leave, streamOf, toggleDeaf, toggleMute, stopScreen, watch, watched } from './voice.js';
+import { hold, isPreparing, talking } from './mic.js';
+import { answerDirect, applyOutput, boardOf, call, connectionTo, isDirect, isOffered, isWatching, join, leave, restartMic, streamOf, toggleDeaf, toggleMute, stopScreen, watch, watched } from './voice.js';
 import { CameraDialog, camButton } from './camera.js';
 import { openProfile } from './members.js';
 import { ShareDialog } from './share.js';
@@ -37,6 +37,7 @@ export function Controls() {
   return html`<div class="controls">
     ${prefs.inputMode === 'push' && html`<${TalkButton} />`}
     <${IconButton} icon=${call.mute ? 'micoff' : 'mic'} label=${call.mute ? tr('Unmute') : tr('Mute')} danger=${call.mute} onClick=${toggleMute} />
+    <${IconButton} icon="audiolines" label=${isPreparing() ? tr('Noise reduction is starting…') : tr('Reduce background noise')} on=${prefs.noise} disabled=${isPreparing()} onClick=${() => { setPrefs({ noise: !prefs.noise }); restartMic(); }} />
     <${IconButton} icon=${call.deaf ? 'deaf' : 'ear'} label=${call.deaf ? tr('Undeafen') : tr('Deafen')} danger=${call.deaf} onClick=${toggleDeaf} />
     ${state.config.camera && html`<${IconButton} icon=${call.cam ? 'cam' : 'camoff'} label=${call.starting ? tr('Starting camera…') : call.cam ? tr('Turn camera off') : tr('Turn camera on')} on=${!!call.cam} disabled=${call.starting} onClick=${camButton} /><${IconButton} icon="image" label="Camera and background" onClick=${() => openModal(CameraDialog)} />`}
     ${state.config.screen && html`<${IconButton} icon=${call.screen ? 'screenoff' : 'screen'} label=${call.screen ? tr('Stop sharing') : tr('Stream your screen')} on=${!!call.screen} onClick=${() => (call.screen ? stopScreen() : openModal(ShareDialog))} />`}
