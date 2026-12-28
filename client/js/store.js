@@ -28,7 +28,7 @@ export const set = (patch) => { Object.assign(state, patch); update(); };
 
 /* ---------- saved preferences ---------- */
 
-const PREFS = { theme: 'dark', look: TEMPLATES[0], looks: [], wallpaper: false, compact: false, sounds: true, muted: [], lastChannel: {}, mic: '', speaker: '', camera: '', noise: true, echo: true, agc: true, micVolume: 1, output: 1, inputMode: 'voice', autoSense: true, sense: -50, talkKey: { code: 'ControlLeft', name: 'Left Ctrl' }, talkDelay: 200, talkAnywhere: true,
+const PREFS = { theme: 'dark', look: TEMPLATES[0], looks: [], wallpaper: false, compact: false, sounds: true, muted: [], lastChannel: {}, mic: '', speaker: '', camera: '', noise: true, denoise: true, noiseCut: 0.5, nearOnly: false, echo: true, agc: true, micVolume: 1, output: 1, inputMode: 'voice', autoSense: true, sense: -50, talkKey: { code: 'ControlLeft', name: 'Left Ctrl' }, talkDelay: 200, talkAnywhere: true,
   lang: 'auto', volumes: {}, streams: {}, board: 0.6, soundVolumes: {}, ownSounds: {}, silent: [],
   cam: { height: 720, fps: 30, background: 'none', mirror: true, preview: true }, camOwn: [],
   share: { mic: true, sound: true, height: 1080, fps: 60, style: 'motion', hardware: true } };

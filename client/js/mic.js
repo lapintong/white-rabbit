@@ -1,27 +1,98 @@
 // The microphone, from the device to what others hear: its volume, voice detection and push to talk.
 import { heard, tr } from './i18n.js';
-import { desktop, on, prefs, toast, update } from './store.js';
+import { desktop, emit, on, prefs, setPrefs, toast, update } from './store.js';
 
 let audio = null, loaded = null;
 export const audioContext = () => { audio ??= new AudioContext(); audio.resume(); return audio; };
 
-const rules = () => ({ deviceId: prefs.mic || undefined, echoCancellation: prefs.echo, noiseSuppression: prefs.noise, autoGainControl: prefs.agc });
+// The browser's own filter and loudness control work before the noise canceller and would only make its work harder.
+const rules = (cleaner) => ({ deviceId: prefs.mic || undefined, echoCancellation: prefs.echo, noiseSuppression: prefs.noise && !cleaner, autoGainControl: prefs.agc && !cleaner });
 const inputs = new Set(), watchers = new Set();
 let held = false;
-const settings = () => ({ volume: prefs.micVolume, mode: prefs.inputMode, auto: prefs.autoSense, sense: prefs.sense, delay: prefs.talkDelay / 1000, held });
+const settings = () => ({ volume: prefs.micVolume, mode: prefs.inputMode, auto: prefs.autoSense, sense: prefs.sense, delay: prefs.talkDelay / 1000, near: prefs.nearOnly, held });
 
-/** Opens the microphone. `stream` is what others should hear. Fails like getUserMedia does. */
-export async function openMic() {
-  const raw = await navigator.mediaDevices.getUserMedia({ audio: rules() }), track = raw.getAudioTracks()[0];
+let preparing = 0;
+const isStrong = () => prefs.noise && prefs.denoise;
+/** Whether the noise canceller is being loaded. */
+export const isPreparing = () => preparing > 0;
+/** How much noise is removed, in decibels: while someone speaks, and on top of that in pauses. */
+const limits = () => ({ type: 'limits', speech: prefs.noiseCut * 50, pause: 20 * Math.min(1, prefs.noiseCut * 2) });
+/** Noise cancelling runs on this device. It has a sound engine of its own, because starting it would interrupt all other sound. */
+async function openCleaner() {
+  const c = new AudioContext({ sampleRate: 48000 });
+  let cleaner;
+  preparing++;
+  update();
+  try {
+    c.resume();
+    const { createDeepFilterNetAudioWorklet } = await import('../vendor/deepfilternet/deepfilternet.js');
+    [cleaner] = await Promise.all([createDeepFilterNetAudioWorklet(c, { onOverload: tooSlow }), c.audioWorklet.addModule('/js/gate-worklet.js')]);
+    await cleaner.ready;
+    return { context: c, node: cleaner.node, close() { cleaner.dispose(); c.close(); } };
+  } catch (e) {
+    cleaner?.dispose();
+    c.close();
+    throw e;
+  } finally { preparing--; update(); }
+}
+function giveUp(why) {
+  setPrefs({ denoise: false });
+  toast(why, true);
+}
+function tooSlow() {
+  if (!isStrong()) return;
+  giveUp(tr('This device is too slow for strong noise reduction. The light one is on instead.'));
+  emit('mic.reopen');
+}
+
+/** Records the microphone before any noise is removed by this app. The recording stays in memory. Fails like getUserMedia does. */
+export async function recordMic() {
+  const raw = await navigator.mediaDevices.getUserMedia({ audio: rules(isStrong()) }), parts = [];
+  const exact = 'audio/webm;codecs=pcm', recorder = new MediaRecorder(raw, MediaRecorder.isTypeSupported(exact) ? { mimeType: exact } : { audioBitsPerSecond: 256_000 });
+  recorder.ondataavailable = (e) => parts.push(e.data);
+  recorder.start();
+  const end = () => raw.getTracks().forEach((t) => t.stop());
+  return {
+    finish: () => new Promise((done) => { recorder.onstop = () => { end(); done(new Blob(parts, { type: recorder.mimeType })); }; if (recorder.state === 'inactive') recorder.onstop(); else recorder.stop(); }),
+    close() { if (recorder.state !== 'inactive') recorder.stop(); end(); },
+  };
+}
+
+/** Opens the microphone, or a recording of it, which repeats. `stream` is what others should hear. Fails like getUserMedia does. */
+export async function openMic(recording) {
+  let cleaner = null;
+  if (isStrong() && navigator.mediaDevices) {
+    try { cleaner = await openCleaner(); } catch (e) {
+      console.info('noise cancelling did not start', e);
+      giveUp(tr("Strong noise reduction couldn't start. The light one is on instead."));
+    }
+  }
+  let raw = null, sound = null;
+  try {
+    if (recording) sound = await (cleaner?.context ?? audioContext()).decodeAudioData(await recording.arrayBuffer());
+    else raw = await navigator.mediaDevices.getUserMedia({ audio: rules(cleaner) });
+  } catch (e) { cleaner?.close(); throw e; }
+  const track = raw?.getAudioTracks()[0];
   let source, node, out;
   try {
-    const c = audioContext();
-    await (loaded ??= c.audioWorklet.addModule('/js/gate-worklet.js'));
-    source = c.createMediaStreamSource(raw);
+    const c = cleaner?.context ?? audioContext();
+    if (!cleaner) await (loaded ??= c.audioWorklet.addModule('/js/gate-worklet.js'));
+    if (sound) { source = Object.assign(c.createBufferSource(), { buffer: sound, loop: true }); source.start(); }
+    else source = c.createMediaStreamSource(raw);
     node = new AudioWorkletNode(c, 'gate', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 1, channelCountMode: 'explicit' });
     out = new MediaStreamAudioDestinationNode(c, { channelCount: 1 });
-    source.connect(node).connect(out);
+    if (cleaner) source.connect(cleaner.node).connect(node);
+    else source.connect(node);
+    node.connect(out);
   } catch (e) {
+    if (recording) { cleaner?.close(); throw e; }
+    if (cleaner) { // Firefox can't bring a microphone of another rate into this sound engine
+      console.info('noise cancelling can not use this microphone', e);
+      cleaner.close();
+      track.stop();
+      giveUp(tr("Strong noise reduction doesn't work with this microphone in this browser. The light one is on instead."));
+      return openMic();
+    }
     console.info('the microphone is used as it is', e);
     loaded = node = null;
     toast(tr("This browser can't change the microphone's volume or detect your voice. Push to talk still works."), true);
@@ -30,18 +101,24 @@ export async function openMic() {
   const input = {
     stream: node ? out.stream : raw,
     apply() {
-      node?.port.postMessage(settings());
+      cleaner?.node.port.postMessage(limits());
+      node?.port.postMessage({ ...settings(), ...(recording && prefs.inputMode === 'push' && { held: true }), even: !!cleaner && prefs.agc });
       // Without the gate, push to talk has to switch the microphone itself.
-      track.enabled = !muted && (!!node || prefs.inputMode !== 'push' || held);
+      if (track) track.enabled = !muted && (!!node || prefs.inputMode !== 'push' || held);
       if (node) out.stream.getAudioTracks()[0].enabled = !muted;
     },
-    mute(value) { muted = value; input.apply(); },
+    mute(value) {
+      muted = value;
+      input.apply();
+      cleaner?.context[muted ? 'suspend' : 'resume'](); // it has nothing to do then, so it shouldn't use the processor
+    },
     close() {
       inputs.delete(input);
       listen();
       node?.port.postMessage('stop');
       source?.disconnect();
-      for (const t of [track, ...input.stream.getTracks()]) t.stop();
+      cleaner?.close();
+      for (const t of [...raw?.getTracks() ?? [], ...input.stream.getTracks()]) t.stop();
     },
   };
   if (node) node.port.onmessage = ({ data }) => { if ([...inputs].at(-1) === input) for (const fn of watchers) fn(data); };

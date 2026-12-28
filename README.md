@@ -192,7 +192,14 @@ Under Settings, Voice:
   - A Mac asks you to allow it under Privacy & Security, Accessibility.
   - On Windows, it doesn't work while a program that runs as administrator is in front. On Linux with Wayland, many apps keep their keys to themselves.
 - **Test the microphone** plays your voice back to you, with all of these settings. Others in a call don't hear the test.
-- **Noise reduction, echo cancellation and even loudness** can be turned off one by one.
+- **Reduce background noise:** strong, light or off. Calls have a button for it too.
+  - Strong is the default. It removes keyboards, mouse clicks, creaking doors, breathing and fans, also while you speak. It delays your voice by about 0.07 seconds and used about a quarter of one processor core on our test machine. If your device is too slow for it, the app says so and switches to light.
+  - With strong, a slider sets how much is removed. You can move it during a call or a microphone test and hear the difference at once.
+  - **Record your voice** for up to a minute and play it back with the slider at different levels. The recording is kept in memory on your device only, and is gone when you leave the voice settings. A call doesn't hear you meanwhile.
+  - Light is the browser's own filter, for steady sounds like a fan.
+  - No filter here can tell your voice from other voices, such as a TV. **Ignore quieter voices** keeps those out while you are silent, as long as they are clearly quieter than you. While you speak, they are heard too.
+  - Strong uses the open source DeepFilterNet3, which is included in the app and contacts nobody. In a browser, its first use loads about 12 MB from your server.
+- **Echo cancellation and even loudness** can be turned off one by one.
 
 All of it happens on your device. Sound that the settings hold back is never sent.
 
