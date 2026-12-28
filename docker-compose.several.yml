@@ -1,0 +1,40 @@
+# Several White Rabbit servers on one computer, behind one Caddy that handles all certificates.
+#   FRIENDS_DOMAIN=friends.example.com CLUB_DOMAIN=club.example.com docker compose -f docker-compose.several.yml up -d
+# To add another: copy a server block, give it a new name, volume and call port, and add its line to Caddy's list.
+x-server: &server
+  image: ghcr.io/lapintong/white-rabbit
+  build: .
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+services:
+  friends:
+    <<: *server
+    environment: { INSTANCE_NAME: Friends, STUN_PORT: 3478, DOMAIN: "${FRIENDS_DOMAIN}" }
+    ports: ["3478:3478/udp"] # the same number in all three places
+    volumes: [friends:/data]
+  club:
+    <<: *server
+    environment: { INSTANCE_NAME: Club, STUN_PORT: 3479, DOMAIN: "${CLUB_DOMAIN}" }
+    ports: ["3479:3479/udp"]
+    volumes: [club:/data]
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    configs: [{ source: caddyfile, target: /etc/caddy/Caddyfile }]
+    volumes: [caddy:/data]
+configs:
+  caddyfile:
+    content: |
+      ${FRIENDS_DOMAIN:?Set FRIENDS_DOMAIN} {
+        reverse_proxy friends:8080
+      }
+      ${CLUB_DOMAIN:?Set CLUB_DOMAIN} {
+        reverse_proxy club:8080
+      }
+volumes:
+  friends:
+  club:
+  caddy:

@@ -1,0 +1,26 @@
+# One White Rabbit server with its certificate handled for you.
+# Set DOMAIN to your address, then: docker compose up -d
+# For several servers on one computer, see docker-compose.several.yml.
+services:
+  white-rabbit:
+    image: ghcr.io/lapintong/white-rabbit
+    build: .
+    restart: unless-stopped
+    environment:
+      INSTANCE_NAME: ${INSTANCE_NAME:-White Rabbit}
+      DOMAIN: ${DOMAIN}
+      STUN_PORT: ${STUN_PORT:-3478}
+    volumes: [data:/data]
+    ports: ["${STUN_PORT:-3478}:${STUN_PORT:-3478}/udp"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${DOMAIN:?Set DOMAIN to your address, for example chat.example.com} --to white-rabbit:8080
+    ports: ["80:80", "443:443"]
+    volumes: [caddy:/data]
+volumes:
+  data:
+  caddy:

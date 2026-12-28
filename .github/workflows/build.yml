@@ -1,0 +1,177 @@
+# Builds and publishes a release. Raise the versions first, then start it from the Actions tab.
+name: Build downloads
+on:
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  # Every release needs a new server version, and an app that fits it.
+  versions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: { server: '${{ steps.check.outputs.server }}', app: '${{ steps.check.outputs.app }}' }
+    steps:
+      - name: Get the code # actions/checkout can't read repositories that use SHA-256
+        shell: bash
+        env: { TOKEN: '${{ github.token }}' }
+        run: |
+          git init -q --object-format=sha256 .
+          git fetch -q --depth 1 "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v6
+        with: { node-version: 24 }
+      - id: check
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          last=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=1" --jq '.[0].tag_name // empty')
+          [ -z "$last" ] || git fetch -q --depth 1 "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" "refs/tags/$last:refs/tags/$last"
+          node scripts/release.js "$last"
+      - name: The key that signs updates is there and is the right one
+        env: { SIGNING_KEY: '${{ secrets.SIGNING_KEY }}' }
+        run: node scripts/sign-release.js --check
+  desktop:
+    needs: versions
+    strategy:
+      fail-fast: false
+      matrix: { os: [ubuntu-latest, windows-latest, macos-latest] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - name: Get the code # actions/checkout can't read repositories that use SHA-256
+        shell: bash
+        env: { TOKEN: '${{ github.token }}' }
+        run: |
+          git init -q --object-format=sha256 .
+          git fetch -q --depth 1 "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v6
+        with: { node-version: 24 }
+      - run: npm ci
+      - run: npm ci
+        working-directory: desktop
+      - run: npm run prepare-client
+        working-directory: desktop
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a npm run test:desktop
+      - if: runner.os != 'Linux'
+        run: npm run test:desktop
+      - run: npm run dist
+        working-directory: desktop
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop-${{ runner.os }}
+          path: |
+            dist/*.exe
+            dist/*.dmg
+            dist/*.AppImage
+            dist/*.deb
+          if-no-files-found: error
+  server:
+    needs: versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Get the code # actions/checkout can't read repositories that use SHA-256
+        shell: bash
+        env: { TOKEN: '${{ github.token }}' }
+        run: |
+          git init -q --object-format=sha256 .
+          git fetch -q --depth 1 "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v6
+        with: { node-version: 24 }
+      - run: npm ci
+      - run: npm run package:server
+      # One download for each system, as it is and not packed a second time.
+      - uses: actions/upload-artifact@v7
+        with: { path: 'dist/white-rabbit-server-${{ needs.versions.outputs.server }}-windows-x64.zip', archive: false, if-no-files-found: error }
+      - uses: actions/upload-artifact@v7
+        with: { path: 'dist/white-rabbit-server-${{ needs.versions.outputs.server }}-windows-arm64.zip', archive: false, if-no-files-found: error }
+      - uses: actions/upload-artifact@v7
+        with: { path: 'dist/white-rabbit-server-${{ needs.versions.outputs.server }}-linux-x64.tar.gz', archive: false, if-no-files-found: error }
+      - uses: actions/upload-artifact@v7
+        with: { path: 'dist/white-rabbit-server-${{ needs.versions.outputs.server }}-linux-arm64.tar.gz', archive: false, if-no-files-found: error }
+      - uses: actions/upload-artifact@v7
+        with: { path: 'dist/white-rabbit-server-${{ needs.versions.outputs.server }}-mac-arm64.tar.gz', archive: false, if-no-files-found: error }
+      - uses: actions/upload-artifact@v7
+        with: { path: 'dist/white-rabbit-server-${{ needs.versions.outputs.server }}-mac-x64.tar.gz', archive: false, if-no-files-found: error }
+  docker:
+    needs: versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions: { contents: read, packages: write }
+    steps:
+      - name: Get the code # actions/checkout can't read repositories that use SHA-256
+        shell: bash
+        env: { TOKEN: '${{ github.token }}' }
+        run: |
+          git init -q --object-format=sha256 .
+          git fetch -q --depth 1 "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - run: docker buildx build --load -t white-rabbit .
+      - name: The image starts and answers
+        run: |
+          docker run -d --name test --read-only --cap-drop ALL -v wr:/data -p 127.0.0.1:8080:8080 white-rabbit
+          for i in $(seq 20); do curl -fs http://127.0.0.1:8080/api/info && exit 0; sleep 1; done
+          docker logs test; exit 1
+      - uses: docker/login-action@v4
+        with: { registry: ghcr.io, username: '${{ github.actor }}', password: '${{ github.token }}' }
+      - run: docker buildx build --push --platform linux/amd64,linux/arm64 -t "ghcr.io/${GITHUB_REPOSITORY,,}:latest" -t "ghcr.io/${GITHUB_REPOSITORY,,}:${{ needs.versions.outputs.server }}" .
+  # Starts the finished downloads and looks for the process by its name.
+  server-runs:
+    needs: [versions, server]
+    strategy: { fail-fast: false, matrix: { include: [{ os: ubuntu-latest, file: linux-x64.tar.gz }, { os: macos-latest, file: mac-arm64.tar.gz }, { os: windows-latest, file: windows-x64.zip }] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { name: 'white-rabbit-server-${{ needs.versions.outputs.server }}-${{ matrix.file }}', skip-decompress: true }
+      - if: runner.os != 'Windows'
+        run: |
+          tar -xzf white-rabbit-server-*.tar.gz && cd white-rabbit-server-*/ && ./white-rabbit version
+          ./start-server.sh > out.log 2>&1 &
+          for i in $(seq 30); do curl -fs http://localhost:8080/api/info && break; sleep 1; done
+          ps -A -o pid,comm,args | grep '[w]hiterabbit'
+          test "$(ps -A -o args | grep -c '^[^ ]*whiterabbitserver')" -ge 2
+          curl -fs http://localhost:8080/api/info
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Expand-Archive (Get-Item white-rabbit-server-*.zip).FullName . ; cd white-rabbit-server-windows-x64
+          $signature = Get-AuthenticodeSignature whiterabbitserver.exe
+          $signature | Format-List Status, @{ n = 'By'; e = { $_.SignerCertificate.Subject } }
+          if ($signature.Status -ne 'Valid') { throw 'The signature is no longer valid' }
+          Start-Process cmd.exe -ArgumentList '/c', 'white-rabbit.cmd', 'start' -WindowStyle Hidden
+          foreach ($i in 1..30) { try { Invoke-RestMethod http://localhost:8080/api/info; break } catch { Start-Sleep 1 } }
+          Get-Process whiterabbitserver | Format-Table Id, ProcessName, Description
+          if (@(Get-Process whiterabbitserver).Count -lt 2) { throw 'The processes have another name' }
+          if ((Invoke-WebRequest http://localhost:8080/api/info).StatusCode -ne 200) { throw 'The server does not answer' }
+
+  release:
+    needs: [versions, desktop, server, server-runs]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions: { contents: write, actions: read }
+    env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}', SERVER: '${{ needs.versions.outputs.server }}', APP: '${{ needs.versions.outputs.app }}' }
+    steps:
+      - name: Get the code # actions/checkout can't read repositories that use SHA-256
+        shell: bash
+        env: { TOKEN: '${{ github.token }}' }
+        run: |
+          git init -q --object-format=sha256 .
+          git fetch -q --depth 1 "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v6
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@v8
+        with: { path: files, pattern: 'desktop-*', merge-multiple: true }
+      - uses: actions/download-artifact@v8
+        with: { path: files, pattern: 'white-rabbit-server-*', merge-multiple: true, skip-decompress: true }
+      - name: Sign the list of files, so that servers and apps can update themselves
+        env: { SIGNING_KEY: '${{ secrets.SIGNING_KEY }}' }
+        run: node scripts/sign-release.js files
+      - name: Offer all files on one page, with checksums
+        run: |
+          cd files && ls -l && sha256sum * | tee SHA256SUMS.txt
+          gh release create "v$SERVER" --target "$GITHUB_SHA" --title "White Rabbit server $SERVER, app $APP" --notes "Server $SERVER and app $APP belong together and were tested with each other. Pick the files for your system: white-rabbit-server is for the computer that runs the server, white-rabbit-app for everyone who uses it. Browsers need no download. SHA256SUMS.txt lets you check that a file arrived unchanged." *

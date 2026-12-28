@@ -1,0 +1,828 @@
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
+import dgram from 'node:dgram';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import WebSocket from 'ws';
+import { clean, cleanSound } from '../client/js/clean.js';
+import { VERSION as APP, tooOld } from '../client/js/version.js';
+import { judge } from '../server/judge.js';
+import { isPublic } from '../server/lan.js';
+import { viewersOf } from '../client/js/perms.js';
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'white-rabbit-'));
+let server, base, owner;
+
+function boot(env = {}) {
+  return new Promise((resolve, reject) => {
+    const p = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', fileURLToPath(new URL('../server/index.js', import.meta.url))],
+      { env: { ...process.env, PORT: '0', HOST: '127.0.0.1', DATA_DIR: dir, RATE_LIMITS: 'off', STUN_PORT: '34780', REGISTRATION: 'open', ...env } });
+    p.stderr.pipe(process.stderr);
+    p.stdout.on('data', (d) => { const m = /localhost:(\d+)/.exec(d); if (m) resolve([p, `http://127.0.0.1:${m[1]}`]); });
+    p.on('exit', (c) => reject(new Error(`server exited ${c}`)));
+  });
+}
+
+/** The file appears a moment before the code is in it. */
+async function ownerCode(data) {
+  for (let i = 0; i < 250; i++) {
+    const code = fs.existsSync(path.join(data, 'owner-code.txt')) && fs.readFileSync(path.join(data, 'owner-code.txt'), 'utf8').trim();
+    if (code) return code;
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  throw new Error('no owner code');
+}
+
+class User {
+  constructor(token) { this.token = token; this.events = []; }
+  async call(method, url, body, status = 200) {
+    const res = await fetch(base + '/api' + url, {
+      method, headers: { authorization: `Bearer ${this.token}`, 'content-type': 'application/json' }, body: body && JSON.stringify(body),
+    });
+    const data = await res.json();
+    assert.equal(res.status, status, `${method} ${url}: ${JSON.stringify(data)}`);
+    return data;
+  }
+  get = (u, s) => this.call('GET', u, null, s);
+  post = (u, b, s) => this.call('POST', u, b ?? {}, s);
+  put = (u, b, s) => this.call('PUT', u, b ?? {}, s);
+  patch = (u, b, s) => this.call('PATCH', u, b, s);
+  del = (u, s) => this.call('DELETE', u, null, s);
+  async connect() {
+    this.ws = new WebSocket(base.replace('http', 'ws') + '/gateway');
+    this.ws.on('message', (m) => this.events.push(JSON.parse(m)));
+    await new Promise((r) => this.ws.on('open', r));
+    this.send('identify', { token: this.token });
+    this.ready = await this.wait('ready');
+    this.id = this.ready.me.id;
+    return this;
+  }
+  send(t, d) { this.ws.send(JSON.stringify({ t, d })); }
+  async wait(t, match = () => true) {
+    for (let i = 0; i < 100; i++) {
+      const at = this.events.findIndex((e) => e.t === t && match(e.d));
+      if (at >= 0) return this.events.splice(at, 1)[0].d;
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    throw new Error(`no ${t} event`);
+  }
+  async quiet(t, match = () => true) {
+    await new Promise((r) => setTimeout(r, 80));
+    assert.ok(!this.events.some((e) => e.t === t && match(e.d)), `unexpected ${t}`);
+  }
+}
+/** Shaped like an encrypted message. The real encryption is covered by e2e.js. */
+const seal = (text) => ({ algorithm: 'm.megolm.v1.aes-sha2', ciphertext: text, session_id: 's', sender_key: 'k', device_id: 'd' });
+let n = 0;
+const newLogin = () => crypto.randomBytes(32).toString('base64url');
+const auth = (p, body) => fetch(`${base}/api/auth/${p}`, { method: 'POST', body: JSON.stringify(body) });
+async function user(name = `user${++n}`, extra = {}) {
+  const login = newLogin(), res = await auth('register', { login, pseudonym: name, ...extra });
+  const { token, deviceId } = await res.json();
+  const u = await new User(token).connect();
+  u.deviceId = deviceId;
+  u.name = name;
+  u.login = login;
+  return u;
+}
+async function guild(owner, ...others) {
+  const { id } = await owner.post('/guilds', { name: 'Test' });
+  for (const o of others) await o.post(`/invites/${(await owner.post(`/guilds/${id}/invites`)).code}`);
+  const g = await latest(owner, id);
+  return { id, text: g.channels.find((c) => c.type === 'text').id, voice: g.channels.find((c) => c.type === 'voice').id };
+}
+/** The guild as this user sees it now. */
+async function latest(u, id) {
+  const probe = await new User(u.token).connect();
+  probe.ws.close();
+  return probe.ready.guilds.find((g) => g.id === id);
+}
+async function befriend(a, b) {
+  await a.post('/relationships', { username: b.name });
+  await b.put(`/relationships/${a.id}`, { type: 'friend' });
+}
+
+before(async () => {
+  [server, base] = await boot();
+  assert.equal((await auth('register', { login: newLogin() })).status, 403); // nobody before the SuperAdmin
+  assert.equal((await auth('register', { login: newLogin(), owner: 'guess' })).status, 403);
+  owner = await user('boss', { owner: await ownerCode(dir) });
+  assert.equal((await owner.get('/staff/settings')).settings.newcomerHours, 24);
+  await owner.patch('/staff/settings', { newcomerHours: 0 });
+  assert.equal(owner.ready.me.rank, 'superadmin');
+  assert.ok(!fs.existsSync(path.join(dir, 'owner-code.txt')));
+});
+after(async () => {
+  server.removeAllListeners('exit');
+  const ended = new Promise((r) => server.on('exit', r));
+  server.kill();
+  await ended; // Windows keeps files locked until then
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+});
+
+test('accounts: any or no pseudonym, sign in by secret, new number ends other sessions', async () => {
+  const a = await user('alice');
+  assert.equal(a.ready.me.username, 'alice');
+  const same = await user('Alice'), nameless = await user(''), other = await user('Zoé ★ 月');
+  assert.match(same.ready.me.username, /^alice_\d+$/);
+  assert.equal(same.ready.me.displayName, 'Alice');
+  assert.match(nameless.ready.me.username, /^[a-z]+_[a-z]+_\d{4}$/);
+  assert.equal(other.ready.me.displayName, 'Zoé ★ 月');
+  assert.equal(other.ready.me.username, 'zoe');
+  assert.match((await user('月')).ready.me.username, /^[a-z]+_[a-z]+$/);
+  assert.equal((await auth('login', { login: newLogin() })).status, 401);
+  assert.equal((await auth('login', { login: 'short' })).status, 400);
+  await same.patch('/me', { username: 'alice' }, 409);
+  await same.patch('/me', { username: 'no spaces' }, 400);
+  await same.patch('/me', { username: 'Alicia' });
+  await same.wait('me.update', (m) => m.username === 'alicia');
+  const second = new User((await (await auth('login', { login: a.login })).json()).token), next = newLogin();
+  await a.post('/me/number', { login: newLogin(), next, sealed: 'x' }, 403);
+  await a.post('/me/number', { login: a.login, next, sealed: 'x' });
+  await second.post('/guilds', { name: 'xx' }, 401);
+  assert.equal((await auth('login', { login: a.login })).status, 401);
+  assert.equal((await auth('login', { login: next })).status, 200);
+  await a.post('/auth/logout');
+  await a.post('/guilds', { name: 'xx' }, 401);
+});
+
+test('joining needs an invite and approval, and a ban reaches everything it should', async () => {
+  const g = await guild(owner), mod = await user(), admin = await user();
+  await owner.put(`/staff/people/${mod.id}/rank`, { rank: 'moderator' });
+  await owner.put(`/staff/people/${admin.id}/rank`, { rank: 'admin' });
+  await owner.patch('/staff/settings', { registration: 'approval' });
+  assert.equal((await auth('register', { login: newLogin() })).status, 403);
+  const invite = async (u) => (await u.post(`/guilds/${g.id}/invites`)).code;
+  const join = async (code) => {
+    const login = newLogin(), { token } = await (await auth('register', { login, invite: code })).json(), u = new User(token);
+    u.login = login;
+    u.ws = new WebSocket(base.replace('http', 'ws') + '/gateway');
+    u.ws.on('message', (m) => u.events.push(JSON.parse(m)));
+    await new Promise((r) => u.ws.on('open', r));
+    u.send('identify', { token });
+    await u.wait('waiting');
+    return u;
+  };
+  const eve = await join(await invite(owner));
+  await eve.post('/guilds', { name: 'Mine' }, 403);
+  await owner.wait('staff', (s) => s.requests === 1);
+  const [asked] = await mod.get('/staff/requests');
+  assert.equal(asked.invitedBy.id, owner.id);
+  await mod.post(`/staff/people/${asked.user.id}/approve`);
+  await eve.connect();
+  assert.ok(eve.ready.guilds.some((x) => x.id === g.id)); // the invite's server, without joining again
+  await eve.get('/staff/people', 403);
+  await mod.get('/staff/people', 403);
+  const friend = await join(await invite(eve)), leftover = await invite(eve);
+  const friendId = (await mod.get('/staff/requests')).find((r) => r.invitedBy.id === eve.id).user.id;
+  await mod.post(`/staff/people/${friendId}/approve`);
+  await friend.connect();
+  const row = (await admin.get('/staff/people')).find((p) => p.id === friend.id);
+  assert.deepEqual([row.invitedBy.id, row.approvedBy.id, row.standing], [eve.id, mod.id, 'active']);
+
+  // Ranks only work downwards.
+  await mod.put(`/staff/people/${admin.id}/ban`, {}, 403);
+  await mod.put(`/staff/people/${eve.id}/rank`, { rank: 'moderator' }, 403);
+  await admin.put(`/staff/people/${owner.id}/ban`, {}, 403);
+  await admin.put(`/staff/people/${eve.id}/rank`, { rank: 'superadmin' }, 400);
+  await admin.put(`/staff/people/${eve.id}/rank`, { rank: 'admin' });
+  await admin.put(`/staff/people/${eve.id}/rank`, { rank: '' }, 403); // admins can't remove other admins
+  await owner.put(`/staff/people/${eve.id}/rank`, { rank: '' });
+
+  await mod.put(`/staff/people/${eve.id}/ban`, { reason: 'spam', reviewInvited: true });
+  await eve.get('/guilds/x/bans', 401);
+  const back = await auth('login', { login: eve.login });
+  assert.equal(back.status, 403);
+  assert.match((await back.json()).error, /banned.*spam/);
+  assert.equal((await fetch(`${base}/api/invites/${leftover}`)).status, 404);
+  await friend.post('/guilds', { name: 'Mine' }, 403); // waits for approval again
+  assert.ok(!(await latest(owner, g.id)).members.some((m) => m.user.id === eve.id));
+  await mod.del(`/staff/people/${eve.id}/ban`);
+  assert.equal((await auth('login', { login: eve.login })).status, 200);
+  const log = await admin.get('/staff/log');
+  assert.ok(log.some((l) => l.action === 'banned' && l.by.id === mod.id && l.target.id === eve.id && l.detail === 'spam'));
+  await mod.get('/staff/log', 403);
+  await owner.patch('/staff/settings', { registration: 'open' });
+});
+
+test('moderators and admins act where they are members, without seeing private channels', async () => {
+  const [a, admin, mod, b] = [await user(), await user(), await user(), await user()];
+  const g = await guild(a, admin, mod, b);
+  await owner.put(`/staff/people/${admin.id}/rank`, { rank: 'admin' });
+  await owner.put(`/staff/people/${mod.id}/rank`, { rank: 'moderator' });
+  const { id: secret } = await a.post(`/guilds/${g.id}/channels`, { type: 'text', name: 'secret', private: true });
+  await admin.get(`/channels/${secret}/messages`, 404);
+  await admin.put(`/channels/${secret}/overwrites/${g.id}`, { allow: 1, deny: 0 }, 404);
+  await admin.post(`/guilds/${g.id}/channels`, { type: 'text', name: 'news' });
+  await mod.post(`/guilds/${g.id}/channels`, { type: 'text', name: 'x' }, 403);
+  const m = await b.post(`/channels/${g.text}/messages`, { sealed: seal('rude') });
+  await mod.del(`/channels/${g.text}/messages/${m.id}`);
+  const hidden = await a.post(`/channels/${secret}/messages`, { sealed: seal('x') }), seen = await b.post(`/channels/${g.text}/messages`, { sealed: seal('spam') });
+  await b.post('/reports', { messageId: hidden.id, reason: 'spam' }, 404);
+  await a.post('/reports', { messageId: seen.id, reason: 'spam' });
+  const [report] = (await mod.get('/staff/reports')).filter((r) => r.target.id === b.id);
+  assert.equal(report.message.sealed.ciphertext, 'spam');
+  await b.post(`/staff/reports/${report.id}/delete`, {}, 403);
+  await mod.post(`/staff/reports/${report.id}/delete`);
+  await b.wait('message.delete', (x) => x.id === seen.id);
+  await b.del(`/guilds/${g.id}/members/${mod.id}`, 403);
+  await mod.del(`/guilds/${g.id}/members/${a.id}`, 403); // the owner of the community stays
+  await mod.del(`/guilds/${g.id}/members/${b.id}`);
+});
+
+test('the SuperAdmin can set one language for everyone', async () => {
+  const [admin, b] = [await user(), await user()];
+  await owner.put(`/staff/people/${admin.id}/rank`, { rank: 'admin' });
+  assert.equal((await b.get('/info')).language, 'choice');
+  await admin.patch('/staff/settings', { language: 'fr' }, 403);
+  await owner.patch('/staff/settings', { language: '../fr' }, 400);
+  await owner.patch('/staff/settings', { language: 'fr' });
+  await b.wait('config', (v) => v.language === 'fr');
+  assert.equal((await b.get('/info')).language, 'fr', 'the sign-in page needs it too');
+  assert.equal((await owner.get('/staff/log'))[0].detail, 'language for everyone to French');
+  await owner.patch('/staff/settings', { language: 'choice' });
+  await b.wait('config', (v) => v.language === 'choice');
+});
+test('only the SuperAdmin changes settings, and they take effect', async () => {
+  const [admin, b, c] = [await user(), await user(), await user()], g = await guild(b, c);
+  await owner.put(`/staff/people/${admin.id}/rank`, { rank: 'admin' });
+  await admin.get('/staff/settings', 403);
+  await admin.patch('/staff/settings', { name: 'Mine' }, 403);
+  await admin.put('/staff/network', { port: 1, stunPort: 1 }, 403);
+  await owner.patch('/staff/settings', { codecs: ['AV1'] }, 400);
+  await owner.patch('/staff/settings', { iceServers: [{ urls: 'javascript:x' }] }, 400);
+  await owner.patch('/staff/settings', { codecs: ['VP9', 'VP8'], streamHeight: 1080, streamFps: 30, screen: false, createServers: 'staff', newcomerHours: 2 });
+  assert.deepEqual((await b.wait('config', (v) => v.streamHeight === 1080)).codecs, ['VP9', 'VP8']);
+  await b.post('/guilds', { name: 'More' }, 403);
+  await admin.post('/guilds', { name: 'More' });
+  await c.post(`/guilds/${g.id}/invites`, {}, 403);
+  await owner.put(`/staff/people/${c.id}/trusted`, { trusted: true });
+  await c.post(`/guilds/${g.id}/invites`);
+  b.send('voice.join', { channelId: g.voice });
+  await b.wait('voice.joined');
+  b.send('voice.update', { screen: 'x', cam: 'y' });
+  assert.equal((await b.wait('voice.state', (v) => v.cam === 'y')).screen, null);
+  await owner.patch('/staff/settings', { screen: true, createServers: 'everyone', newcomerHours: 0 });
+  await admin.post('/staff/check', { up: 100, down: 100 }, 403);
+  await owner.post('/staff/check', { up: -1, down: 1 }, 400);
+  const { advice } = await owner.post('/staff/check', { up: 20, down: 100 });
+  assert.ok(advice.online > 5 && advice.online < 100 && !advice.settings.stream4k, JSON.stringify(advice));
+  const fast = (await owner.post('/staff/check', { up: 2000, down: 2000 })).advice;
+  assert.ok(fast.online > advice.online);
+  const texts = (await admin.get('/staff/log')).map((l) => l.detail);
+  assert.ok(texts.some((x) => x.includes('highest resolution to 1080') && x.includes('screen streaming to off')), texts.join('\n'));
+  await owner.put('/staff/network', { port: 9555, stunPort: 9556 });
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'network.json'), 'utf8')), { port: 9555, stunPort: 9556 });
+  fs.rmSync(path.join(dir, 'network.json'));
+});
+
+test('deleting an account erases who it was', async () => {
+  const [a, b] = [await user(), await user('traceable')];
+  const g = await guild(a, b);
+  await befriend(a, b);
+  await b.patch('/me', { bio: 'traceable bio' });
+  await b.post(`/channels/${g.text}/messages`, { sealed: seal('bye') });
+  const own = await b.post('/guilds', { name: 'Mine' });
+  await b.post('/me/delete', { login: b.login }, 400);
+  await b.del(`/guilds/${own.id}`);
+  await b.post('/me/delete', { login: a.login }, 403);
+  await b.post('/me/delete', { login: b.login });
+  await b.get(`/channels/${g.text}/messages`, 401);
+  assert.equal((await auth('login', { login: b.login })).status, 401);
+  assert.ok(!(await latest(a, g.id)).members.some((m) => m.user.id === b.id));
+  const { messages } = await a.get(`/channels/${g.text}/messages`);
+  assert.equal(messages.find((m) => m.sealed?.ciphertext === 'bye').author.displayName, 'Deleted account');
+  assert.ok(!JSON.stringify([messages, (await new User(a.token).connect()).ready]).includes('traceable'));
+});
+
+test('hidden details are cut out of pictures and videos, and the rest is untouched', async () => {
+  const bytes = (...p) => Buffer.concat(p.map((x) => (typeof x === 'string' ? Buffer.from(x, 'latin1') : Buffer.from(x))));
+  const u16 = (n) => [n >> 8, n & 255], u32 = (n) => [...u16(n >>> 16), ...u16(n & 65535)];
+  const run = async (data, type) => { const r = await clean(new File([data], 'f', { type })); return r && Buffer.from(await r.arrayBuffer()); };
+  const seg = (m, data) => bytes([0xff, m], u16(data.length + 2), data);
+  const exif = (o) => seg(0xe1, bytes('Exif\0\0MM', [0, 42], u32(8), u16(2), [1, 0x12, 0, 3], u32(1), u16(o), u16(0), [0x88, 0x25, 0, 4], u32(1), u32(50), u32(0), 'GPS-SECRET'));
+  const start = [0xff, 0xd8], jfif = seg(0xe0, bytes('JFIF\0')), icc = seg(0xe2, bytes('ICC_PROFILE\0abc')), end = [0xff, 0xd9];
+  const scan = bytes(seg(0xda, bytes('hdr')), [1, 0xff, 0, 2, 0xff, 0xd0, 3]);
+  const jpg = (o) => bytes(start, jfif, exif(o), icc, seg(0xe2, bytes('MPF\0SECRET')), seg(0xfe, bytes('SECRET')), scan, scan, end, 'SECRET');
+  assert.deepEqual(await run(jpg(1), 'image/jpeg'), bytes(start, jfif, icc, scan, scan, end));
+  const turned = await run(jpg(6), 'image/jpeg');
+  assert.ok(!turned.includes('SECRET'));
+  assert.deepEqual(await run(turned, 'image/jpeg'), turned); // still says it is turned
+  assert.equal(await run(bytes(start, jfif, scan), 'image/jpeg'), null);
+  const chunk = (t, d) => bytes(u32(d.length), t, d, 'crc!');
+  const sig = [0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10], [ihdr, idat, iend] = ['IHDR', 'IDAT', 'IEND'].map((t) => chunk(t, bytes('x')));
+  assert.deepEqual(await run(bytes(sig, ihdr, chunk('eXIf', bytes('SECRET')), chunk('tEXt', bytes('SECRET')), idat, iend, 'SECRET'), 'image/png'), bytes(sig, ihdr, idat, iend));
+  const le = (n) => u32(n).reverse(), part = (t, d) => bytes(t, le(d.length), d, d.length % 2 ? [0] : []);
+  const riff = (...p) => { const body = bytes('WEBP', ...p); return bytes('RIFF', le(body.length), body); };
+  assert.deepEqual(await run(riff(part('VP8X', bytes([0x0c | 0x10, 0, 0, 0])), part('VP8 ', bytes('img')), part('EXIF', bytes('SECRET')), part('XMP ', bytes('SECRET'))), 'image/webp'), riff(part('VP8X', bytes([0x10, 0, 0, 0])), part('VP8 ', bytes('img'))));
+  const atom = (t, ...d) => { const body = bytes(...d); return bytes(u32(body.length + 8), t, body); };
+  const film = bytes(atom('ftyp', 'qt  '), atom('moov', atom('mvhd', 'time'), atom('udta', '+48.85SECRET'), atom('trak', atom('meta', 'SECRET'), atom('tkhd', 'x'))), atom('mdat', 'pixels'));
+  const cut = await run(film, 'video/quicktime');
+  assert.equal(cut.length, film.length);
+  assert.ok(!cut.includes('SECRET') && cut.includes('pixels') && cut.includes('mvhd') && cut.includes('tkhd'));
+  assert.equal(await run(bytes('??'), 'image/heic'), null);
+  assert.deepEqual(await run(bytes('hello'), 'text/plain'), bytes('hello'));
+});
+
+test('messages: live delivery, mentions, unread, edit, reactions, pins, delete', async () => {
+  const [a, b, outsider] = [await user(), await user(), await user()];
+  const g = await guild(a, b);
+  const url = `/channels/${g.text}/messages`;
+  const m = await a.post(url, { sealed: seal('hello'), mentions: { users: [b.id] } });
+  assert.deepEqual((await b.wait('message.create', (x) => x.id === m.id)).mentions, [b.id]);
+  let c = (await latest(b, g.id)).channels.find((x) => x.id === g.text);
+  assert.equal(c.mentions, 1);
+  await b.post(`/channels/${g.text}/read`, { messageId: m.id });
+  c = (await latest(b, g.id)).channels.find((x) => x.id === g.text);
+  assert.equal(c.mentions, 0);
+  assert.equal(c.lastRead, m.id);
+
+  await b.patch(`${url}/${m.id}`, { sealed: seal('hacked') }, 403);
+  await a.patch(`${url}/${m.id}`, { sealed: seal('edited') });
+  await b.put(`${url}/${m.id}/reactions/${encodeURIComponent('👍🏽')}`);
+  await b.put(`${url}/${m.id}/reactions/notemoji`, {}, 400);
+  await b.put(`${url}/${m.id}/pin`, {}, 403);
+  await a.put(`${url}/${m.id}/pin`);
+  const [pin] = await b.get(`/channels/${g.text}/pins`);
+  assert.equal(pin.sealed.ciphertext, 'edited');
+  assert.deepEqual(pin.reactions, [{ emoji: '👍🏽', users: [b.id] }]);
+  const reply = await b.post(url, { sealed: seal('yo'), replyTo: m.id });
+  assert.deepEqual(reply.mentions, [a.id]);
+  assert.equal(reply.replyTo.sealed.ciphertext, 'edited');
+
+  await outsider.get(url, 404);
+  await outsider.post(url, { sealed: seal('x') }, 404);
+  await outsider.quiet('message.create');
+  await b.del(`${url}/${m.id}`, 403);
+  await a.del(`${url}/${m.id}`);
+  await b.wait('message.delete', (x) => x.id === m.id);
+});
+
+test('history pages in both directions and around a message', async () => {
+  const a = await user();
+  const g = await guild(a);
+  const url = `/channels/${g.text}/messages`;
+  const ids = [];
+  for (let i = 0; i < 12; i++) ids.push((await a.post(url, { sealed: seal(`m${i}`) })).id);
+  const list = async (q) => (await a.get(`${url}?${q}`)).messages.map((m) => m.sealed.ciphertext).join();
+  assert.equal(await list('limit=3'), 'm9,m10,m11');
+  assert.equal(await list(`limit=3&before=${ids[9]}`), 'm6,m7,m8');
+  assert.equal(await list(`limit=3&after=${ids[3]}`), 'm4,m5,m6');
+  assert.equal(await list(`limit=4&around=${ids[5]}`), 'm3,m4,m5,m6');
+});
+
+test('permissions: private channels stay hidden from people and events', async () => {
+  const [a, b] = [await user(), await user()];
+  const g = await guild(a, b);
+  const { id: secret } = await a.post(`/guilds/${g.id}/channels`, { type: 'text', name: 'Secret Plans', private: true });
+  assert.ok(!(await latest(b, g.id)).channels.some((c) => c.id === secret));
+  await a.post(`/channels/${secret}/messages`, { sealed: seal('classified pineapple') });
+  await b.quiet('message.create', (m) => m.channelId === secret);
+  await b.get(`/channels/${secret}/messages`, 404);
+
+  const { id: role } = await a.post(`/guilds/${g.id}/roles`, { name: 'Insiders' });
+  await a.put(`/channels/${secret}/overwrites/${role}`, { allow: 1, deny: 0 });
+  await a.patch(`/guilds/${g.id}/members/${b.id}`, { roles: [role] });
+  await b.wait('guild.sync', (s) => s.channels.some((c) => c.id === secret));
+  assert.equal((await b.get(`/channels/${secret}/messages`)).messages.length, 1);
+  // Remembered answers must not outlive a change of access.
+  const url = `/channels/${g.text}/messages`;
+  await b.get(url);
+  await a.put(`/channels/${g.text}/overwrites/${g.id}`, { allow: 0, deny: 1 });
+  await b.get(url, 404);
+  await a.del(`/channels/${g.text}/overwrites/${g.id}`).catch(() => a.put(`/channels/${g.text}/overwrites/${g.id}`, { allow: 0, deny: 0 }));
+  await b.get(url);
+  await a.del(`/guilds/${g.id}/members/${b.id}`);
+  await b.get(url, 404);
+  await a.post(url, { sealed: seal('after the kick') });
+  await b.quiet('message.create', (m) => m.sealed?.ciphertext === 'after the kick');
+});
+
+test('roles: nobody can climb above their own', async () => {
+  const [a, mod, b] = [await user(), await user(), await user()];
+  const g = await guild(a, mod, b);
+  const roles = `/guilds/${g.id}/roles`;
+  const { id: low } = await a.post(roles, { name: 'Low' });
+  const { id: modRole } = await a.post(roles, { name: 'Mod' });
+  await a.put(`/guilds/${g.id}/role-order`, { ids: [modRole, low] });
+  await a.patch(`${roles}/${modRole}`, { perms: 4096 | 32768 | 65536 | 131072 }); // roles, kick, ban, timeout
+  await a.patch(`/guilds/${g.id}/members/${mod.id}`, { roles: [modRole] });
+
+  await mod.patch(`${roles}/${low}`, { perms: 262144 }, 403); // administrator
+  await mod.patch(`${roles}/${modRole}`, { name: 'Boss' }, 403);
+  await mod.patch(`/guilds/${g.id}/members/${b.id}`, { roles: [modRole] }, 403);
+  await mod.patch(`/guilds/${g.id}/members/${b.id}`, { roles: [low] });
+  await mod.put(`/guilds/${g.id}/role-order`, { ids: [low, modRole] }, 403);
+  await mod.del(`/guilds/${g.id}/members/${a.id}`, 403);
+  await b.del(`/guilds/${g.id}/members/${mod.id}`, 403);
+  await b.patch(`/guilds/${g.id}`, { name: 'Mine' }, 403);
+
+  await mod.patch(`/guilds/${g.id}/members/${b.id}`, { timeoutMinutes: 5 });
+  await b.post(`/channels/${g.text}/messages`, { sealed: seal('x') }, 403);
+  await mod.patch(`/guilds/${g.id}/members/${b.id}`, { timeoutMinutes: 0 });
+  await b.post(`/channels/${g.text}/messages`, { sealed: seal('x') });
+
+  const { code } = await a.post(`/guilds/${g.id}/invites`);
+  await mod.put(`/guilds/${g.id}/bans/${b.id}`, { reason: 'spam' });
+  await b.wait('guild.remove');
+  await b.post(`/invites/${code}`, {}, 403);
+  await mod.del(`/guilds/${g.id}/bans/${b.id}`);
+  await b.post(`/invites/${code}`);
+});
+
+test('everyone mentions need permission, invites run out, slow mode holds', async () => {
+  const [a, b, c] = [await user(), await user(), await user()];
+  const g = await guild(a, b);
+  assert.equal((await b.post(`/channels/${g.text}/messages`, { sealed: seal('hi'), mentions: { everyone: 'everyone' } })).everyone, false);
+  assert.deepEqual((await a.post(`/channels/${g.text}/messages`, { sealed: seal('hi'), mentions: { everyone: 'everyone' } })).mentions, [b.id]);
+  const { code } = await a.post(`/guilds/${g.id}/invites`, { maxUses: 1 });
+  await c.post(`/invites/${code}`);
+  await (await user()).post(`/invites/${code}`, {}, 404);
+  await a.patch(`/channels/${g.text}`, { slowmode: 60 });
+  await c.post(`/channels/${g.text}/messages`, { sealed: seal('1') }, 429); // joining just posted as them
+  await a.post(`/channels/${g.text}/messages`, { sealed: seal('1') });
+  await a.post(`/channels/${g.text}/messages`, { sealed: seal('2') });
+});
+
+test('threads follow their parent channel', async () => {
+  const [a, b] = [await user(), await user()];
+  const g = await guild(a, b);
+  const m = await a.post(`/channels/${g.text}/messages`, { sealed: seal('topic') });
+  const { id } = await b.post(`/channels/${g.text}/threads`, { name: 'Side talk', messageId: m.id });
+  assert.equal((await a.wait('message.update', (x) => x.id === m.id)).thread.id, id);
+  await a.post(`/channels/${id}/messages`, { sealed: seal('in thread') });
+  await b.wait('message.create', (x) => x.channelId === id);
+  await a.put(`/channels/${g.text}/overwrites/${g.id}`, { allow: 0, deny: 1 });
+  await b.get(`/channels/${id}/messages`, 404);
+  await a.del(`/channels/${g.text}`);
+  await a.get(`/channels/${id}/messages`, 404);
+});
+
+test('friends, DMs, groups and blocking', async () => {
+  const [a, b, c] = [await user(), await user(), await user()];
+  await a.post('/dms', { userIds: [b.id] }, 403);
+  await befriend(a, b);
+  await befriend(a, c);
+  const { id } = await a.post('/dms', { userIds: [b.id] });
+  assert.equal((await b.post('/dms', { userIds: [a.id] })).id, id);
+  await b.del(`/dms/${id}`);
+  await a.post(`/channels/${id}/messages`, { sealed: seal('hey') });
+  assert.equal((await b.wait('dm.sync')).id, id);
+  await c.get(`/channels/${id}/messages`, 404);
+
+  const { id: group } = await a.post('/dms', { userIds: [b.id, c.id] });
+  await b.del(`/dms/${group}/recipients/${c.id}`, 403);
+  await a.del(`/dms/${group}/recipients/${c.id}`);
+  await c.get(`/channels/${group}/messages`, 404);
+  await a.del(`/dms/${group}`);
+  await b.post(`/channels/${group}/messages`, { sealed: seal('alone') });
+
+  await b.put(`/relationships/${a.id}`, { type: 'blocked' });
+  await a.post(`/channels/${id}/messages`, { sealed: seal('hey?') }, 403);
+  await a.post('/relationships', { username: b.name }, 403);
+});
+
+test('uploads: attach once, unsafe types download, others cannot claim them', async () => {
+  const [a, b] = [await user(), await user()];
+  const g = await guild(a, b);
+  const up = async (u, name, type, data) => (await fetch(`${base}/api/uploads?name=${name}`, { method: 'POST', headers: { authorization: `Bearer ${u.token}`, 'content-type': type }, body: data })).json();
+  const html = await up(a, 'x.html', 'text/html', '<script>alert(1)</script>');
+  const url = `/channels/${g.text}/messages`;
+  await b.post(url, { sealed: seal(''), attachments: [html.id] }, 400);
+  const m = await a.post(url, { sealed: seal(''), attachments: [html.id] });
+  assert.equal(m.attachments[0].id, html.id);
+  await a.post(url, { sealed: seal(''), attachments: [html.id] }, 400);
+  const res = await fetch(`${base}/files/${html.id}`);
+  assert.equal(res.headers.get('content-type'), 'application/octet-stream');
+  assert.match(res.headers.get('content-disposition'), /^attachment/);
+  const part = await fetch(`${base}/files/${html.id}`, { headers: { range: 'bytes=1-6' } });
+  assert.equal(part.status, 206);
+  assert.equal(await part.text(), 'script');
+  await a.del(`${url}/${m.id}`);
+  assert.equal((await fetch(`${base}/files/${html.id}`)).status, 404);
+  assert.equal((await fetch(`${base}/files/..%2Fwhite-rabbit.db`)).status, 404);
+  assert.equal((await fetch(`${base}/..%2Fserver%2Fdb.js`)).status, 404);
+  await a.patch('/me', { avatar: (await up(a, 'a.svg', 'image/svg+xml', '<svg/>')).id }, 400);
+  await a.patch('/me', { avatar: (await up(a, 'a.png', 'image/png', 'fake')).id });
+});
+
+test('uploads: large files come in parts, and the limit depends on the rank', async () => {
+  const a = await user();
+  const put = async (u, url, body, headers = {}) => { const r = await fetch(`${base}/api/uploads${url}`, { method: 'POST', headers: { authorization: `Bearer ${u.token}`, ...headers }, body }); return [r.status, await r.json()]; };
+  await owner.patch('/staff/settings', { maxUploadMb: 1 });
+  const [status, { id }] = await put(a, '?name=x', 'first,');
+  assert.equal(status, 200);
+  assert.equal((await put(a, `/${id}?at=0`, 'wrong'))[0], 409);
+  assert.deepEqual(await put(a, `/${id}?at=6`, 'second'), [200, { size: 12 }]);
+  assert.equal(await (await fetch(`${base}/files/${id}`)).text(), 'first,second');
+  assert.equal((await put(await user(), `/${id}?at=12`, 'not mine'))[0], 404);
+  const big = Buffer.alloc(2.5 * 1048576);
+  assert.equal((await put(a, `/${id}?at=12`, big))[0], 413);
+  assert.deepEqual(await put(a, `/${id}?at=12`, '!'), [200, { size: 13 }]); // what was there is unharmed
+  assert.equal((await put(owner, '?name=x', big))[0], 200);
+  await owner.put(`/staff/people/${a.id}/rank`, { rank: 'admin' });
+  assert.equal((await put(a, '?name=x', big))[0], 200);
+  await owner.patch('/staff/settings', { maxUploadMb: 501 }, 400);
+  await owner.patch('/staff/settings', { maxUploadMb: 500 });
+});
+
+test('address: the test needs approval, finds what is wrong, and a visitor from outside settles it', async () => {
+  const asked = [], site = http.createServer((q, r) => { asked.push(q.url); r.end(JSON.stringify({ ip: '203.0.113.7', port: 443, reachable: false })); });
+  await new Promise((r) => site.listen(0, '127.0.0.1', r));
+  const [port] = [site.address().port], data = fs.mkdtempSync(path.join(os.tmpdir(), 'white-rabbit-')), old = base;
+  const [p, url] = await boot({ DATA_DIR: data, STUN_PORT: '0', REACH_TEST_URL: `http://127.0.0.1:${port}` });
+  base = url;
+  try {
+    const boss = await user('Boss', { owner: await ownerCode(data) }), other = await user();
+    assert.equal(boss.ready.guilds.length, 1); // a community to start with
+    assert.deepEqual(boss.ready.guilds[0].channels.filter((c) => c.type !== 'category').map((c) => [c.type, c.name]), [['text', 'Welcome'], ['voice', 'Welcome']]);
+    assert.equal((await boss.get('/staff/address')).address, null);
+    await other.get('/staff/address', 403);
+    await boss.post('/staff/address/test', {}, 400);
+    assert.deepEqual(asked, []); // nobody outside is asked before the SuperAdmin agrees
+    let a = await boss.post('/staff/address/test', { agreed: true });
+    assert.deepEqual([a.reach.state, a.reach.problem, a.ip, asked], ['failed', 'address', '203.0.113.7', ['/port/443', '/port/80']]);
+    assert.equal((await boss.wait('staff', (s) => s.reach)).reach.state, 'failed');
+    for (const bad of ['203.0.113.7', 'no spaces.com', 'localhost']) await boss.put('/staff/address', { domain: bad }, 400);
+    a = await boss.put('/staff/address', { domain: 'https://Chat.Nowhere.invalid/' });
+    assert.deepEqual([a.address, a.reach], ['https://chat.nowhere.invalid', null]);
+    assert.equal((await other.wait('config')).address, 'https://chat.nowhere.invalid');
+    assert.equal((await boss.post('/staff/address/test', { agreed: true })).reach.problem, 'dns');
+    const visit = (from) => new Promise((r) => http.get(`${url}/api/info`, { headers: { host: 'chat.nowhere.invalid', 'x-forwarded-for': from } }, (x) => x.resume().on('end', r)));
+    boss.events.length = 0;
+    await visit('192.168.0.9');
+    await boss.quiet('staff');
+    await visit('198.51.100.20');
+    assert.equal((await boss.wait('staff')).reach.state, 'ok');
+    assert.ok(!fs.readFileSync(path.join(data, 'network.json'), 'utf8').includes('203.0.113'));
+  } finally { base = old; p.removeAllListeners('exit'); p.kill(); await new Promise((r) => p.on('exit', r)); site.close(); fs.rmSync(data, { recursive: true, force: true, maxRetries: 5 }); }
+  const good = { domain: 'a.example', resolved: ['203.0.113.7'], ip: '203.0.113.7', local: 'us', reachable: true };
+  for (const [change, problem] of [[{}, null], [{ local: null }, null], [{ domain: null }, 'address'], [{ resolved: [] }, 'dns'], [{ resolved: ['198.51.100.1'] }, 'elsewhere'], [{ local: 'nothing' }, 'https'], [{ reachable: false, local: 'certificate' }, 'port'], [{ reachable: false, routerIp: '203.0.113.7' }, 'port'], [{ other: true, local: 'certificate' }, 'taken'], [{ reachable: false, routerIp: '100.70.1.2' }, 'shared'], [{ local: 'certificate' }, 'certificate'], [{ local: 'other' }, 'other']]) assert.equal(judge({ ...good, ...change }), problem);
+  for (const ip of ['10.0.0.1', '172.20.1.1', '192.168.1.1', '100.100.1.1', '127.0.0.1', '::1']) assert.equal(isPublic(ip), false);
+  assert.ok(isPublic('172.32.0.1') && isPublic('8.8.8.8'));
+});
+
+test('soundboard: one for the whole server, up to 2 MB, deleted by whoever added it or a moderator', async () => {
+  const [a, b, c] = [await user(), await user(), await user()]; // they share no community
+  const upload = async (u, size, type = 'audio/mpeg') => (await (await fetch(`${base}/api/uploads?name=sound`, { method: 'POST', headers: { authorization: `Bearer ${u.token}`, 'content-type': type }, body: Buffer.alloc(size, 1) })).json()).id;
+  const add = async (u, name, size = 100) => (await u.post('/sounds', { file: await upload(u, size), name, emoji: '🎉' })).id;
+  const id = await add(a, 'Party', 2 * 1048576);
+  await b.wait('sounds');
+  const [seen] = await b.get('/sounds');
+  assert.deepEqual({ ...seen, file: null }, { id, file: null, name: 'Party', emoji: '🎉', mine: false }); // not who added it
+  assert.equal((await fetch(`${base}/files/${seen.file}`)).headers.get('content-type'), 'audio/mpeg');
+  assert.equal((await a.get('/sounds'))[0].mine, true);
+  assert.equal((await owner.get('/sounds'))[0].by, a.name);
+
+  await a.post('/sounds', { file: await upload(a, 2 * 1048576 + 1), name: 'Big', emoji: '🎉' }, 400);
+  await a.post('/sounds', { file: await upload(a, 10, 'text/html'), name: 'Page', emoji: '🎉' }, 400);
+  await a.post('/sounds', { file: await upload(a, 10), name: 'Text', emoji: 'ha' }, 400);
+  await b.post('/sounds', { file: await upload(a, 10), name: 'Not mine', emoji: '🎉' }, 400);
+  await b.post('/sounds', { file: seen.file, name: 'Again', emoji: '🎉' }, 400);
+  assert.equal((await fetch(`${base}/api/sounds`)).status, 401);
+
+  await b.del(`/sounds/${id}`, 403);
+  await a.del(`/sounds/${id}`);
+  assert.equal((await fetch(`${base}/files/${seen.file}`)).status, 404);
+  await owner.del(`/sounds/${await add(b, 'Rude')}`);
+  await add(c, 'Leaving');
+  const { file } = (await a.get('/sounds'))[0];
+  await c.post('/me/delete', { login: c.login });
+  assert.deepEqual(await a.get('/sounds'), []);
+  assert.equal((await fetch(`${base}/files/${file}`)).status, 404);
+});
+
+test('soundboard files lose their titles and pictures', async () => {
+  const run = async (...parts) => { const { sound, hidden } = await cleanSound(new File(parts, 'f')); return [Buffer.from(await sound.arrayBuffer()), sound.type, hidden]; };
+  const music = Buffer.concat([Buffer.from([0xff, 0xfb, 0x90, 0]), Buffer.alloc(300, 5)]), tag = Buffer.concat([Buffer.from('ID3\x04\0\0\0\0\x01\x02', 'latin1'), Buffer.alloc(130, 'Ada')]);
+  const ape = Buffer.alloc(32); ape.write('APETAGEX'); ape.writeUInt32LE(32 + 20, 12);
+  const old = Buffer.alloc(128); old.write('TAGAda');
+  assert.deepEqual(await run(tag, music, Buffer.alloc(20, 'Ada'), ape, old), [music, 'audio/mpeg', false]);
+  assert.deepEqual(await run(music), [music, 'audio/mpeg', false]);
+  const chunk = (type, data) => { const head = Buffer.alloc(8); head.write(type); head.writeUInt32LE(data.length, 4); return Buffer.concat([head, data]); };
+  const riff = (...c) => { const body = Buffer.concat([Buffer.from('WAVE'), ...c]); return chunk('RIFF', body); };
+  const [fmt, data] = [chunk('fmt ', Buffer.alloc(16)), chunk('data', Buffer.alloc(40, 7))];
+  assert.deepEqual(await run(riff(fmt, chunk('LIST', Buffer.from('Ada ')), data)), [riff(fmt, data), 'audio/wav', false]);
+  assert.deepEqual((await run('OggS and more')).slice(1), ['audio/ogg', true]);
+  for (const bad of ['<html>', '', 'ID3']) await assert.rejects(run(bad), /can't be used/);
+});
+
+test('versions: strangers only learn whether their app fits, the team sees the number', async () => {
+  const info = await (await fetch(`${base}/api/info`)).json(), { version } = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.equal(tooOld(info), null);
+  assert.ok(!JSON.stringify(info).includes(version));
+  assert.equal(tooOld({}), null); // servers from before the numbers existed
+  assert.equal(tooOld({ api: 99, oldestApp: 99 }), 'app');
+  assert.equal(tooOld({ api: 0, oldestApp: 0 }), 'server');
+  assert.equal(APP, JSON.parse(fs.readFileSync(new URL('../desktop/package.json', import.meta.url), 'utf8')).version);
+});
+
+test('ports: the router is only asked after approval, and never takes a port from another computer', async () => {
+  const entries = new Map([['TCP 80', '192.168.1.50']]), calls = [];
+  const router = http.createServer((q, r) => {
+    let body = '';
+    q.on('data', (d) => (body += d)).on('end', () => {
+      if (q.method === 'GET') return r.end('<root><device><friendlyName>Test Box</friendlyName><serviceList><service><serviceType>urn:schemas-upnp-org:service:WANIPConnection:1</serviceType><controlURL>/ctl</controlURL></service></serviceList></device></root>');
+      const action = /#(\w+)/.exec(q.headers.soapaction)[1], field = (n) => new RegExp(`<${n}>([^<]*)<`).exec(body)?.[1], key = `${field('NewProtocol')} ${field('NewExternalPort')}`;
+      calls.push(action);
+      const refuse = (code) => { r.statusCode = 500; r.end(`<e><errorCode>${code}</errorCode><errorDescription>No</errorDescription></e>`); };
+      if (action === 'GetExternalIPAddress') return r.end('<a><NewExternalIPAddress>203.0.113.7</NewExternalIPAddress></a>');
+      if (action === 'GetSpecificPortMappingEntry') return entries.has(key) ? r.end(`<a><NewInternalClient>${entries.get(key)}</NewInternalClient><NewInternalPort>${key.split(' ')[1]}</NewInternalPort></a>`) : refuse(714);
+      if (action === 'AddPortMapping') { if (field('NewLeaseDuration') !== '0') return refuse(725); entries.set(key, field('NewInternalClient')); return r.end('<a/>'); }
+      entries.delete(key);
+      r.end('<a/>');
+    });
+  });
+  await new Promise((r) => router.listen(0, '127.0.0.1', r));
+  const ssdp = dgram.createSocket('udp4');
+  ssdp.on('message', (m, from) => ssdp.send(`HTTP/1.1 200 OK\r\nLOCATION: http://127.0.0.1:${router.address().port}/d.xml\r\n\r\n`, from.port, from.address));
+  await new Promise((r) => ssdp.bind(0, '127.0.0.1', r));
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'white-rabbit-')), old = base, [p, url] = await boot({ DATA_DIR: data, STUN_PORT: '34790', UPNP_TEST: `127.0.0.1:${ssdp.address().port}` });
+  base = url;
+  try {
+    const boss = await user('Boss', { owner: await ownerCode(data) }), other = await user();
+    await other.get('/staff/ports', 403);
+    let r = await boss.get('/staff/ports');
+    assert.deepEqual(r.ports.map((x) => [x.protocol, x.port, x.router]), [['TCP', 443, 'closed'], ['TCP', 80, 'other'], ['UDP', 34790, 'closed']]);
+    assert.deepEqual([r.router, r.ports[2].running], [{ name: 'Test Box', ip: '203.0.113.7', shared: false }, true]);
+    await boss.post('/staff/ports/router', { agreed: true }, 400); // no name yet
+    await boss.put('/staff/address', { domain: 'chat.example.com' });
+    await boss.post('/staff/ports/router', {}, 400);
+    await boss.post('/staff/ports/firewall', {}, 400);
+    assert.ok(!calls.includes('AddPortMapping'));
+    assert.match((await boss.post('/staff/ports/router', { agreed: true }, 502)).error, /TCP 80: .*another computer/);
+    assert.equal(entries.get('TCP 80'), '192.168.1.50');
+    entries.delete('TCP 80');
+    r = await boss.post('/staff/ports/router', { agreed: true });
+    assert.deepEqual(r.ports.map((x) => x.router), ['open', 'open', 'open']);
+    r = await boss.del('/staff/ports/router');
+    assert.deepEqual([r.ports.map((x) => x.router), entries.size], [['closed', 'closed', 'closed'], 0]);
+  } finally { base = old; p.removeAllListeners('exit'); p.kill(); await new Promise((r) => p.on('exit', r)); router.close(); ssdp.close(); fs.rmSync(data, { recursive: true, force: true, maxRetries: 5 }); }
+});
+
+test('voice: join, signalling only within the call, removal on losing access', async () => {
+  const [a, b, c] = [await user(), await user(), await user()];
+  const g = await guild(a, b, c);
+  a.send('voice.join', { channelId: g.voice });
+  assert.deepEqual((await a.wait('voice.joined')).peers, []);
+  b.send('voice.join', { channelId: g.voice });
+  assert.deepEqual((await b.wait('voice.joined')).peers, [a.id]);
+  c.send('voice.signal', { to: a.id, sealed: 'spoof' });
+  b.send('voice.signal', { to: a.id, sealed: 'offer' });
+  assert.deepEqual(await a.wait('voice.signal'), { from: b.id, sealed: 'offer' });
+  await a.put(`/channels/${g.voice}/overwrites/${g.id}`, { allow: 0, deny: 32 });
+  await b.wait('voice.left');
+  await a.wait('voice.state', (v) => v.userId === b.id && v.left);
+  a.ws.close();
+  await c.wait('voice.state', (v) => v.userId === a.id && v.left);
+});
+
+test('the built-in STUN service tells callers their address', async () => {
+  const socket = dgram.createSocket('udp4');
+  const id = Buffer.from('0123456789ab');
+  const answer = new Promise((r) => socket.on('message', r));
+  socket.send(Buffer.concat([Buffer.from([0, 1, 0, 0, 0x21, 0x12, 0xa4, 0x42]), id]), 34780, '127.0.0.1');
+  const reply = await answer;
+  const { port } = socket.address();
+  socket.close();
+  assert.equal(reply.readUInt16BE(0), 0x0101);
+  assert.deepEqual(reply.subarray(8, 20), id);
+  assert.equal(reply.readUInt16BE(26) ^ 0x2112, port);
+  assert.equal((reply.readUInt32BE(28) ^ 0x2112a442) >>> 0, 0x7f000001);
+});
+
+test('the call relay only serves people in a call, and only among themselves', async () => {
+  const people = [await user(), await user(), await user()], [a, b, c] = people;
+  const g = await guild(...people), { id: other } = await a.post(`/guilds/${g.id}/channels`, { type: 'voice', name: 'Other' });
+  const join = async (u, channelId) => { u.send('voice.join', { channelId }); return (await u.wait('voice.joined', (v) => v.channelId === channelId)).relay; };
+  const attr = (kind, v) => { const o = Buffer.alloc(4 + v.length + (-v.length & 3)); o.writeUInt16BE(kind, 0); o.writeUInt16BE(v.length, 2); v.copy(o, 4); return o; };
+  const sockets = [];
+  /** The smallest TURN client that will do. */
+  const turn = ({ username, credential }) => {
+    const socket = dgram.createSocket('udp4'), got = [];
+    sockets.push(socket);
+    socket.on('message', (m) => got.push(m));
+    const next = async (test, ms = 2000) => { for (const end = Date.now() + ms; Date.now() < end;) { const i = got.findIndex(test); if (i >= 0) return got.splice(i, 1)[0]; await new Promise((r) => setTimeout(r, 5)); } return null; };
+    const read = (m, kind) => { for (let i = 20; i < m.length; i += 4 + ((m.readUInt16BE(i + 2) + 3) & ~3)) if (m.readUInt16BE(i) === kind) return m.subarray(i + 4, i + 4 + m.readUInt16BE(i + 2)); };
+    const send = (type, attributes, key) => {
+      const id = crypto.randomBytes(12), body = Buffer.concat(attributes), head = Buffer.alloc(8);
+      head.writeUInt16BE(type, 0); head.writeUInt16BE(body.length + (key ? 24 : 0), 2); head.writeUInt32BE(0x2112a442, 4);
+      let m = Buffer.concat([head, id, body]);
+      if (key) m = Buffer.concat([m, attr(8, crypto.createHmac('sha1', key).update(m).digest())]);
+      socket.send(m, 34780, '127.0.0.1');
+      return next((x) => x.subarray(8, 20).equals(id), type === 0x16 ? 0 : 2000);
+    };
+    let nonce;
+    const ask = (type, ...attributes) => send(type, [...attributes, attr(6, Buffer.from(username)), attr(0x14, Buffer.from('white-rabbit')), attr(0x15, nonce)], crypto.createHash('md5').update(`${username}:white-rabbit:${credential}`).digest());
+    const allocate = async () => { nonce = read(await send(3, []), 0x15); return ask(3, attr(0x19, Buffer.from([17, 0, 0, 0]))); };
+    return { allocate, ask, read, send, next };
+  };
+  const ok = (m) => m.readUInt16BE(0) & 0x100 && !(m.readUInt16BE(0) & 0x10);
+  const [ra, rb, rc] = [await join(a, g.voice), await join(b, g.voice), await join(c, other)];
+  assert.ok(!ok(await turn({ ...ra, credential: 'guess' }).allocate()));
+  assert.ok(!ok(await turn({ username: 'nobody', credential: 'x' }).allocate()));
+  const [ta, tb, tc] = [turn(ra), turn(rb), turn(rc)], at = [];
+  for (const t of [ta, tb, tc]) { const r = await t.allocate(); assert.ok(ok(r)); at.push(Buffer.from(t.read(r, 0x16))); }
+  for (const [t, peers] of [[ta, [1, 2]], [tb, [0, 2]], [tc, [0, 1]]]) for (const p of peers) assert.ok(ok(await t.ask(8, attr(0x12, at[p]))));
+  const isData = (m) => m.readUInt16BE(0) === 0x17;
+  await ta.send(0x16, [attr(0x12, at[1]), attr(0x13, Buffer.from('hello'))]);
+  const heard = await tb.next(isData);
+  assert.equal(tb.read(heard, 0x13).toString(), 'hello');
+  assert.deepEqual(tb.read(heard, 0x12), at[0]); // the relay's address, not the sender's
+  await tc.send(0x16, [attr(0x12, at[1]), attr(0x13, Buffer.from('from another call'))]);
+  assert.equal(await tb.next(isData, 200), null);
+  // Channels, which carry nearly everything.
+  assert.ok(ok(await ta.ask(9, attr(0x0c, Buffer.from([0x40, 1, 0, 0])), attr(0x12, at[1]))));
+  assert.ok(!ok(await ta.ask(9, attr(0x0c, Buffer.from([0x40, 1, 0, 0])), attr(0x12, at[2]))));
+  // Leaving ends the access at once.
+  b.send('voice.leave');
+  await b.wait('voice.left');
+  assert.ok(!ok(await tb.ask(4)));
+  assert.ok(!ok(await turn(rb).allocate()));
+  sockets.forEach((s) => s.close());
+});
+
+test('presence: invisible looks offline to others', async () => {
+  const [a, b] = [await user(), await user()];
+  await befriend(a, b);
+  await a.patch('/me', { status: 'invisible' });
+  await b.wait('user.update', (u) => u.id === a.id && u.status === 'offline');
+  assert.equal((await a.wait('me.update', (u) => u.chosenStatus === 'invisible')).status, 'offline');
+});
+
+test('only encrypted messages are accepted, and nothing listens unencrypted on a network', async () => {
+  const a = await user();
+  const g = await guild(a);
+  const url = `/channels/${g.text}/messages`;
+  await a.post(url, { content: 'plain' }, 400);
+  await a.post(url, { sealed: { body: 'plain' } }, 400);
+  await a.post(url, { sealed: { ...seal('x'), body: 'plain' } }, 400);
+  const p = spawn(process.execPath, [fileURLToPath(new URL('../server/index.js', import.meta.url))], { env: { ...process.env, PORT: '0', HOST: '0.0.0.0', DATA_DIR: dir } });
+  assert.equal(await new Promise((r) => p.on('exit', r)), 1);
+});
+
+test('the client works out the same readers for a channel as the server', async () => {
+  const people = [await user(), await user(), await user(), await user()];
+  const [a, b, c, d] = people;
+  const g = await guild(...people);
+  const role = async (name, who, perms) => { const { id } = await a.post(`/guilds/${g.id}/roles`, { name }); if (perms) await a.patch(`/guilds/${g.id}/roles/${id}`, { perms }); await a.patch(`/guilds/${g.id}/members/${who.id}`, { roles: [id] }); return id; };
+  const [rb, rc] = [await role('b', b), await role('c', c)];
+  await role('admin', d, 262144);
+  const { id: category } = await a.post(`/guilds/${g.id}/channels`, { type: 'category', name: 'Hidden', private: true });
+  const { id: inherits } = await a.post(`/guilds/${g.id}/channels`, { type: 'text', name: 'inherits', parentId: category });
+  const { id: own } = await a.post(`/guilds/${g.id}/channels`, { type: 'text', name: 'own', parentId: category });
+  await a.put(`/channels/${category}/overwrites/${rb}`, { allow: 1, deny: 0 });
+  await a.put(`/channels/${own}/overwrites/${rc}`, { allow: 0, deny: 1 });
+  await a.post(`/channels/${inherits}/threads`, { name: 't' });
+  const seen = await latest(a, g.id);
+  for (const channel of seen.channels) {
+    if (channel.type === 'category') continue;
+    const server = [];
+    for (const p of people) if ((await latest(p, g.id)).channels.some((x) => x.id === channel.id)) server.push(p.id);
+    assert.deepEqual(viewersOf(seen, channel).sort(), server.sort(), channel.name);
+  }
+});
+
+test('speed test: for people with an account, sizes are limited, and bytes arrive whole', async () => {
+  const u = await user(), headers = { authorization: `Bearer ${u.token}` }, url = `${base}/api/speed`;
+  assert.equal((await fetch(`${url}?bytes=10`)).status, 401);
+  assert.equal((await (await fetch(`${url}?bytes=70000`, { headers })).arrayBuffer()).byteLength, 70000);
+  for (const bytes of ['0', '-1', '99999999', 'x', '1.5']) assert.equal((await fetch(`${url}?bytes=${bytes}`, { headers })).status, 400);
+  assert.deepEqual(await (await fetch(url, { method: 'POST', headers, body: new Uint8Array(70000) })).json(), { bytes: 70000 });
+  assert.equal((await fetch(url, { method: 'POST', headers, body: new Uint8Array((16 << 20) + 1) })).status, 413);
+});
+test('keys: identity changes need the login secret, strangers get nothing', async () => {
+  const [a, b, stranger] = [await user(), await user(), await user()];
+  await guild(a, b);
+  const id = (u) => `@${u.id}:wr`;
+  const key = (u, k) => ({ user_id: id(u), usage: ['x'], keys: { [`ed25519:${k}`]: k } });
+  const keys = (u, k) => ({ master_key: key(u, k), self_signing_key: key(u, k), user_signing_key: key(u, k) });
+  await a.post('/keys/identity', { keys: keys(a, 'one'), login: a.login });
+  await a.post('/keys/identity', { keys: keys(a, 'two') }, 403);
+  await a.post('/keys/identity', { keys: keys(b, 'two'), login: a.login }, 400);
+  await a.put('/keys/vault', { sealed: 'x' }, 403);
+  const device = { user_id: id(a), device_id: a.deviceId, algorithms: [], keys: { k: '1' } };
+  await b.post('/keys/upload', { device_keys: device }, 403);
+  await a.post('/keys/upload', { device_keys: device, one_time_keys: { 'signed_curve25519:A': { key: 'A' } }, fallback_keys: { 'signed_curve25519:F': { key: 'F' } } });
+  await a.post('/keys/upload', { device_keys: { ...device, keys: { k: '2' } } }, 409);
+  const ask = (u) => u.post('/keys/query', { device_keys: { [id(a)]: [] } });
+  assert.deepEqual(Object.keys((await ask(b)).device_keys[id(a)]), [a.deviceId]);
+  assert.deepEqual((await ask(b)).user_signing_keys, {});
+  assert.deepEqual((await ask(stranger)).device_keys, {});
+  const claim = async (u) => Object.keys((await u.post('/keys/claim', { one_time_keys: { [id(a)]: { [a.deviceId]: 'signed_curve25519' } } })).one_time_keys[id(a)]?.[a.deviceId] ?? {})[0];
+  assert.equal(await claim(stranger), undefined);
+  assert.equal(await claim(b), 'signed_curve25519:A');
+  assert.equal(await claim(b), 'signed_curve25519:F');
+  const mail = { [id(a)]: { [a.deviceId]: { ciphertext: 'c' } } };
+  await stranger.post('/keys/send', { type: 'm.room.encrypted', messages: mail });
+  await a.quiet('to_device');
+  await b.post('/keys/send', { type: 'm.room.encrypted', messages: mail });
+  const got = await a.wait('to_device');
+  assert.equal(got.events[0].sender, id(b));
+  a.send('to_device.done', { upTo: got.upTo });
+});

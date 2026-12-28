@@ -1,0 +1,40 @@
+// Keep in step with server/perms.js.
+export const P = {
+  VIEW: 1, SEND: 2, ATTACH: 4, REACT: 8, INVITE: 16, CONNECT: 32, SPEAK: 64, VIDEO: 128, THREADS: 256,
+  MENTION_EVERYONE: 512, MANAGE_MESSAGES: 1024, MANAGE_CHANNELS: 2048, MANAGE_ROLES: 4096, MANAGE_EMOJI: 8192,
+  MANAGE_GUILD: 16384, KICK: 32768, BAN: 65536, TIMEOUT: 131072, ADMIN: 262144,
+};
+export const PERM_GROUPS = [
+  ['General', [
+    ['VIEW', 'View channels'], ['INVITE', 'Create invites'], ['MANAGE_CHANNELS', 'Manage channels'], ['MANAGE_ROLES', 'Manage roles and permissions'],
+    ['MANAGE_EMOJI', 'Manage emoji'], ['MANAGE_GUILD', 'Manage community, invites and audit log'],
+  ]],
+  ['Text', [
+    ['SEND', 'Send messages'], ['ATTACH', 'Attach files'], ['REACT', 'Add reactions'], ['THREADS', 'Start threads'],
+    ['MENTION_EVERYONE', 'Mention everyone, here and any role'], ['MANAGE_MESSAGES', 'Delete and pin messages'],
+  ]],
+  ['Voice', [['CONNECT', 'Join voice channels'], ['SPEAK', 'Speak'], ['VIDEO', 'Use camera and share screen']]],
+  ['Members', [['TIMEOUT', 'Time out members'], ['KICK', 'Kick members'], ['BAN', 'Ban members']]],
+  ['Everything', [['ADMIN', 'Administrator: has every permission']]],
+];
+export const CHANNEL_PERMS = ['VIEW', 'SEND', 'ATTACH', 'REACT', 'THREADS', 'MENTION_EVERYONE', 'MANAGE_MESSAGES', 'CONNECT', 'SPEAK', 'VIDEO', 'MANAGE_CHANNELS', 'MANAGE_ROLES'];
+export const permLabel = (key) => PERM_GROUPS.flatMap((g) => g[1]).find((p) => p[0] === key)[1];
+
+/** Who can see a guild channel, worked out from the same members and roles the app displays. Message keys go to exactly these people. */
+export function viewersOf(g, c) {
+  if (c.type === 'thread') c = g.channels.find((x) => x.id === c.parentId);
+  if (!c) return [];
+  const own = c.overwrites.length ? c.overwrites : g.channels.find((x) => x.id === c.parentId)?.overwrites ?? [];
+  const everyone = g.roles.find((r) => r.id === g.id);
+  return g.members.filter((m) => {
+    const roles = g.roles.filter((r) => m.roles.includes(r.id));
+    let p = roles.reduce((a, r) => a | r.perms, everyone.perms);
+    if (m.user.id === g.ownerId || p & P.ADMIN) return true;
+    let allow = 0, deny = 0;
+    for (const o of own) {
+      if (o.roleId === g.id) p = (p & ~o.deny) | o.allow;
+      else if (m.roles.includes(o.roleId)) { allow |= o.allow; deny |= o.deny; }
+    }
+    return !!(((p & ~deny) | allow) & P.VIEW);
+  }).map((m) => m.user.id);
+}

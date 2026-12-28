@@ -1,0 +1,72 @@
+{
+  "name": "white-rabbit-desktop",
+  "productName": "White Rabbit",
+  "version": "0.7.2",
+  "description": "Private group chat with end-to-end encryption",
+  "author": "White Rabbit",
+  "homepage": "https://github.com/lapintong/white-rabbit",
+  "type": "module",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "prepare-client": "node prepare.js",
+    "start": "node prepare.js && electron .",
+    "dist": "node prepare.js && electron-builder --publish never"
+  },
+  "build": {
+    "appId": "app.whiterabbit.desktop",
+    "files": [
+      "main.js",
+      "talk-key.js",
+      "updater.js",
+      "release.js",
+      "preload.cjs",
+      "setup.html",
+      "setup.js",
+      "picker.html",
+      "picker.js",
+      "ui.css",
+      "client/**",
+      "!node_modules/uiohook-napi/{src,libuiohook,binding.gyp}",
+      "!node_modules/uiohook-napi/{src,libuiohook}/**"
+    ],
+    "directories": {
+      "output": "../dist"
+    },
+    "artifactName": "white-rabbit-app-${version}-${os}-${arch}.${ext}",
+    "icon": "icon.png",
+    "win": {
+      "target": [
+        "nsis"
+      ]
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.social-networking",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "White Rabbit uses the microphone in calls.",
+        "NSCameraUsageDescription": "White Rabbit uses the camera in calls."
+      }
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Network;Chat",
+      "maintainer": "White Rabbit"
+    },
+    "npmRebuild": false
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "dependencies": {
+    "uiohook-napi": "1.5.5"
+  }
+}

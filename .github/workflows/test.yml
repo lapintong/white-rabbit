@@ -1,0 +1,54 @@
+name: Test
+on:
+  workflow_dispatch:
+  push: { branches: [main] }
+  pull_request:
+permissions: { contents: read }
+jobs:
+  server:
+    strategy:
+      fail-fast: false
+      matrix: { os: [ubuntu-latest, windows-latest, macos-latest] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - name: Get the code # actions/checkout can't read repositories that use SHA-256
+        shell: bash
+        env: { TOKEN: '${{ github.token }}' }
+        run: |
+          git init -q --object-format=sha256 .
+          git fetch -q --depth 1 "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v6
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm test
+      - if: runner.os == 'Linux'
+        run: sudo ufw --force enable && sudo ufw allow 22/tcp && sudo --preserve-env=CI "$(which node)" test/firewall.js
+      - if: runner.os == 'macOS'
+        run: sudo /usr/libexec/ApplicationFirewall/socketfilterfw --setglobalstate on; sudo --preserve-env=CI "$(which node)" test/firewall.js
+      - if: runner.os == 'Windows'
+        run: node test/firewall.js
+      - run: node server/manage.js check # also shows that the speed test works
+      - run: curl -4 -sS -m 20 -A 'White Rabbit' -H 'accept:application/json' https://ifconfig.co/port/443 # the site that tests the address
+        continue-on-error: true
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Get the code # actions/checkout can't read repositories that use SHA-256
+        shell: bash
+        env: { TOKEN: '${{ github.token }}' }
+        run: |
+          git init -q --object-format=sha256 .
+          git fetch -q --depth 1 "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v6
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npx playwright-core install --with-deps chromium
+      - run: mkdir shots && npm run test:e2e
+        env: { SHOTS: shots }
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with: { name: screenshots, path: shots, retention-days: 7 }

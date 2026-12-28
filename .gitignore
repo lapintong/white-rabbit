@@ -1,0 +1,16 @@
+node_modules/
+data/
+.env
+*.pem
+*.log
+
+dist/
+desktop/client/
+desktop/release.js
+update/
+servers/
+Caddyfile
+config.env
+.ports-asked
+caddy/
+.caddy-asked

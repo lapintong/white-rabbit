@@ -1,0 +1,344 @@
+# White Rabbit
+
+Group chat you host yourself, with end-to-end encryption. Communities, channels, roles, threads, direct messages, voice, video and screen sharing, in the browser or in a desktop app.
+
+## Try it on your own computer
+
+Get a server download for your system, unpack it and start `start-server.cmd` (Windows) or `./start-server.sh` (Linux, Mac). Or, from this repository, with [Node.js](https://nodejs.org) 22.13 or newer:
+
+```
+npm ci
+npm start
+```
+
+The server's process is called `whiterabbitserver`. In the Windows Task Manager, look under Details: the Processes tab shows the program's signed description, “Node.js JavaScript Runtime”.
+
+The first time, the server shows a setup link. Open it once to create the **SuperAdmin** account, which runs the server. There is no email, phone number or password: you get a random account number, and that is all you need to sign in. Save it, because nobody can recover it for you.
+
+Next, setup shows the **address** that people type to join, and can test whether the internet reaches it. A real test needs someone outside, so White Rabbit first tells you which website takes part (ifconfig.co) and what it learns, and only goes ahead when you allow it. You can also test with a phone that has Wi-Fi turned off, without any website. If people can't get in, your whole screen turns red and shows the cause and the steps to fix it. Other people don't see that.
+
+Then comes the **server check**. It measures the computer, and your internet connection if you allow it, and recommends how many people the server can take, which video quality and codecs to use, and whether 4K fits. One click applies the recommendation. The speed test contacts Cloudflare, so it only runs when you press the button. You can type in your speeds instead. Repeat the check whenever you like behind the shield button, or run `./white-rabbit check` (add `--no-internet` to leave out the speed test).
+
+Your server starts with one **community**, which has a text and a voice channel called Welcome. A server can hold many communities, each with its own channels, members and roles. You can rename all of it. To let someone in, press **Invite people** at the top of the community and send them the link.
+
+If you missed the link, `./white-rabbit owner` shows it again (`npm run servers -- owner` in this repository, `docker compose logs` with Docker). The same command makes a new SuperAdmin if the first one's number is lost.
+
+## Let other people in
+
+White Rabbit refuses to accept connections from a network without encryption, and browsers only allow encryption keys, microphones and cameras on `https://` addresses. So you need a domain name that points to your public address, and one of the setups below. Then follow [Ports, firewall and router](#ports-firewall-and-router).
+
+### With Docker
+
+The image runs on Linux, and on Windows and Mac through Docker Desktop. Certificates are handled for you. From this repository:
+
+```
+DOMAIN=chat.example.com docker compose up -d
+```
+
+In PowerShell, run `$env:DOMAIN="chat.example.com"` first, then `docker compose up -d`.
+
+Calls through Docker Desktop on Windows and Mac haven't been tested. If they don't connect, use the normal download on those systems, or Docker on Linux.
+
+### Without Docker
+
+1. Start White Rabbit and sign in as SuperAdmin.
+2. Press the shield button, open Address and enter your domain name. The steps on that page cover the rest. For a server without a screen, set `TRUST_PROXY=1` and `DOMAIN=chat.example.com` in `config.env` instead.
+3. White Rabbit then offers to install [Caddy](https://caddyserver.com), the web server that adds https, and sets it up if you agree. It runs as long as White Rabbit does, for all servers on the computer. In a terminal, the same offer comes when you start a server with a domain name, or with `white-rabbit caddy`. On Linux, using ports 80 and 443 needs an administrator once, and the page shows the command if the system didn't ask.
+
+There are three kinds of certificate. The app explains them and only starts after your yes:
+
+- **Let's Encrypt, checked over the web.** The usual one. Outside port 443 or 80 has to lead to this computer.
+- **Let's Encrypt, checked through DNS.** For when ports 80 and 443 are blocked or belong to another server. White Rabbit uses [lego](https://go-acme.github.io/lego/) to put a short-lived entry into your DNS. It works with ZoneEdit, Duck DNS, Dynu, deSEC, FreeMyIP, IPv64, ClouDNS, Cloudflare, DigitalOcean, Gandi and Hetzner, but not with No-IP or FreeDNS (afraid.org), and needs an access token from them. The token is stored unencrypted in `dns.json` in the server's data folder, because the certificate is renewed every few weeks, and it can change your DNS entries. To see whether the entry has arrived, lego asks this computer's name servers. On Windows it asks Cloudflare's (1.1.1.1), which see the domain name.
+- **Self-signed.** Nobody else is involved, but every browser warns people, and someone in between could pose as your server. The desktop app shows the certificate's fingerprint once, to compare with the one under Address, and then only accepts that one.
+
+github.com sees the server's internet address when Caddy or lego is downloaded. White Rabbit only runs the exact versions it was tested with. Let's Encrypt learns the domain name and address. All its certificates are listed in public logs, so anyone can find out that your domain name exists.
+
+**Other ports than 80 and 443** are under the domain name on the Address page. With 8443, people type `https://chat.example.com:8443`. The ports table, firewall, router and internet test follow your choice.
+
+To use a Caddy of your own instead, run `white-rabbit network`, which writes a `Caddyfile` and shows the command to start Caddy with it.
+
+### With your own certificate
+
+Set `TLS_CERT`, `TLS_KEY`, `DOMAIN` and `PORT=443` in `config.env`. Only TLS 1.3 is accepted.
+
+All settings are explained in [`config.example.env`](config.example.env). Copy it to `config.env` to change something.
+
+## Who can do what
+
+| | Moderator | Admin | SuperAdmin |
+| --- | --- | --- | --- |
+| Approve newcomers, handle reports, delete messages, kick, ban | yes | yes | yes |
+| Manage channels and members, name moderators and admins | | yes | yes |
+| See the report of everyone with who invited and who approved them, and the audit log. Both can be saved as CSV. | | yes | yes |
+| Take away an admin's rank, change server settings, ports, relay, 4K streaming, file size, and limits on codecs, resolution and frame rate | | | yes |
+| Largest file | 500 MB, or less if the SuperAdmin lowers it | 2 GB | no limit |
+
+Members have the same file limit as moderators. Staff find all of this behind the shield button at the top left. Ranks work in the communities where that person is a member. They never open private channels or direct messages: those stay closed to anyone who wasn't let in, the SuperAdmin included.
+
+**Joining and bans.** New people need an invite link, and then a moderator approves them. Until then they see nothing. A ban signs the person out, cancels their invites, and can send everyone they invited back for approval. Newcomers can't send files, invite others, create communities or write to strangers for the first day. No email, phone number, internet address or device is recorded to recognize someone. A banned person can still talk somebody into inviting and approving a new account, but it shows who did. The SuperAdmin can change all of this under General, up to a fully open server.
+
+**Reports** say which message and why. Moderators read it only if they can open that channel, because the server can't read it.
+
+**Codec and quality limits** are followed by the White Rabbit apps. The server can't check them, because calls are encrypted between people. It does refuse cameras and streams when they are turned off.
+
+## Several servers on one computer
+
+Each server has its own name, address, ports, accounts and data. Nothing is shared between them. In the server download, run these in its folder. In this repository, write `npm run servers --` instead of `./white-rabbit`. On Windows, write `white-rabbit.cmd`.
+
+```
+./white-rabbit add friends --domain friends.example.com
+./white-rabbit add club --domain club.example.com
+./white-rabbit start            # runs all of them
+./white-rabbit list             # names, ports and addresses
+./white-rabbit network          # ports to open and forward, step by step
+```
+
+`add` picks ports that are free. Settings are in `servers/<name>/config.env` and data in `servers/<name>/data`. If one server crashes, it is started again and the others keep running.
+
+With Docker, use [`docker-compose.several.yml`](docker-compose.several.yml), which runs two servers and says how to add more.
+
+## Ports, firewall and router
+
+| Port | For | How many |
+| --- | --- | --- |
+| TCP 443 | the app and messages, encrypted | one, shared by all servers behind Caddy |
+| TCP 80 | getting the certificate | one, shared |
+| UDP 3478, 3479, … | calls, encrypted | one for each server |
+
+Calls need their UDP port. If it is closed, messages work but calls don't connect.
+
+Without Caddy, each server needs its own TCP port instead of 80 and 443. Ports 8080, 8081 and so on are only used inside your computer. Don't open them.
+
+The page behind the shield button, under **Address**, shows each port with its status: whether the program runs, whether this computer's firewall and your router let it through, and whether the internet reaches it. Two buttons open what is closed, after you agree:
+
+- **Firewall:** the system asks for administrator rights on the screen of the computer that runs the server.
+- **Router:** if it accepts UPnP, White Rabbit asks it to forward the ports, and renews that while the server runs. If it doesn't, the page lists what to forward by hand.
+
+Without a browser, `white-rabbit ports` shows the same table and asks the same questions. The server also asks once when you start it in a terminal and a port is closed. Nothing is opened without a yes.
+
+`white-rabbit network` prints this for your own setup, with your computer's address and the exact commands filled in:
+
+1. **Fix the computer's local address.** In your router's DHCP settings, reserve its address, for example 192.168.1.20.
+2. **Forward the ports in your router.** The setting is called NAT, port forwarding or virtual servers. Forward each port above to the same port number at the computer's local address. On a rented server there is no router, so open the ports in the provider's firewall.
+3. **Open the computer's firewall.** `white-rabbit firewall --apply` does it with administrator rights, on Windows, on Mac, and on Linux with ufw or firewalld. Leave out `--apply` to only see the commands, and use `--remove --apply` to undo them. Docker opens its ports on Linux by itself.
+4. **Point the domain name at your public address,** with an A record at the company where you bought it.
+5. **Check it from outside,** with the test under Address, or on a phone with Wi-Fi turned off.
+
+If your router's internet address starts with 10., 192.168., 172.16 to 172.31, or 100.64 to 100.127, your provider shares it between customers and forwarding can't work. Ask for a public address, or use a rented server.
+
+## Desktop apps
+
+The Windows, Linux and Mac apps in `desktop/` carry their own copy of the client and ask for your server's address on first start.
+
+**You can be on several servers at once.** Press the plus button and enter another server's address or an invite. All your servers stay connected and share one column on the left, with their unread counts. Each has its own account, keys, friends and messages, and no server learns about the others. You can be in one call at a time. In a browser, every server opens in a tab of its own, because a page that held the keys for several servers could be changed by any one of them.
+
+Build an app for the system you are on:
+
+```
+cd desktop && npm ci && npm run dist
+```
+
+The "Build downloads" workflow in the Actions tab builds all of them, and the server downloads, and puts them on the [Releases page](https://github.com/lapintong/white-rabbit/releases) with checksums. They are not signed with a paid certificate, so Windows and macOS show a warning the first time they are opened.
+
+## What is protected, and what isn't
+
+Message text, attachments (names included) and call setup are encrypted on your device, and only the people who can see a channel get the keys. Calls are encrypted between the participants. The cryptography is the Matrix project's [matrix-sdk-crypto](https://github.com/matrix-org/matrix-rust-sdk) library, unmodified (Olm and Megolm, with cross-signed devices). White Rabbit's own use of it has not been independently audited.
+
+Whoever runs the server **can't** read messages or files. They **can** see:
+
+- the pseudonym and username of each account, who is in which community and channel, who writes when, and who is mentioned
+- the internet address each person connects from (White Rabbit doesn't store it)
+- who invited and who approved each account, which admins see too
+- names and topics of communities, channels and threads, profiles, avatars and custom emoji
+- sounds that people add to the soundboard, with their names and who added them, but not who plays which sound in a call
+- which emoji people react with, which messages are pinned or replied to, and the size of files
+
+Also good to know:
+
+- **The browser version trusts the server for its code.** A dishonest operator could serve a changed page that leaks keys. The desktop app doesn't have this weakness, because it only runs its own copy.
+- **People in a call don't see each other's internet address,** because calls go through a relay that is built into the server. The relay only passes on encrypted packets. It uses the server's bandwidth, and the SuperAdmin can switch to direct calls under Network, which saves that but shows the addresses.
+- **A lost account number can't be recovered.** It signs you in and unlocks your messages. The server only stores a hash of a secret derived from it, never the number.
+- **Pictures and phone videos lose their hidden location and camera data** before they are sent (JPEG, PNG, WebP, MP4 and MOV). The app warns you about kinds it can't clean, such as HEIC. Other files are sent as they are.
+- **New members can't read earlier messages.** A channel can allow it from the moment you turn on "New members can read earlier messages", and someone who has the keys must be online.
+- **Search runs on your device,** because the server has nothing it could search.
+- To be sure nobody is in between, compare safety codes: right-click a person and choose "Verify security keys".
+
+## Calls and streaming
+
+Voice uses Opus. Video uses the best codec your graphics card can encode (AV1, H.265, VP9 or H.264), or VP9, VP8 or AV1 in software. Everyone sends their sound and picture to each of the others, through the server's relay, which works well for up to about 8 people.
+
+You can stream your screen with or without your microphone, up to 2K (1440p) at the highest rate your screen and browser reach. The SuperAdmin can allow 4K under Streaming. It is off at first, because one viewer of a 4K stream can need about 40 Mbit/s from the server. The app says what a quality needs before you start, shows what is really being sent, and tells you when your device or connection can't keep up. Sharing the computer's sound works in Chrome and Edge, depending on the system, and in the Windows desktop app.
+
+**Fast scenes stay smooth.** When a scene needs more than the connection or the computer can give, the app shrinks the picture for a while instead of leaving out frames, separately for each viewer. "Text and detail" keeps the full size instead. Viewers see a stream about a tenth of a second late, which evens out what arrives unevenly.
+
+**Hardware encoding** is on by default. It leaves the processor to the game. You can turn it off in the streaming options, for example if a driver causes picture errors. Browsers have no real switch for it, so the app then picks a codec that the graphics card can't encode. While you stream, your picture says whether the graphics card or the processor does the work. If a game keeps the graphics card fully busy, limit the game's frame rate a little, because the stream needs a share of it too.
+
+**Find the best settings** measures how fast you and your server reach each other and fills in the resolution and frames. It takes about 6 seconds, contacts nobody but your server, and keeps nothing. It can't measure each viewer's own connection.
+
+**Direct to viewers** skips the server's relay for one stream, which can be faster and spares the server's connection. It gives up some privacy: you and every viewer who accepts see each other's internet address. So you confirm it for each stream, and each viewer is asked too. Those who decline stay on the relay. With those who accept, the direct connection lasts until one of you leaves the call. The stream stays end-to-end encrypted either way.
+
+If 2K or 4K is greyed out, the server's limit is lower. The SuperAdmin raises it under Streaming.
+
+**When you watch a stream,** the slider on it sets how loud its sound is, from silent to 200%. Only you are affected, the person's voice keeps its own volume, and the app remembers your choice for each person. The number beside the name is how many frames arrive per second right now. It drops when little moves on the screen. The X stops watching: you stay in the call, and the stream is no longer sent to you, which saves bandwidth. “Watch stream” on the person's tile brings it back.
+
+### Voice settings
+
+Under Settings, Voice:
+
+- **Volume** of your microphone and of everything you hear, up to 200%.
+- **Voice activity** opens the microphone when you speak. The sensitivity follows the noise of your room, or you set it yourself. At the far left the microphone is always open.
+- **Push to talk** opens it while you hold a key or an extra mouse button, and a moment longer if you want. Calls also show a button to hold, for phones. In the desktop app the key also works while a game or another app is in front:
+  - Systems can only report all keys for this, not a single one. White Rabbit listens only during a call with push to talk on, ignores every other key at once, and never stores or sends any. You can turn it off.
+  - A Mac asks you to allow it under Privacy & Security, Accessibility.
+  - On Windows, it doesn't work while a program that runs as administrator is in front. On Linux with Wayland, many apps keep their keys to themselves.
+- **Test the microphone** plays your voice back to you, with all of these settings. Others in a call don't hear the test.
+- **Noise reduction, echo cancellation and even loudness** can be turned off one by one.
+
+All of it happens on your device. Sound that the settings hold back is never sent.
+
+### Sounds
+
+You hear when someone joins or leaves your call, when you mute, deafen or press the talk key, when a stream starts or ends, when someone stops or resumes watching your stream, and when you are mentioned. Under Settings, Sounds, you can turn each one off, listen to it, or replace it with your own file. One switch at the top turns off everything.
+
+All of them are original, including the ringing (“puru puru puru”) and answering (“gatcha”). Your own files stay on your device. Sounds come from the speaker you chose for calls.
+
+### Camera and backgrounds
+
+The camera button shows a preview first, where you choose the camera, its quality (480p, 720p or 1080p at 15, 30 or 60 frames, within the SuperAdmin's streaming limits) and what is behind you: nothing, a blur, a strong blur, one of 18 drawn scenes or your own. The picture button beside it changes all of this during a call, and the others see the change when you press Apply. The same choices, with a camera test, are under Settings, Video. There you can also turn off the preview and the mirrored view of yourself.
+
+Your own background can be a PNG, JPEG, WebP or GIF picture, or an MP4 or WebM video, of up to 25 MB, and you can keep 20. You can zoom and move it. It stays on your device, and in the desktop app on the server where you added it.
+
+**Your room never leaves your device.** The app finds you in the picture and replaces the rest before anything is sent. If it can't, for example because the graphics support is missing or a background was deleted, the camera stays off instead of showing the room. The edge around you isn't perfect: things you hold, fast movements and poor light can let bits of the room through. This uses the part of Google's open source MediaPipe that finds people, in version 0.10.35. It is included in the app and contacts nobody. **Don't update it to version 1.0 or later without a closer look: those report usage to Google.** The first use loads about 11 MB from your server in a browser. The desktop app has it already.
+
+The scenes are our own drawings, made by `scripts/backgrounds.js`. Four are inspired by Diablo IV, Elite Dangerous, DCS World and Grand Theft Auto VI, and hold no artwork or logos from them, for the reasons under [Your own look](#your-own-look).
+
+## Soundboard
+
+The note button in a call opens the soundboard. Everyone in the call hears what you play, also while you are muted. It starts with 12 sounds, and anyone can add more: an MP3, M4A, OGG, WAV or WebM file, with a name and an emoji. Added sounds are stored on the server and appear for everyone on it, in all communities.
+
+People can delete their own sounds, and moderators can delete any and see who added it. Newcomers can't add sounds on their first day. Each person can add 50, and a server holds 500.
+
+When you add a sound, you choose which part of the file to use: drag the two ends or the part between them, or type the times. A part is at most 10 seconds long, unless you tick “Allow more than 10 seconds”. The file can have up to 10 MB, and what is uploaded up to 2 MB. The cutting happens on your device, and the rest of the file never leaves it. A part of up to 10 seconds keeps its full quality, and longer ones are compressed if they need it. The 10 seconds are a rule of the app, not of the server.
+
+The volumes in the soundboard are only for you. The slider at the top is for all sounds, down to silent, and the one under each sound for that sound alone, from silent to twice as loud, whoever plays it. When someone plays a sound, their app tells yours which one it is over the encrypted connection of the call, so the server doesn't learn it. For people with an app older than 0.7.2, only the slider at the top works.
+
+Added sounds are **not end-to-end encrypted**: whoever runs the server can listen to them. Playing them in a call is encrypted like your voice. Titles and other hidden details are removed from MP3, M4A and WAV files first.
+
+## Your own look
+
+Everyone chooses how their own app looks: click your name, then **Change the look**. Start from a template (Classic, Wonder, Lagoon, Citrus, Ink, thirteen inspired by well-known games such as Diablo IV, Elite Dangerous and DCS World, or six video game styles, each in light and dark) and change colors, shapes, message style, font, text size and background while you see the result. Save it as your own template, and change or rename it whenever you like.
+
+**Games.** The templates inspired by real games use our own drawings, colors and free fonts, and hold no artwork, logos or fan art. The studios' fan rules cover things like fan sites and videos, not files handed out inside an app. White Rabbit isn't made or approved by those studios, and the names belong to their owners. To see official artwork or fan art, use a picture you have as your own background: it stays on your device.
+
+**Sharing.** "Share with people here" posts a template to a channel or conversation, where others get a button to use it. It is an ordinary message, so it is end-to-end encrypted and only people who can read that channel see it. For someone on another server, copy it as text.
+
+Unless you share it, your look stays on your device. The server never learns it either way. A template only holds colors and choices. It can't run code or load anything from the internet, so using one from someone else is safe. Your own background picture isn't uploaded and isn't part of a template. The desktop app uses one look for all your servers, but a background picture only on the server where you chose it. The red screen that tells the SuperAdmin about a server nobody can reach stays red in every look.
+
+## Languages
+
+The app speaks English and French. It starts in the language of the browser or computer, and each person can choose another in **Settings > Account > Language**. The choice stays on the device, so the server doesn't learn it. In the desktop app it applies to all servers and to the menus.
+
+The SuperAdmin can set French or English for everyone under **Run (server) > General > Language for everyone**. The choice in people's own settings is then greyed out, and the sign-in page uses that language too. In the desktop app this only changes that server's page: other servers and the menus keep the person's own language.
+
+Messages, names and channels are never translated. This guide, the server's window and the `white-rabbit` commands are in English.
+
+To add a language, copy `client/js/lang/fr.js`, translate it and add its name to `LANGUAGES` in `client/js/i18n.js` and `server/settings.js`. `npm test` lists every text that is still missing.
+
+## Files
+
+Large files are encrypted and sent in parts of 16 MB, so they don't fill the memory, and a part that gets lost is sent again. The server refuses new files when its disk is almost full.
+
+## Versions and updates
+
+The server and the app have their own version numbers. The server options (shield button) show both at the bottom, and `white-rabbit version` prints the server's. Every [release](https://github.com/lapintong/white-rabbit/releases) holds a server and an app that were tested together.
+
+### Automatic updates
+
+**The server.** Press the shield button and open **Updates**. The first time, White Rabbit says what it contacts and asks for your yes. After that, **Check and update** looks for a newer version, installs it and starts the server again. When you open the app as SuperAdmin, it also looks by itself, at most once an hour, and offers what it finds.
+
+- All servers in one folder are updated together, and everyone is disconnected for a moment. Accounts, messages, certificates and settings stay.
+- If the new version doesn't start, the old one is put back, with the databases as they were.
+- With Docker, or in a copy of this repository, the page shows the commands instead.
+
+**The app.** The desktop app compares its version with its own server when it starts, and offers the update that belongs to that server. The button is under Settings, App. Your server fetches the file and passes it on, so GitHub never sees your users' addresses. On Linux with the .deb package, the system asks for an administrator's password. In a browser, reloading the page is enough.
+
+**Why a server can't use this to slip in code.** Every release holds a list of its files, `update.json`, signed with a key that no server has. The app and the server only install files that are on such a list, unchanged, and newer than what they have. A dishonest server can hold an update back, but it can't change it.
+
+Versions before 0.7.0 can't update themselves, so go to the newest version by hand once. Version 0.7.0 still asks for a GitHub access key, so update that one by hand too.
+
+### Update a server by hand
+
+Your accounts, messages, certificates and settings stay when you follow these steps. The downloads never contain a `config.env` or a `data`, `servers` or `caddy` folder, so they can't overwrite yours. All servers in one folder are updated together.
+
+**Windows**
+
+1. Download the new `white-rabbit-server-…-windows-x64.zip` (or `-arm64`) from the [Releases page](https://github.com/lapintong/white-rabbit/releases) and extract it into a new folder.
+2. Stop the server: press Ctrl+C in its window. If Windows asks “Terminate batch job (Y/N)?”, answer Y.
+3. Copy your whole server folder to a safe place, as a [backup](#backups).
+4. Open the extracted folder until you see `start-server.cmd`. Select everything next to it, copy it into your server folder, where your own `start-server.cmd` is, and choose to replace the files.
+5. Start `start-server.cmd` again.
+
+**Linux and Mac**
+
+Download the new `white-rabbit-server-….tar.gz` for your system and stop the server with Ctrl+C. Then, in a terminal, with your own paths:
+
+```
+cp -Rp ~/white-rabbit-server ~/white-rabbit-backup
+tar -xzf ~/Downloads/white-rabbit-server-VERSION-SYSTEM.tar.gz --strip-components=1 -C ~/white-rabbit-server
+~/white-rabbit-server/start-server.sh
+```
+
+On a Mac, don't drag the new folder onto the old one in the Finder: “Replace” deletes the old folder with your data in it.
+
+**Docker**
+
+In your copy of this repository, with the same `DOMAIN` (and other variables) as the first time:
+
+```
+git pull
+DOMAIN=chat.example.com docker compose up -d --build
+```
+
+In PowerShell, run `$env:DOMAIN="chat.example.com"` first, then `docker compose up -d --build`. For several servers, add `-f docker-compose.several.yml` after `docker compose`. The data is in Docker volumes and stays, unless you run `docker compose down -v`, which deletes it.
+
+**From this repository, without Docker**
+
+Stop the server, then run `git pull`, `npm ci` and `npm start`.
+
+**Afterwards**
+
+- Press the shield button. The new server version is at the bottom.
+- In a browser, reloading the page is enough to get the matching app.
+- The desktop app offers its update when it starts. If an app and a server don't fit together, the app says which of the two needs an update, and doesn't connect.
+- If the new version doesn't work, stop it and start the backup folder instead. Whatever was written after the backup is missing there.
+
+### Publish a release
+
+Once, make the key that signs updates. In a server download's folder on Windows, run this in PowerShell (elsewhere, use `node` instead of `.\whiterabbitserver.exe`):
+
+```
+.\whiterabbitserver.exe -p "const k=crypto.generateKeyPairSync('ed25519');'PRIVATE '+k.privateKey.export({type:'pkcs8',format:'der'}).toString('base64')+'  PUBLIC '+k.publicKey.export({type:'spki',format:'der'}).toString('base64')"
+```
+
+Save the private part as a secret called `SIGNING_KEY` in the repository's [Actions secrets](https://github.com/lapintong/white-rabbit/settings/secrets/actions), and keep a copy in a safe place. Anyone who has it can sign updates, and without it installed copies have to be updated by hand again. The public part goes into `KEYS` in `server/release.js`. To change the key, publish one release that lists both.
+
+To publish a release, raise the server version in `package.json`. If the app changed, raise it in `client/js/version.js` and `desktop/package.json` too. Then start "Build downloads". It refuses to run with an old number, or with an app that doesn't fit the server. When an update breaks older apps, raise `API` in `server/version.js` and `client/js/version.js`, and `OLDEST_APP`.
+
+## Backups
+
+Stop the server and copy its whole folder. Accounts, messages and files are in `data`, or `servers/<name>/data` with several servers, settings in `config.env`, and certificates in `caddy`. If you set `DATA_DIR`, `TLS_CERT` or `TLS_KEY` to a place outside that folder, copy that too. Keep the copy private: it can hold your certificate's key and the access token for your DNS.
+
+With Docker, `docker compose stop` and then `docker compose cp white-rabbit:/data backup` copies the data, with `DOMAIN` set as usual.
+
+## Development
+
+`server/` is the Node.js server (one dependency, `ws`), `client/` is the web client (no build step) and `desktop/` is the Electron app.
+
+```
+npm test               # server
+npm run test:e2e       # several people at once in a real browser
+npm run test:desktop   # the desktop app, after npm run prepare-client in desktop/
+node scripts/bench.js  # load test: people, messages a second, seconds
+```
+
+Third-party licenses are in `client/vendor/`.

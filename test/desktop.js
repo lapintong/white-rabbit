@@ -1,0 +1,234 @@
+// Starts the real desktop app against a local server. Needs a display (on Linux without one: xvfb-run).
+import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
+import crypto from 'node:crypto';
+import { createRequire } from 'node:module';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { _electron } from 'playwright-core';
+
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), desktop = path.join(root, 'desktop');
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'white-rabbit-desktop-'));
+const servers = [];
+async function serve(name, more = {}) {
+  const server = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', path.join(root, 'server/index.js')], { env: { ...process.env, PORT: '0', INSTANCE_NAME: name, STUN_PORT: { Burrow: '34781', Warren: '34782' }[name] ?? '34783', DATA_DIR: path.join(tmp, name), ...more }, stdio: ['ignore', 'pipe', 'inherit'] });
+  servers.push(server);
+  return new Promise((r) => { let out = ''; server.stdout.on('data', (d) => { out += d; const m = /https?:\/\/localhost:\d+\/owner\/\S+/.exec(out); if (m) r(m[0]); }); });
+}
+const [setup, second] = await Promise.all([serve('Burrow'), serve('Warren')]);
+const at = (link) => `app://localhost--${new URL(link).port}`;
+// Test machines have no graphics card, so WebGL has to run in software there.
+const launch = () => _electron.launch({
+  executablePath: createRequire(path.join(desktop, 'package.json'))('electron'), args: [...(process.env.CI || process.getuid?.() === 0 ? ['--no-sandbox'] : []), '--use-fake-device-for-media-stream', '--enable-unsafe-swiftshader', desktop],
+  env: { ...process.env, WHITE_RABBIT_DATA: path.join(tmp, 'profile') }, timeout: 60_000,
+});
+const errors = [];
+const windowAt = async (app, prefix) => {
+  for (let i = 0; i < 150; i++) {
+    const page = app.windows().find((w) => w.url().startsWith(prefix) && !w.isClosed());
+    if (page) { page.setDefaultTimeout(15_000); return page; }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error(`no window at ${prefix}: ${app.windows().map((w) => w.url())}`);
+};
+let app;
+try {
+  app = await launch();
+  let page = await windowAt(app, 'app://setup');
+  const connect = async (address) => { await page.getByLabel('Server address').fill(address); await page.getByRole('button', { name: 'Connect' }).click(); };
+  await connect('http://example.com');
+  await page.getByText('only connects to encrypted').waitFor();
+  await connect(setup);
+  const signUp = async (p) => {
+    p.on('pageerror', (e) => errors.push(e.stack));
+    p.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+    await p.getByRole('button', { name: 'Create account' }).click();
+    await p.getByRole('button', { name: 'Download' }).waitFor();
+    await p.getByRole('dialog', { name: 'Save your account number' }).getByRole('button', { name: 'Copy' }).click();
+    await p.getByRole('button', { name: "I've saved it" }).click();
+    await p.getByRole('tab', { name: 'Server check' }).waitFor();
+    await p.getByRole('button', { name: "I've saved it" }).waitFor({ state: 'detached' });
+    await p.keyboard.press('Escape');
+    await p.locator('dialog').waitFor({ state: 'detached' });
+  };
+  page = await windowAt(app, at(setup));
+  await signUp(page);
+  const box = page.locator('.composer textarea');
+  await box.waitFor();
+  // A pasted file goes through the upload path, which the app relays to the server.
+  await box.evaluate((el) => { const data = new DataTransfer(); data.items.add(new File(['hello'], 'note.txt', { type: 'text/plain' })); el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })); });
+  await box.fill('Sent from the desktop app');
+  await box.press('Enter');
+  await page.locator('.msg', { hasText: 'Sent from the desktop app' }).getByText('note.txt').waitFor();
+  await page.locator('.chan button', { hasText: 'Welcome' }).last().click();
+  await page.locator('.tile').waitFor();
+  assert.equal(await page.evaluate(() => typeof require), 'undefined');
+  // Voice detection runs in the audio thread, which loads its code by itself.
+  assert.equal(await page.evaluate(async () => { const c = new AudioContext(); await c.audioWorklet.addModule('/js/gate-worklet.js'); return new AudioWorkletNode(c, 'gate').numberOfOutputs; }), 1);
+  assert.equal(await page.evaluate(async () => { const { STARTERS } = await import('/js/soundboard.js'), files = await Promise.all(STARTERS.map((s) => fetch(s.url))); return files.filter((r) => r.ok && r.headers.get('content-type') === 'audio/mpeg').length; }), 12, 'the app brings its own sounds');
+  // Hiding the background works from the app's own files.
+  await page.getByRole('button', { name: 'Camera and background' }).click();
+  await page.locator('.back', { hasText: 'Arcade' }).click();
+  await page.getByRole('button', { name: 'Turn on camera', exact: true }).click();
+  await page.locator('.tile video').waitFor({ timeout: 30_000 });
+  await page.waitForFunction(() => document.querySelector('.tile video').videoWidth > 0);
+  if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'desktop.png') });
+
+  // A second server, next to the first. Each page keeps running, and both show the whole list.
+  await page.locator('.tile-btn.add').click();
+  await page.getByLabel(/address of another White Rabbit server/).fill(second);
+  await page.getByRole('button', { name: 'Join', exact: true }).click();
+  const other = await windowAt(app, at(second));
+  const onScreen = async (link) => {
+    const views = () => app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].contentView.children.filter((v) => v.getVisible()).map((v) => v.webContents.getURL()));
+    for (let i = 0; i < 50; i++) { const v = await views(); if (v.length === 1 && v[0].startsWith(at(link))) return; await new Promise((r) => setTimeout(r, 100)); }
+    assert.fail(`${link} is not on screen: ${await views()}`);
+  };
+  await signUp(other);
+  await other.locator('.tile-btn.add').click();
+  await other.getByLabel('Name of your new community').fill('Carrot fans');
+  await other.getByRole('button', { name: 'Create community' }).click();
+  await other.locator('.chan button', { hasText: 'Welcome' }).last().waitFor();
+  assert.equal(await page.locator('.tile').count(), 1); // the call on the first server goes on
+  const frames = await page.evaluate(async () => {
+    const reader = new MediaStreamTrackProcessor({ track: (await import('/js/voice.js')).call.cam.getVideoTracks()[0].clone() }).readable.getReader(), until = Date.now() + 3000;
+    let n = 0;
+    while (Date.now() < until) { const { value } = await Promise.race([reader.read(), new Promise((r) => setTimeout(r, 3000, {}))]); if (value) { n++; value.close(); } }
+    return [document.visibilityState, n];
+  });
+  console.log('  camera behind the other server:', frames.join(', '), 'frames in 3 s');
+  assert.ok(frames[1] > 5, 'the background keeps moving while another server is in front');
+  if (process.env.SHOTS) await other.screenshot({ path: path.join(process.env.SHOTS, 'desktop2.png') });
+  // Push to talk is heard while the page isn't in front, and nothing listens unless it is needed.
+  const talk = (code, down) => app.evaluate(({ app: a }, [k, d]) => { const { UiohookKey, uIOhook } = process.getBuiltinModule('module').createRequire(`${a.getAppPath()}/`)('uiohook-napi'); uIOhook.keyToggle(UiohookKey[k], d ? 'down' : 'up'); }, [code, down]);
+  const talking = (want) => page.waitForFunction(async (w) => (await import('/js/mic.js')).talking() === w, want, { timeout: 5000 });
+  const never = async (why) => { await page.waitForTimeout(400); assert.equal(await page.evaluate(async () => (await import('/js/mic.js')).talking()), false, why); };
+  const set = (patch) => page.evaluate(async (p) => { (await import('/js/store.js')).setPrefs(p); (await import('/js/mic.js')).applyInput(); }, patch);
+  const allowed = await app.evaluate(({ systemPreferences }) => process.platform !== 'darwin' || systemPreferences.isTrustedAccessibilityClient(false));
+  if (!allowed) console.log('skipped the talk key: this Mac does not allow listening to it');
+  else {
+    await page.evaluate(() => { document.hasFocus = () => false; }); // Playwright makes every page believe that it is in front
+    await talk('F9', true);
+    await never('voice activity needs no key');
+    await talk('F9', false);
+    await set({ inputMode: 'push', talkKey: { code: 'F9', name: 'F9' } });
+    await page.waitForTimeout(500);
+    await talk('F8', true);
+    await never('another key');
+    await talk('F8', false);
+    await talk('F9', true);
+    await talking(true);
+    await talk('F9', false);
+    await talking(false);
+    await set({ talkAnywhere: false });
+    await page.waitForTimeout(300);
+    await talk('F9', true);
+    await never('turned off');
+    await talk('F9', false);
+    await set({ talkAnywhere: true, talkKey: { code: 'KeyV', name: 'V' } });
+    await page.waitForTimeout(500);
+    await talk('V', true);
+    await talking(true);
+    await talk('V', false);
+    await talking(false);
+    await set({ inputMode: 'voice' });
+  }
+  await other.locator('.chan button', { hasText: 'Welcome' }).last().click();
+  await other.locator('.tile').waitFor();
+  await page.locator('.tile').waitFor({ state: 'detached' }); // until another one starts
+  await other.getByRole('button', { name: /'s community$/ }).first().click();
+  await onScreen(setup);
+  await page.getByRole('button', { name: 'Carrot fans' }).click();
+  await onScreen(second);
+  // A look chosen on one server is worn on all of them.
+  await other.locator('.me > button').first().click();
+  await other.getByRole('menuitem', { name: 'Change the look' }).click();
+  await other.locator('.templates button', { hasText: 'Lagoon' }).click();
+  await page.waitForFunction(() => document.documentElement.dataset.layout === 'float');
+  if (process.env.SHOTS) await other.screenshot({ path: path.join(process.env.SHOTS, 'desktop-look.png') });
+  await other.getByRole('button', { name: 'Done' }).click();
+  // So is the language, and the window's own parts follow it. What a SuperAdmin sets only counts for that server.
+  const speak = (p, lang) => p.evaluate(async (l) => (await import('/js/store.js')).setPrefs({ lang: l }), lang), spoken = (p, lang) => p.waitForFunction((l) => document.documentElement.lang === l, lang);
+  const menus = () => app.evaluate(({ Menu }) => Menu.getApplicationMenu().items.map((i) => i.label));
+  await speak(other, 'fr');
+  await spoken(page, 'fr');
+  for (const label of ['Serveur', 'Édition', 'Affichage']) assert.ok((await menus()).includes(label), label);
+  await app.evaluate(({ Menu }) => Menu.getApplicationMenu().items.find((i) => i.label === 'Serveur').submenu.items[0].click());
+  const adding = await windowAt(app, 'app://setup');
+  await adding.getByLabel('Adresse du serveur').fill('http://example.com');
+  if (process.env.SHOTS) await adding.screenshot({ path: path.join(process.env.SHOTS, 'desktop-french.png') });
+  await adding.getByRole('button', { name: 'Se connecter' }).click();
+  await adding.getByText('ne se connecte qu').waitFor();
+  await adding.getByRole('button', { name: 'Retour' }).click();
+  await onScreen(second);
+  await speak(other, 'en');
+  await spoken(page, 'en');
+  assert.ok((await menus()).includes('View'));
+  const all = (language) => other.evaluate(async (l) => (await import('/js/store.js')).api('PATCH', '/staff/settings', { language: l }), language);
+  await all('fr');
+  await spoken(other, 'fr');
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => document.documentElement.lang), 'en', 'the other server keeps its language');
+  assert.ok((await menus()).includes('View'));
+  await all('choice');
+  await spoken(other, 'en');
+  // Neither server's page can read what belongs to the other.
+  assert.equal(await page.evaluate((url) => fetch(url).then(() => 'read', () => 'blocked'), `${at(second)}/api/info`), 'blocked');
+  errors.splice(0, errors.length, ...errors.filter((e) => !/Content Security Policy|Refused to connect|violates/.test(e)));
+  await app.close();
+
+  app = await launch();
+  await windowAt(app, at(second));
+  page = await windowAt(app, at(setup));
+  await page.getByRole('button', { name: 'Carrot fans' }).waitFor();
+  await page.getByRole('button', { name: /'s community$/ }).first().click();
+  await page.locator('.chan button', { hasText: 'Welcome' }).first().click();
+  await page.locator('.msg', { hasText: 'Sent from the desktop app' }).waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.layout), 'float', 'the look is kept');
+  await page.getByRole('button', { name: 'Friends and messages on Warren' }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Remove from the list' }).click();
+  await page.getByRole('button', { name: 'Remove', exact: true }).click();
+  await page.getByRole('button', { name: 'Carrot fans' }).waitFor({ state: 'detached' });
+  assert.deepEqual(errors, []);
+
+  // A server with a certificate of its own: only after comparing, and only exactly that one.
+  const certificate = (n) => {
+    const [cert, key] = ['crt', 'key'].map((x) => path.join(tmp, `${n}.${x}`));
+    execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '30', '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost', '-keyout', key, '-out', cert], { stdio: 'ignore', env: { ...process.env, MSYS_NO_PATHCONV: '1' } });
+    return { TLS_CERT: cert, TLS_KEY: key, HOST: '127.0.0.1', PORT: '34790', print: new crypto.X509Certificate(fs.readFileSync(cert)).fingerprint256 };
+  };
+  const [first, changed] = [certificate('first'), certificate('changed')], secure = 'https://localhost:34790';
+  const answer = (response) => app.evaluate(({ dialog }, r) => { global.asked = []; dialog.showMessageBox = async (_, o) => { global.asked.push(o.detail); return { response: r }; }; }, response);
+  await serve('Hollow', first);
+  await answer(0);
+  const add = async () => {
+    await page.locator('.tile-btn.add').click();
+    await page.getByLabel(/address of another White Rabbit server/).fill(secure);
+    await page.getByRole('button', { name: 'Join', exact: true }).click();
+  };
+  await add();
+  await page.getByText("certificate wasn't accepted").waitFor();
+  assert.ok((await app.evaluate(() => global.asked))[0].includes(first.print));
+  await answer(1);
+  await page.getByRole('button', { name: 'Join', exact: true }).click();
+  const hollow = await windowAt(app, 'app://localhost--34790');
+  await hollow.getByText("This server isn't set up yet").waitFor();
+  const status = () => hollow.evaluate(() => fetch('/api/info').then(async (r) => [r.status, (await r.json()).error ?? '']));
+  assert.equal((await status())[0], 200);
+  const old = servers.pop();
+  await new Promise((r) => { old.on('exit', r); old.kill(); });
+  await serve('Hollow', changed);
+  const [code, text] = await status();
+  assert.equal(code, 502);
+  assert.match(text, /certificate isn't valid/);
+  console.log('desktop app: all steps passed');
+} catch (e) {
+  console.error(e, errors);
+  process.exitCode = 1;
+} finally {
+  await app?.close().catch(() => {});
+  await Promise.all(servers.map((s) => new Promise((r) => { s.on('exit', r); s.kill(); })));
+  fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 });
+}

@@ -1,0 +1,206 @@
+import { DatabaseSync } from 'node:sqlite';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { config } from './config.js';
+
+fs.mkdirSync(path.join(config.dataDir, 'files'), { recursive: true });
+const db = new DatabaseSync(path.join(config.dataDir, 'white-rabbit.db'));
+
+db.exec(`
+PRAGMA journal_mode = WAL;
+PRAGMA synchronous = NORMAL;
+PRAGMA temp_store = MEMORY;
+PRAGMA cache_size = -32000;
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE, display_name TEXT NOT NULL,
+  login_hash TEXT NOT NULL UNIQUE, avatar TEXT, bio TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'online', custom_status TEXT NOT NULL DEFAULT '',
+  -- standing: pending, active, banned or deleted. rank: '', moderator, admin or superadmin.
+  standing TEXT NOT NULL DEFAULT 'active', rank TEXT NOT NULL DEFAULT '', trusted INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL DEFAULT 0,
+  invited_by TEXT, invite_guild TEXT, approved_by TEXT, approved_at INTEGER, banned_by TEXT, ban_reason TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS staff_log (
+  id TEXT PRIMARY KEY, by_id TEXT NOT NULL, action TEXT NOT NULL, target_id TEXT, detail TEXT NOT NULL, created INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS reports (
+  id TEXT PRIMARY KEY, reporter_id TEXT NOT NULL, target_id TEXT NOT NULL, channel_id TEXT NOT NULL, message_id TEXT NOT NULL,
+  reason TEXT NOT NULL, created INTEGER NOT NULL, handled_by TEXT
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users ON DELETE CASCADE, device_id TEXT NOT NULL UNIQUE,
+  last_used INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS guilds (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, icon TEXT, owner_id TEXT NOT NULL REFERENCES users
+);
+CREATE TABLE IF NOT EXISTS members (
+  guild_id TEXT NOT NULL REFERENCES guilds ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users ON DELETE CASCADE,
+  nick TEXT, joined INTEGER NOT NULL, timeout_until INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (guild_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS members_user ON members (user_id);
+CREATE TABLE IF NOT EXISTS roles (
+  id TEXT PRIMARY KEY, guild_id TEXT NOT NULL REFERENCES guilds ON DELETE CASCADE, name TEXT NOT NULL,
+  color TEXT NOT NULL DEFAULT '', perms INTEGER NOT NULL DEFAULT 0, position INTEGER NOT NULL DEFAULT 0,
+  hoist INTEGER NOT NULL DEFAULT 0, mentionable INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS roles_guild ON roles (guild_id);
+CREATE TABLE IF NOT EXISTS member_roles (
+  guild_id TEXT NOT NULL, user_id TEXT NOT NULL, role_id TEXT NOT NULL REFERENCES roles ON DELETE CASCADE,
+  PRIMARY KEY (guild_id, user_id, role_id),
+  FOREIGN KEY (guild_id, user_id) REFERENCES members ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS member_roles_role ON member_roles (role_id);
+CREATE TABLE IF NOT EXISTS channels (
+  id TEXT PRIMARY KEY, guild_id TEXT REFERENCES guilds ON DELETE CASCADE,
+  type TEXT NOT NULL CHECK (type IN ('text','voice','category','thread','dm','group')),
+  name TEXT NOT NULL DEFAULT '', topic TEXT NOT NULL DEFAULT '',
+  parent_id TEXT REFERENCES channels ON DELETE SET NULL, position INTEGER NOT NULL DEFAULT 0,
+  slowmode INTEGER NOT NULL DEFAULT 0, open_history INTEGER NOT NULL DEFAULT 0, owner_id TEXT, source_message_id TEXT
+);
+CREATE INDEX IF NOT EXISTS channels_guild ON channels (guild_id);
+CREATE INDEX IF NOT EXISTS channels_parent ON channels (parent_id);
+CREATE INDEX IF NOT EXISTS channels_source ON channels (source_message_id);
+CREATE TABLE IF NOT EXISTS overwrites (
+  channel_id TEXT NOT NULL REFERENCES channels ON DELETE CASCADE, role_id TEXT NOT NULL REFERENCES roles ON DELETE CASCADE,
+  allow INTEGER NOT NULL, deny INTEGER NOT NULL, PRIMARY KEY (channel_id, role_id)
+);
+CREATE TABLE IF NOT EXISTS recipients (
+  channel_id TEXT NOT NULL REFERENCES channels ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users ON DELETE CASCADE,
+  closed INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (channel_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS recipients_user ON recipients (user_id);
+CREATE TABLE IF NOT EXISTS messages (
+  id TEXT PRIMARY KEY, channel_id TEXT NOT NULL REFERENCES channels ON DELETE CASCADE,
+  author_id TEXT NOT NULL REFERENCES users, type TEXT NOT NULL DEFAULT 'default', content TEXT NOT NULL,
+  reply_to TEXT, created INTEGER NOT NULL, edited INTEGER, pinned INTEGER NOT NULL DEFAULT 0, everyone INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS messages_channel ON messages (channel_id, id);
+CREATE TABLE IF NOT EXISTS files (
+  id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL,
+  width INTEGER, height INTEGER, created INTEGER NOT NULL, used INTEGER NOT NULL DEFAULT 0,
+  message_id TEXT REFERENCES messages (id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS files_message ON files (message_id);
+CREATE TABLE IF NOT EXISTS reactions (
+  message_id TEXT NOT NULL REFERENCES messages (id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users ON DELETE CASCADE,
+  emoji TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY (message_id, emoji, user_id)
+);
+CREATE TABLE IF NOT EXISTS mentions (
+  user_id TEXT NOT NULL, channel_id TEXT NOT NULL, message_id TEXT NOT NULL REFERENCES messages (id) ON DELETE CASCADE,
+  PRIMARY KEY (user_id, channel_id, message_id)
+);
+CREATE INDEX IF NOT EXISTS mentions_message ON mentions (message_id);
+CREATE TABLE IF NOT EXISTS reads (
+  user_id TEXT NOT NULL REFERENCES users ON DELETE CASCADE, channel_id TEXT NOT NULL REFERENCES channels ON DELETE CASCADE,
+  last_read TEXT NOT NULL, PRIMARY KEY (user_id, channel_id)
+);
+CREATE TABLE IF NOT EXISTS invites (
+  code TEXT PRIMARY KEY, guild_id TEXT NOT NULL REFERENCES guilds ON DELETE CASCADE, creator_id TEXT NOT NULL,
+  expires INTEGER NOT NULL DEFAULT 0, max_uses INTEGER NOT NULL DEFAULT 0, uses INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS bans (
+  guild_id TEXT NOT NULL REFERENCES guilds ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users ON DELETE CASCADE,
+  reason TEXT NOT NULL DEFAULT '', PRIMARY KEY (guild_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS relationships (
+  user_id TEXT NOT NULL REFERENCES users ON DELETE CASCADE, other_id TEXT NOT NULL REFERENCES users ON DELETE CASCADE,
+  type TEXT NOT NULL CHECK (type IN ('friend','incoming','outgoing','blocked')), PRIMARY KEY (user_id, other_id)
+);
+CREATE TABLE IF NOT EXISTS emojis (
+  id TEXT PRIMARY KEY, guild_id TEXT NOT NULL REFERENCES guilds ON DELETE CASCADE, name TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sounds (
+  id TEXT PRIMARY KEY, file TEXT NOT NULL, user_id TEXT NOT NULL REFERENCES users ON DELETE CASCADE, name TEXT NOT NULL, emoji TEXT NOT NULL
+);
+-- End-to-end encryption. Everything here is either public keys or sealed with keys the server never has.
+CREATE TABLE IF NOT EXISTS device_keys (
+  device_id TEXT PRIMARY KEY REFERENCES sessions (device_id) ON DELETE CASCADE, user_id TEXT NOT NULL, json TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS device_keys_user ON device_keys (user_id);
+CREATE TABLE IF NOT EXISTS one_time_keys (
+  device_id TEXT NOT NULL REFERENCES sessions (device_id) ON DELETE CASCADE, key_id TEXT NOT NULL, json TEXT NOT NULL,
+  fallback INTEGER NOT NULL, used INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (device_id, key_id)
+);
+CREATE TABLE IF NOT EXISTS identity_keys (
+  user_id TEXT NOT NULL REFERENCES users ON DELETE CASCADE, usage TEXT NOT NULL, json TEXT NOT NULL, PRIMARY KEY (user_id, usage)
+);
+CREATE TABLE IF NOT EXISTS key_signatures (
+  signer_id TEXT NOT NULL REFERENCES users ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users ON DELETE CASCADE,
+  target TEXT NOT NULL, key_id TEXT NOT NULL, signature TEXT NOT NULL, PRIMARY KEY (signer_id, user_id, target, key_id)
+);
+CREATE TABLE IF NOT EXISTS to_device (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, device_id TEXT NOT NULL REFERENCES sessions (device_id) ON DELETE CASCADE, json TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS to_device_device ON to_device (device_id, id);
+CREATE TABLE IF NOT EXISTS key_vaults (
+  user_id TEXT PRIMARY KEY REFERENCES users ON DELETE CASCADE, sealed TEXT NOT NULL, version TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS key_backups (
+  user_id TEXT NOT NULL REFERENCES users ON DELETE CASCADE, room_id TEXT NOT NULL, session_id TEXT NOT NULL,
+  first_index INTEGER NOT NULL, json TEXT NOT NULL, PRIMARY KEY (user_id, room_id, session_id)
+);
+CREATE TABLE IF NOT EXISTS audit (
+  id TEXT PRIMARY KEY, guild_id TEXT NOT NULL REFERENCES guilds ON DELETE CASCADE, user_id TEXT NOT NULL,
+  action TEXT NOT NULL, target TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS audit_guild ON audit (guild_id, id);
+`);
+
+const cache = new Map();
+function stmt(sql) {
+  let s = cache.get(sql);
+  if (!s) {
+    cache.set(sql, (s = db.prepare(sql)));
+    s.access = ACCESS.test(sql);
+    s.adds = /^\s*INSERT( OR IGNORE)? INTO (users|members|recipients)\b/i.test(sql);
+  }
+  return s;
+}
+// Who may see what is asked for every message and rarely changes, so perms.js remembers the answers until one of these
+// statements runs. Deleting a user, server or channel also deletes rows in the other tables.
+const TABLES = '(guilds|members|roles|member_roles|channels|overwrites|recipients)';
+const ACCESS = new RegExp(`^\\s*((INSERT( OR \\w+)?|REPLACE) INTO|DELETE FROM) (users|${TABLES.slice(1)}\\b|^\\s*UPDATE ${TABLES}\\b|^\\s*UPDATE users SET\\b.*\\brank\\b`, 'is');
+const forget = new Set();
+export const onAccessChange = (fn) => forget.add(fn);
+/** `added` means that somebody new came in, which changes nothing for anyone else. */
+const accessChanged = (added = false) => { for (const fn of forget) fn(added); };
+const bind = (args) => args.map((a) => (a === undefined ? null : typeof a === 'boolean' ? Number(a) : a));
+
+export const get = (sql, ...args) => stmt(sql).get(...bind(args));
+export const all = (sql, ...args) => stmt(sql).all(...bind(args));
+export function run(sql, ...args) {
+  const s = stmt(sql), result = s.run(...bind(args));
+  if (s.access) accessChanged(s.adds);
+  return result;
+}
+
+/** Run fn in one transaction. fn must be synchronous. */
+export function tx(fn) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const result = fn();
+    db.exec('COMMIT');
+    return result;
+  } catch (e) {
+    db.exec('ROLLBACK');
+    accessChanged();
+    throw e;
+  }
+}
+
+export const closeDb = () => db.close();
+
+// Ids are time-ordered and padded, so comparing them as strings compares them by age.
+const EPOCH = Date.UTC(2024, 0, 1);
+let last = Math.max(...['messages', 'users', 'staff_log', 'audit', 'reports', 'sounds'].map((t) => Number(get(`SELECT MAX(id) AS m FROM ${t}`).m ?? 0)));
+export function newId() {
+  last = Math.max(last + 1, (Date.now() - EPOCH) * 4096);
+  return String(last).padStart(16, '0');
+}
+
+export const randomToken = (bytes = 32) => crypto.randomBytes(bytes).toString('base64url');
+export const filePath = (id) => path.join(config.dataDir, 'files', id);

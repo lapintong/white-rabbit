@@ -1,0 +1,1 @@
+{ "name": "White Rabbit", "short_name": "White Rabbit", "start_url": "/", "display": "standalone", "background_color": "#11201f", "theme_color": "#11201f", "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }] }
