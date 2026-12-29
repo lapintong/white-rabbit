@@ -201,6 +201,8 @@ export function joinGuild(g, userId) {
     // Start with everything read, so old conversations don't show as new.
     run(`INSERT OR REPLACE INTO reads SELECT ?, c.id, MAX(m.id) FROM channels c JOIN messages m ON m.channel_id = c.id
          WHERE c.guild_id = ? GROUP BY c.id`, userId, g);
+    run(`INSERT OR REPLACE INTO topic_reads SELECT ?, c.id, '', MAX(m.id) FROM channels c JOIN messages m ON m.channel_id = c.id
+         WHERE c.guild_id = ? AND c.type = 'forum' GROUP BY c.id`, userId, g);
   });
   memberJoined(g, userId);
   const first = get("SELECT * FROM channels WHERE guild_id = ? AND type = 'text' ORDER BY position, id LIMIT 1", g);

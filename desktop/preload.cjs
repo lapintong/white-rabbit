@@ -6,6 +6,7 @@ if (server) {
     server,
     add: (text) => ipcRenderer.invoke('add', text), setup: () => ipcRenderer.invoke('setup'), remove: (address) => ipcRenderer.invoke('remove', address),
     open: (address, guildId) => ipcRenderer.invoke('open', address, guildId), report: (data) => ipcRenderer.send('report', data), saveLook: (look) => ipcRenderer.send('look', look), talkKey: (code) => ipcRenderer.invoke('talk-key', code),
+    watch: (action, value) => ipcRenderer.send('watch', action, value),
     canUpdate: process.argv.includes('--can-update'), updateApp: (token) => ipcRenderer.invoke('update', token),
     listen: (fn) => { ipcRenderer.on('event', (_, d) => fn(d)); },
   });

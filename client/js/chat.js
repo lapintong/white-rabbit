@@ -1,11 +1,11 @@
 // The message list, composer, emoji picker, search and pins.
 import { language, tr } from './i18n.js';
-import { api, attempt, channelName, chat, colorIn, findChannel, go, guild, isMuted, jumpTo, loadChat, markRead, memberOf, nameIn, others, prefs, relation, sendLive, set, state, toast, toggleMuted, unread, update, uploadSealed, inVoice } from './store.js';
+import { api, attempt, channelName, chat, closePanel, colorIn, findChannel, go, guild, isMuted, jumpTo, loadChat, markRead, memberOf, nameIn, others, prefs, relation, sendLive, set, state, toast, toggleMuted, unread, update, uploadSealed, inVoice } from './store.js';
 import { Avatar, Dialog, Field, Form, Icon, IconButton, closeModal, confirm, dayOf, fileSize, fullTime, h, html, openMenu, openModal, pickFile, timeOf, useEffect, useLayoutEffect, useRef, useState, when } from './ui.js';
 import { Component } from '../vendor/preact.js';
 import { acceptKeys, openAll, openFile, seal } from './crypto.js';
 import { Markdown, customEmoji, decode, encode, plain } from './md.js';
-import { memberMenu, openProfile } from './members.js';
+import { MembersButton, SideMembers, memberMenu, openProfile } from './members.js';
 import { call, join } from './voice.js';
 import { Stage } from './stage.js';
 import { P } from './perms.js';
@@ -17,7 +17,7 @@ const base = (m) => `/channels/${m.channelId}/messages/${m.id}`;
 const can = (c, p) => (c.perms & p) === p;
 
 /** Only who to notify, never what was written. The server needs this to raise a badge. */
-const mentionsIn = (text) => ({
+export const mentionsIn = (text) => ({
   users: [...text.matchAll(/<@(\d+)>/g)].map((x) => x[1]), roles: [...text.matchAll(/<@&(\d+)>/g)].map((x) => x[1]),
   everyone: /(^|\s)@(everyone|here)\b/.exec(text)?.[2] ?? null,
 });
@@ -60,7 +60,7 @@ export const pickEmoji = (onPick) => openModal(EmojiDialog, { onPick });
 
 /* ---------- message actions ---------- */
 
-const react = (m, emoji) => {
+export const react = (m, emoji) => {
   const mine = m.reactions.find((r) => r.emoji === emoji)?.users.includes(state.me.id);
   attempt(api(mine ? 'DELETE' : 'PUT', `${base(m)}/reactions/${encodeURIComponent(emoji)}`));
 };
@@ -92,7 +92,7 @@ function ImageDialog({ file, src }) {
   return html`<${Dialog} title=${file.name} bare><img class="full-image" src=${src} alt=${file.name} onClick=${closeModal} /><p class="caption"><a href=${src} download=${file.name}>Save picture</a></p><//>`;
 }
 const PICTURE = /^image\/(png|jpeg|gif|webp|avif)$/, VIDEO = /^video\/(mp4|webm)$/, SOUND = /^audio\/(mpeg|ogg|wav|webm|mp4)$/;
-function Attachment({ file: f }) {
+export function Attachment({ file: f }) {
   const kind = PICTURE.test(f.mime) ? 'image' : VIDEO.test(f.mime) ? 'video' : SOUND.test(f.mime) ? 'audio' : 'file';
   const [src, setSrc] = useState(null), [error, setError] = useState(''), [part, setPart] = useState(null);
   // Types that a browser could run as a page are only ever saved, never shown.
@@ -123,9 +123,14 @@ function Editor({ m, g }) {
     onKeyDown=${(e) => { if (e.key === 'Escape') { e.stopPropagation(); set({ editing: null }); } else if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); save(); } }}></textarea>
     <p><button type="button" class="link" onClick=${() => set({ editing: null })}>Cancel</button> or <button type="button" class="link" onClick=${save}>save</button></p></div>`;
 }
-const grow = (t) => { t.style.height = 'auto'; t.style.height = `${Math.min(t.scrollHeight, innerHeight * 0.4)}px`; };
+export const grow = (t) => { t.style.height = 'auto'; t.style.height = `${Math.min(t.scrollHeight, innerHeight * 0.4)}px`; };
 
-const LOCKED = { key: "This message was sent to people who were here at the time, so this device can't open it.", changed: "Hidden, because this person's security keys changed. Open their profile to review.", checking: "Waiting to confirm which device sent this.", broken: "This message couldn't be verified, so it isn't shown." };
+export const LOCKED = { key: "This message was sent to people who were here at the time, so this device can't open it.", changed: "Hidden, because this person's security keys changed. Open their profile to review.", checking: "Waiting to confirm which device sent this.", broken: "This message couldn't be verified, so it isn't shown." };
+
+export const Reactions = ({ m, g, readonly }) => m.reactions.length > 0 && html`<div class="reactions">${m.reactions.map((r) => {
+  const e = /^<:(\w+):(.+)>$/.exec(r.emoji), who = r.users.slice(0, 12).map((id) => (state.users.has(id) ? nameIn(g, state.users.get(id)) : tr('someone'))).join(', ');
+  return html`<button type="button" key=${r.emoji} class=${r.users.includes(state.me.id) ? 'mine' : ''} title=${who} disabled=${readonly} onClick=${() => react(m, r.emoji)}>${e ? customEmoji(e[1], e[2]) : r.emoji} <span>${r.users.length}</span></button>`;
+})}</div>`;
 
 /** Redraws only when something it shows has changed. */
 export class Message extends Component {
@@ -139,19 +144,17 @@ export class Message extends Component {
     const pinged = m.mentions.includes(state.me.id) && c?.guildId;
     const menu = (e) => { if (!readonly && !e.target.closest('a, img, textarea') && !String(getSelection())) openMenu(e, actions(m, c)); };
     return html`<li class=${`msg ${first ? 'first' : ''} ${compact ? 'compact' : ''} ${pinged ? 'pinged' : ''} ${target ? 'target' : ''} ${m.author.id === state.me.id ? 'own' : ''}`} data-id=${m.id} onContextMenu=${menu}>
-      ${m.replyTo && html`<button type="button" class="reply-line" disabled=${m.replyTo.deleted} onClick=${() => jumpTo(m.channelId, m.replyTo.id)}>
+      ${m.replyTo && html`<button type="button" class="reply-line" disabled=${m.replyTo.deleted} onClick=${() => jumpTo(m.channelId, m.replyTo.id, m.topicId)}>
         ${m.replyTo.deleted ? html`<i>Original message was deleted</i>` : html`<b>${nameIn(g, m.replyTo.author)}</b> ${plain(m.replyTo.content, g).slice(0, 140) || (m.replyTo.locked ? tr('Message you can’t open') : tr('Attachment'))}`}</button>`}
       <div class="gutter">${first ? !compact && html`<button type="button" tabindex="-1" aria-hidden="true" onClick=${(e) => openProfile(e, m.author, g)}><${Avatar} user=${m.author} /></button>` : html`<time title=${fullTime(m.created)}>${timeOf(m.created)}</time>`}</div>
       <div class="body">
         ${first && html`<div class="byline">${author}<time title=${fullTime(m.created)}>${when(m.created)}</time>${m.pinned && html`<${Icon} name="pin" size=${12} />`}</div>`}
+        ${m.title && html`<b class="post-title">${m.title}</b>`}
         ${m.locked ? html`<p class="locked"><${Icon} name="lock" size=${14} /> ${tr(LOCKED[m.locked])}</p>` : editing ? html`<${Editor} m=${m} g=${g} />` : m.content && lookIn(m.content) ? html`<${LookCard} look=${lookIn(m.content)} />` : m.content && html`<${Markdown} text=${m.content} guild=${g} everyone=${m.everyone} />`}
         ${m.edited && !editing && html`<small class="edited" title=${fullTime(m.edited)}>edited</small>`}
         ${m.attachments.length > 0 && html`<div class="attachments">${m.attachments.map((f) => html`<${Attachment} key=${f.id} file=${f} />`)}</div>`}
         ${m.thread && html`<button type="button" class="thread-link" onClick=${() => go(c.guildId, m.thread.id)}><${Icon} name="thread" size=${16} /> ${m.thread.name}</button>`}
-        ${m.reactions.length > 0 && html`<div class="reactions">${m.reactions.map((r) => {
-          const e = /^<:(\w+):(.+)>$/.exec(r.emoji), who = r.users.slice(0, 12).map((id) => (state.users.has(id) ? nameIn(g, state.users.get(id)) : tr('someone'))).join(', ');
-          return html`<button type="button" key=${r.emoji} class=${r.users.includes(state.me.id) ? 'mine' : ''} title=${who} disabled=${readonly} onClick=${() => react(m, r.emoji)}>${e ? customEmoji(e[1], e[2]) : r.emoji} <span>${r.users.length}</span></button>`;
-        })}</div>`}
+        <${Reactions} m=${m} g=${g} readonly=${readonly} />
       </div>
       ${!readonly && !editing && html`<div class="tools">
         ${can(c, P.REACT) && html`<${IconButton} icon="smile" size=${18} label="Add reaction" onClick=${() => pickEmoji((e) => react(m, e))} />`}
@@ -228,17 +231,11 @@ function MessageList({ c, g }) {
 
 /* ---------- composer ---------- */
 
-let lastTyping = 0;
-function Composer({ c, g }) {
-  const ref = useRef(), [files, setFiles] = useState([]), [hint, setHint] = useState(null), [busy, setBusy] = useState(false);
-  const reply = state.replies.get(c.id), blocked = c.type === 'dm' && others(c).some((u) => relation(u.id) === 'blocked');
-  const timedOut = g && memberOf(g, state.me.id)?.timeoutUntil > Date.now();
-  useEffect(() => { ref.current.value = state.drafts.get(c.id) ?? ''; grow(ref.current); if (!matchMedia('(hover: none)').matches) ref.current.focus(); }, []);
-
-  const allowed = can(c, P.SEND) && !blocked;
-  const addFiles = (list) => {
-    if (!allowed) return;
-    if (!can(c, P.ATTACH)) return toast(tr("You can't attach files here."), true);
+/** Files that are being encrypted and sent while someone is still writing. */
+export function useFiles(allowed) {
+  const [files, setFiles] = useState([]);
+  const add = (list) => {
+    if (!allowed) return toast(tr("You can't attach files here."), true);
     for (const file of list) {
       const item = { file, key: Math.random(), url: file.type.startsWith('image/') ? URL.createObjectURL(file) : null };
       const stop = new AbortController();
@@ -248,6 +245,20 @@ function Composer({ c, g }) {
       setFiles((f) => (f.length >= 10 ? (toast(tr('You can attach up to 10 files.'), true), f) : [...f, item]));
     }
   };
+  const clear = () => { files.forEach((f) => f.url && URL.revokeObjectURL(f.url)); setFiles([]); };
+  return { files, add, clear, setFiles };
+}
+export const PendingFiles = ({ files, setFiles }) => files.length > 0 && html`<div class="pending">${files.map((f) => html`<div key=${f.key}>${f.url ? html`<img src=${f.url} alt="" />` : html`<${Icon} name="file" size=${32} />`}<span>${f.file.name}${f.part < 1 && ` (${Math.floor(f.part * 100)}%)`}</span><${IconButton} icon="x" size=${14} label=${tr`Remove ${f.file.name}`} onClick=${() => { f.stop(); setFiles(files.filter((x) => x !== f)); }} /></div>`)}</div>`;
+
+let lastTyping = 0;
+function Composer({ c, g }) {
+  const ref = useRef(), { files, add, clear, setFiles } = useFiles(can(c, P.ATTACH)), [hint, setHint] = useState(null), [busy, setBusy] = useState(false);
+  const reply = state.replies.get(c.id), blocked = c.type === 'dm' && others(c).some((u) => relation(u.id) === 'blocked');
+  const timedOut = g && memberOf(g, state.me.id)?.timeoutUntil > Date.now();
+  useEffect(() => { ref.current.value = state.drafts.get(c.id) ?? ''; grow(ref.current); if (!matchMedia('(hover: none)').matches) ref.current.focus(); }, []);
+
+  const allowed = can(c, P.SEND) && !blocked;
+  const addFiles = (list) => allowed && add(list);
   useEffect(() => {
     const drop = (e) => { if (e.dataTransfer?.files.length) { e.preventDefault(); addFiles(e.dataTransfer.files); } };
     const over = (e) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); };
@@ -267,8 +278,7 @@ function Composer({ c, g }) {
       const box = ref.current, rest = box && box.value !== text && box.value.startsWith(text) ? box.value.slice(text.length) : '';
       state.drafts.set(c.id, rest);
       if (box) { box.value = rest; grow(box); }
-      files.forEach((f) => f.url && URL.revokeObjectURL(f.url));
-      setFiles([]);
+      clear();
       state.replies.delete(c.id);
       lastTyping = 0;
       if (chat(c.id).after) loadChat(c.id);
@@ -289,7 +299,7 @@ function Composer({ c, g }) {
         options.push(...g.roles.filter((r) => r.id !== g.id && (r.mentionable || can(c, P.MENTION_EVERYONE)) && r.name.toLowerCase().includes(q)).map((r) => ({ insert: `@${r.name} `, label: `@${r.name}`, side: tr('role') })));
         if (can(c, P.MENTION_EVERYONE)) options.push(...['everyone', 'here'].filter((x) => x.startsWith(q)).map((x) => ({ insert: `@${x} `, label: `@${x}`, side: x === 'here' ? tr('everyone online') : tr('the whole channel') })));
       }
-    } else if (kind === '#' && g) options = g.channels.filter((x) => ['text', 'thread'].includes(x.type) && x.name.toLowerCase().includes(q)).slice(0, 8).map((x) => ({ insert: `#${x.name} `, label: `#${x.name}` }));
+    } else if (kind === '#' && g) options = g.channels.filter((x) => ['text', 'thread', 'forum'].includes(x.type) && x.name.toLowerCase().includes(q)).slice(0, 8).map((x) => ({ insert: `#${x.name} `, label: `#${x.name}` }));
     else if (kind === ':' && q.length > 1) {
       options = [...state.guilds.values()].flatMap((x) => x.emojis).filter((e) => e.name.toLowerCase().includes(q)).slice(0, 5).map((e) => ({ insert: `:${e.name}: `, label: `:${e.name}:`, icon: customEmoji(e.name, e.id) }));
       for (const [slug, char] of emojiBySlug) { if (options.length >= 8) break; if (slug.includes(q)) options.push({ insert: `${char} `, label: `:${slug}:`, icon: char }); }
@@ -330,7 +340,7 @@ function Composer({ c, g }) {
   return html`<div class="composer">
     ${hint && html`<ul class="hints" role="listbox">${hint.options.map((o, i) => html`<li role="option" aria-selected=${i === hint.at} class=${i === hint.at ? 'on' : ''} onMouseDown=${(e) => { e.preventDefault(); accept(o); }}>${o.icon}<span>${o.label}</span><small>${o.side}</small></li>`)}</ul>`}
     ${reply && html`<div class="replying">Replying to <b>${nameIn(g, reply.author)}</b><span>${plain(reply.content, g).slice(0, 100)}</span><${IconButton} icon="x" size=${16} label="Cancel reply" onClick=${() => { state.replies.delete(c.id); update(); }} /></div>`}
-    ${files.length > 0 && html`<div class="pending">${files.map((f) => html`<div key=${f.key}>${f.url ? html`<img src=${f.url} alt="" />` : html`<${Icon} name="file" size=${32} />`}<span>${f.file.name}${f.part < 1 && ` (${Math.floor(f.part * 100)}%)`}</span><${IconButton} icon="x" size=${14} label=${tr`Remove ${f.file.name}`} onClick=${() => { f.stop(); setFiles(files.filter((x) => x !== f)); }} /></div>`)}</div>`}
+    <${PendingFiles} files=${files} setFiles=${setFiles} />
     <div class="compose-row">
       ${can(c, P.ATTACH) && allowed && html`<${IconButton} icon="clip" label="Attach files" onClick=${async () => addFiles(await pickFile('', true))} />`}
       <textarea ref=${ref} rows="1" maxlength="4000" disabled=${!allowed} placeholder=${label} aria-label=${label} onInput=${input} onKeyDown=${key} onClick=${suggest} onBlur=${() => setHint(null)}
@@ -347,7 +357,7 @@ function Composer({ c, g }) {
 function Results({ list, g, empty }) {
   if (!list) return html`<p class="muted pad">Loading…</p>`;
   if (!list.length) return html`<p class="muted pad">${empty}</p>`;
-  return html`<ol class="results">${list.map((m) => { const c = findChannel(m.channelId); return html`<li key=${m.id}><div class="result-head"><span>${c && (c.guildId ? `#${c.name}` : channelName(c))}</span><button type="button" class="link" onClick=${() => jumpTo(m.channelId, m.id)}>Jump</button></div>
+  return html`<ol class="results">${list.map((m) => { const c = findChannel(m.channelId); return html`<li key=${m.id}><div class="result-head"><span>${c && (c.guildId ? `#${c.name}` : channelName(c))}</span><button type="button" class="link" onClick=${() => jumpTo(m.channelId, m.id, m.topicId)}>Jump</button></div>
     <ol><${Message} m=${m} c=${c} g=${g} first author=${m.author} readonly /></ol></li>`; })}</ol>`;
 }
 /** The server can't read messages, so searching happens here: fetch history, open it and look inside. */
@@ -360,7 +370,7 @@ function parseQuery(q) {
   }
   return f;
 }
-function SearchPanel({ c, g }) {
+export function SearchPanel({ c, g }) {
   const { q } = state.search, [found, setFound] = useState([]), [busy, setBusy] = useState(true), run = useRef(null);
   const look = async (job) => {
     setBusy(true);
@@ -373,7 +383,7 @@ function SearchPanel({ c, g }) {
       next.done = !r.before;
       if (r.messages.length) next.before = r.messages[0].id;
       const hits = (await openAll(r.messages)).filter((m) => {
-        const text = `${plain(m.content, g)} ${m.attachments.map((x) => x.name).join(' ')}`.toLowerCase();
+        const text = `${m.title ?? ''} ${plain(m.content, g)} ${m.attachments.map((x) => x.name).join(' ')}`.toLowerCase();
         return m.type === 'default' && !m.locked && job.f.words.every((w) => text.includes(w)) && (!job.f.from || m.author.username === job.f.from) && (!job.f.file || m.attachments.length);
       });
       if (job.live && hits.length) setFound((old) => [...old, ...hits].sort((a, b) => (b.id > a.id ? 1 : -1)));
@@ -381,21 +391,21 @@ function SearchPanel({ c, g }) {
     if (job.live) setBusy(false);
   };
   useEffect(() => {
-    const f = parseQuery(q), places = (g ? g.channels.filter((x) => ['text', 'thread'].includes(x.type) && can(x, P.VIEW) && (!f.in || x.name.toLowerCase() === f.in)) : [c]).filter((x) => x.lastMessageId);
+    const f = parseQuery(q), places = (g ? g.channels.filter((x) => ['text', 'thread', 'forum'].includes(x.type) && can(x, P.VIEW) && (!f.in || x.name.toLowerCase() === f.in)) : [c]).filter((x) => x.lastMessageId);
     const job = (run.current = { live: true, f, places: places.map((x) => ({ id: x.id, before: `${x.lastMessageId}~`, done: false })) });
     setFound([]);
     look(job);
     return () => (job.live = false);
   }, [q, g ? g.id : c.id]);
   const more = run.current?.places.some((p) => !p.done);
-  return html`<aside class="side panel" aria-label="Search results"><header><h2>Results for “${q}”</h2><${IconButton} icon="x" label="Close search" onClick=${() => set({ search: null })} /></header>
+  return html`<aside class="side panel" aria-label="Search results"><header><h2>Results for “${q}”</h2><${IconButton} icon="x" label="Close search" onClick=${closePanel} /></header>
     ${found.length > 0 ? html`<${Results} list=${found} g=${g} />` : !busy && html`<p class="muted pad">Nothing found${more ? tr(' in recent messages') : ''}. You can add from:username, in:channel or has:file.</p>`}
     <p class="muted pad">${busy ? tr('Searching on this device…') : more && html`<button type="button" class="btn quiet" onClick=${() => look(run.current)}>Search further back</button>`}</p></aside>`;
 }
 function PinsPanel({ c, g }) {
   const [list, setList] = useState(null), pinned = chat(c.id).list.filter((m) => m.pinned).map((m) => m.id).join();
   useEffect(() => { attempt(api('GET', `/channels/${c.id}/pins`)).then(async (r) => setList(await openAll(r ?? []))); }, [c.id, pinned]);
-  return html`<aside class="side panel" aria-label="Pinned messages"><header><h2>Pinned messages</h2><${IconButton} icon="x" label="Close" onClick=${() => set({ panel: null })} /></header>
+  return html`<aside class="side panel" aria-label="Pinned messages"><header><h2>Pinned messages</h2><${IconButton} icon="x" label="Close" onClick=${closePanel} /></header>
     <${Results} list=${list} g=${g} empty="Nothing is pinned here yet." /></aside>`;
 }
 function ThreadsDialog({ c }) {
@@ -406,25 +416,28 @@ function ThreadsDialog({ c }) {
 
 /* ---------- the whole pane ---------- */
 
-export function ChatPane({ c, MemberList, AddPeople }) {
-  const g = guild(), dm = c.type === 'dm' && others(c)[0], pick = (p) => () => set({ panel: state.panel === p && !state.search ? null : p, search: null });
+export const SearchBox = () => html`<form class="search" role="search" onSubmit=${(e) => { e.preventDefault(); const q = e.target.q.value.trim(); set({ search: q ? { q } : null }); }}><${Icon} name="search" size=${16} /><input name="q" type="search" placeholder="Search" aria-label="Search messages" /></form>`;
+export const Sealed = ({ c }) => html`<span class="seal" title="End-to-end encrypted"><${Icon} name="lock" size=${13} /></span>${c.openHistory && html`<small class="open-note" title="New members can read messages sent since this was turned on">open history</small>`}`;
+export const MuteButton = ({ c }) => html`<${IconButton} icon=${isMuted(c) ? 'belloff' : 'bell'} label=${isMuted(c) ? tr('Unmute::channel') : tr('Mute notifications')} onClick=${() => toggleMuted(c.id)} />`;
+export function ChatPane({ c, AddPeople }) {
+  const g = guild(), dm = c.type === 'dm' && others(c)[0];
   const calling = c.recipients && inVoice(c.id).length > 0;
   return html`<section class="pane" aria-label=${channelName(c)}>
     <header class="top"><${IconButton} icon="menu" label="Open channel list" onClick=${() => set({ drawer: true })} />
-      <div class="title">${dm ? html`<${Avatar} user=${dm} size=${26} status />` : html`<${Icon} name=${c.type === 'thread' ? 'thread' : c.type === 'group' ? 'users' : 'hash'} />`}<h1>${channelName(c)}</h1><span class="seal" title="End-to-end encrypted"><${Icon} name="lock" size=${13} /></span>${c.openHistory && html`<small class="open-note" title="New members can read messages sent since this was turned on">open history</small>`}
+      <div class="title">${dm ? html`<${Avatar} user=${dm} size=${26} status />` : html`<${Icon} name=${c.type === 'thread' ? 'thread' : c.type === 'group' ? 'users' : 'hash'} />`}<h1>${channelName(c)}</h1><${Sealed} c=${c} />
         ${(c.topic || dm?.customStatus) && html`<p title=${c.topic || dm.customStatus}>${c.topic || dm.customStatus}</p>`}</div>
       <div class="actions">
         ${c.recipients && call.channelId !== c.id && html`<${IconButton} icon="phone" label=${calling ? tr('Join call') : tr('Start call')} on=${!!calling} onClick=${() => join(c.id)} />${!calling && html`<${IconButton} icon="cam" label="Start video call" onClick=${() => join(c.id, { video: true })} />`}`}
         ${c.type === 'group' && html`<${IconButton} icon="adduser" label="Add people" onClick=${() => openModal(AddPeople, { dm: c })} />`}
         ${c.type === 'text' && html`<${IconButton} icon="thread" label="Threads" onClick=${() => openModal(ThreadsDialog, { c })} />`}
-        <${IconButton} icon=${isMuted(c) ? 'belloff' : 'bell'} label=${isMuted(c) ? tr('Unmute::channel') : tr('Mute notifications')} onClick=${() => toggleMuted(c.id)} />
-        <${IconButton} icon="pin" label="Pinned messages" on=${state.panel === 'pins'} onClick=${pick('pins')} />
-        ${c.type !== 'dm' && html`<${IconButton} icon="users" label="Members" on=${state.panel === 'members' && !state.search} onClick=${pick('members')} />`}
-        <form class="search" role="search" onSubmit=${(e) => { e.preventDefault(); const q = e.target.q.value.trim(); set({ search: q ? { q } : null }); }}><${Icon} name="search" size=${16} /><input name="q" type="search" placeholder="Search" aria-label="Search messages" /></form>
+        <${MuteButton} c=${c} />
+        <${IconButton} icon="pin" label="Pinned messages" on=${state.panel === 'pins' && !state.search} onClick=${() => (state.panel === 'pins' && !state.search ? closePanel() : set({ panel: 'pins', search: null }))} />
+        ${c.type !== 'dm' && html`<${MembersButton} />`}
+        <${SearchBox} />
       </div></header>
     <div class="columns"><div class="chat">
       ${calling && html`<${Stage} channelId=${c.id} small />`}
       <${MessageList} key=${`l${c.id}`} c=${c} g=${g} /><${Composer} key=${`c${c.id}`} c=${c} g=${g} /></div>
-      ${state.search ? html`<${SearchPanel} c=${c} g=${g} />` : state.panel === 'pins' ? html`<${PinsPanel} c=${c} g=${g} />` : state.panel === 'members' && c.type !== 'dm' && html`<${MemberList} />`}
+      ${state.search ? html`<${SearchPanel} c=${c} g=${g} />` : state.panel === 'pins' ? html`<${PinsPanel} c=${c} g=${g} />` : c.type !== 'dm' && html`<${SideMembers} />`}
     </div></section>`;
 }

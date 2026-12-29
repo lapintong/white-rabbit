@@ -1,0 +1,281 @@
+// Forum channels: boards, their topics and the posts in them. Titles and posts are sealed on this device like every message.
+// What is on screen lives in state.chats under the channel's id, so late keys, edits and deletions reach it like any other message.
+import { language, tr } from './i18n.js';
+import { api, attempt, chat, colorIn, findChannel, go, guild, memberOf, nameIn, on, prefs, relation, server, set, setChat, state, toast, markRead } from './store.js';
+import { Avatar, Dialog, Field, Form, Icon, IconButton, closeModal, confirm, copy, dayOf, fullTime, html, openMenu, openModal, pickFile, useEffect, useLayoutEffect, useRef, useState, when } from './ui.js';
+import { Attachment, LOCKED, MuteButton, PendingFiles, Reactions, SearchBox, SearchPanel, Sealed, emojiBySlug, focused, grow, mentionsIn, pickEmoji, react, report, useFiles } from './chat.js';
+import { openAll, seal, wantHistory } from './crypto.js';
+import { Markdown, decode, encode, plain } from './md.js';
+import { MembersButton, SideMembers, memberMenu, openProfile } from './members.js';
+import { LookCard } from './lookpanel.js';
+import { lookIn } from './look.js';
+import { P, forumCan } from './perms.js';
+import { RANK, ReportDialog, level } from './staff.js';
+
+const may = (c, action) => forumCan(c, action, level());
+const here = (c, at = '') => go(c.guildId, c.id, { at });
+
+/** The place inside a forum as it stands in the address: b… is a board, t… a topic, then maybe a page or the post to show. */
+export function placeIn(at) {
+  const [, kind, id, post, n] = /^([bt])(\d+)(?:-(p?)(\d+))?$/.exec(at ?? '') ?? [];
+  return kind === 'b' ? { board: id, page: Number(n) || 1 } : kind === 't' ? { topic: id, ...(post ? { post: n } : n ? { page: Number(n) } : { fresh: true }) } : {};
+}
+
+/* ---------- loading ---------- */
+
+const unique = (list) => [...new Map(list.filter(Boolean).map((m) => [m.id, m])).values()];
+let turn = 0;
+/** Fetches what the address asks for. Quietly, it only brings the page that is on screen up to date. */
+async function load(c, at, quiet = false) {
+  const mine = ++turn, place = placeIn(at), old = chat(c.id), url = `/channels/${c.id}`;
+  if (!quiet) setChat(c.id, { at, loaded: false, list: [], error: '', page: null, seen: null, readTo: null, target: null });
+  try {
+    let next;
+    const { boards } = await api('GET', `${url}/forum`);
+    if (place.board) {
+      const r = await api('GET', `${url}/topics?board=${place.board}&page=${place.page}`);
+      next = { boards, page: r.page, pages: r.pages, list: await openAll(r.topics) };
+      next.shown = next.list.map((m) => m.id);
+    } else if (place.topic) {
+      const r = await api('GET', `${url}/topics/${place.topic}?${quiet && old.page ? `page=${old.page}` : place.post ? `post=${place.post}` : place.page ? `page=${place.page}` : 'fresh'}`);
+      next = { boards, page: r.page, pages: r.pages, start: r.start, written: r.written, list: await openAll(unique([r.first, ...r.posts])), shown: r.posts.map((m) => m.id) };
+      // The line above the new posts and the post to show stay as they were when the page was opened.
+      if (!quiet) Object.assign(next, { readTo: r.readTo, target: r.goTo && (place.post || r.goTo !== r.posts[0]?.id || r.page > 1) ? r.goTo : null });
+      const first = next.list.find((m) => m.id === place.topic);
+      first.topic ??= r.first.topic;
+    } else next = { boards, list: await openAll(boards.map((b) => b.latest).filter(Boolean)) };
+    if (mine !== turn) return;
+    setChat(c.id, { ...next, at, loaded: true, loading: false });
+    if (next.list.some((m) => m.locked === 'key')) wantHistory(c);
+  } catch (e) {
+    if (mine !== turn) return;
+    if (e.status === 404 && at) { toast(e.message, true); return here(c); }
+    if (!quiet) setChat(c.id, { at, loaded: true, error: e.message });
+  }
+}
+let soon;
+/** Something changed in a forum. If it is on screen, its page is fetched again. */
+function changed(channelId) {
+  if (channelId !== state.channelId) return void state.chats.delete(channelId);
+  clearTimeout(soon);
+  soon = setTimeout(() => { const c = findChannel(channelId); if (c?.type === 'forum' && state.channelId === channelId && chat(channelId).loaded) load(c, state.at, true); }, 250);
+}
+on('forum', ({ channelId }) => changed(channelId));
+on('message.create', (m) => { if (m.topicId) changed(m.channelId); });
+on('message.delete', (d) => {
+  if (!d.topicId) return;
+  if (d.id === d.topicId && d.channelId === state.channelId && placeIn(state.at).topic === d.id) { toast(tr('This topic was deleted.')); here(findChannel(d.channelId)); }
+  changed(d.channelId);
+});
+
+/* ---------- small pieces ---------- */
+
+const titleOf = (m) => (m.locked ? tr('A topic you can’t open') : m.title || tr('Without a title'));
+const Name = ({ user, g }) => html`<button type="button" class="author" style=${{ color: colorIn(g, user.id) }} onClick=${(e) => openProfile(e, user, g)} onContextMenu=${(e) => memberMenu(e, user, g)}>${nameIn(g, user)}</button>`;
+function Pages({ page, pages, to }) {
+  if (pages < 2) return null;
+  const near = [...new Set([1, page - 1, page, page + 1, pages])].filter((n) => n >= 1 && n <= pages);
+  return html`<nav class="pages" aria-label="Pages">${near.map((n, i) => html`${i > 0 && n - near[i - 1] > 1 && html`<span>…</span>`}<button type="button" aria-label=${tr`Page ${n}`} aria-current=${n === page ? 'page' : undefined} onClick=${() => to(n)}>${n}</button>`)}</nav>`;
+}
+function Crumbs({ c, board, title }) {
+  return html`<nav class="crumbs" aria-label="Where you are"><button type="button" onClick=${() => here(c)}>${c.name}</button>${board && html`<${Icon} name="down" size=${14} /><button type="button" onClick=${() => here(c, `b${board.id}`)}>${board.name}</button>`}${title && html`<${Icon} name="down" size=${14} /><span>${title}</span>`}</nav>`;
+}
+const Last = ({ c, g, m }) => html`<span class="last"><button type="button" class="link" onClick=${() => here(c, `t${m.id}-p${m.topic.last.id}`)}>${titleOf(m)}</button><small>${nameIn(g, m.topic.last.by)}, <time title=${fullTime(m.topic.last.at)}>${when(m.topic.last.at)}</time></small></span>`;
+
+/* ---------- writing ---------- */
+
+const MARKS = [['bold', () => tr('Bold'), '**', '**'], ['italic', () => tr('Italic'), '*', '*'], ['quote', () => tr('Quote'), '> ', '', true], ['list', () => tr('List'), '- ', '', true], ['code', () => tr('Code'), '`', '`'], ['link', () => tr('Link'), '[', '](https://)']];
+/** The editor for topics, replies and changes. `send` gets the text, the title and the finished files. */
+function Writer({ c, g, draft, title, text = '', files: kept = [], action, send, cancel, label, reply, clearReply, focus }) {
+  const box = useRef(), name = useRef(), [busy, setBusy] = useState(false), [view, setView] = useState(false), { files, add, clear, setFiles } = useFiles(may(c, 'files'));
+  const saved = draft && state.drafts.get(draft);
+  useLayoutEffect(() => {
+    box.current.value = saved?.text ?? text;
+    if (name.current) name.current.value = saved?.title ?? title;
+    grow(box.current);
+    if (focus) (name.current ?? box.current).focus();
+  }, []);
+  useEffect(() => { if (reply) box.current?.focus(); }, [reply?.id]);
+  const keep = () => { if (draft) state.drafts.set(draft, { text: box.current.value, title: name.current?.value }); };
+  const mark = (before, after, line) => {
+    const t = box.current, from = line ? t.value.lastIndexOf('\n', t.selectionStart - 1) + 1 : t.selectionStart, part = t.value.slice(from, t.selectionEnd);
+    t.focus();
+    t.setRangeText(line ? part.split('\n').map((l) => before + l).join('\n') : before + part + after, from, t.selectionEnd, 'end');
+    if (!line && !part) t.setSelectionRange(from + before.length, from + before.length);
+    if (after.endsWith('(https://)') && part) t.setSelectionRange(t.selectionEnd - 9, t.selectionEnd - 1);
+    keep(); grow(t);
+  };
+  const submit = async (e) => {
+    e?.preventDefault();
+    const body = encode(box.current.value, g, emojiBySlug).trim(), heading = name.current?.value.trim();
+    if (busy) return;
+    if (name.current && !heading) { name.current.focus(); return toast(tr('Give your topic a title.'), true); }
+    if (!body && !files.length && !kept.length) return box.current.focus();
+    setBusy(true);
+    try {
+      const sent = await Promise.all(files.map((f) => f.done));
+      await send({ body, title: heading, files: [...kept, ...sent] });
+      if (draft) state.drafts.delete(draft);
+      clear();
+      if (box.current) { box.current.value = ''; grow(box.current); }
+    } catch (x) { report(x); }
+    setBusy(false);
+  };
+  const paste = (e) => { const list = e.clipboardData?.files ?? e.dataTransfer?.files; if (list?.length) { e.preventDefault(); add(list); } };
+  return html`<form class="writer" onSubmit=${submit} onDrop=${paste} onDragOver=${(e) => e.dataTransfer?.types.includes('Files') && e.preventDefault()}>
+    ${title !== undefined && html`<input ref=${name} class="topic-title" type="text" maxlength="120" aria-label="Title" placeholder="Title" onInput=${keep} />`}
+    ${reply && html`<div class="replying">Replying to <b>${nameIn(g, reply.author)}</b><span>${plain(reply.content, g).slice(0, 100)}</span><${IconButton} icon="x" size=${16} label="Cancel reply" onClick=${clearReply} /></div>`}
+    <div class="marks" role="toolbar" aria-label="Formatting">${MARKS.map(([icon, say, before, after, line]) => html`<${IconButton} icon=${icon} size=${17} label=${say()} disabled=${view} onClick=${() => mark(before, after, line)} />`)}
+      <${IconButton} icon="emoji" size=${17} label="Insert emoji" disabled=${view} onClick=${() => pickEmoji((x) => mark(`${x.replace(/^<:(\w+):.+>$/, ':$1:')} `, ''))} />
+      ${may(c, 'files') && html`<${IconButton} icon="clip" size=${17} label="Attach files" onClick=${async () => add(await pickFile('', true))} />`}
+      <button type="button" class="link" aria-pressed=${view} onClick=${() => setView(!view)}>${view ? tr('Keep writing') : tr('Preview')}</button></div>
+    <textarea ref=${box} hidden=${view} rows="5" maxlength="8000" aria-label=${label} placeholder=${label} onInput=${(e) => { grow(e.target); keep(); }} onPaste=${paste}
+      onKeyDown=${(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) submit(e); else if (e.key === 'Escape' && cancel) { e.stopPropagation(); cancel(); } }}></textarea>
+    ${view && html`<div class="preview">${box.current.value.trim() ? html`<${Markdown} text=${encode(box.current.value, g, emojiBySlug).trim()} guild=${g} />` : html`<p class="muted">Nothing written yet.</p>`}</div>`}
+    ${kept.length > 0 && html`<p class="muted">${kept.map((f) => f.name).join(', ')}</p>`}
+    <${PendingFiles} files=${files} setFiles=${setFiles} />
+    <footer>${cancel && html`<button type="button" class="btn quiet" onClick=${cancel}>Cancel</button>`}<button class="btn" disabled=${busy}>${busy ? tr('Working…') : action}</button></footer></form>`;
+}
+const attached = (files) => files.length > 0 && { files };
+
+/* ---------- the list of boards ---------- */
+
+function BoardDialog({ c, board }) {
+  return html`<${Dialog} title=${board ? tr('Change board') : tr('Add a board')}><${Form} action="Save" onSubmit=${async (f) => { await api(board ? 'PATCH' : 'POST', `/channels/${c.id}/boards${board ? `/${board.id}` : ''}`, { name: f.get('name'), about: f.get('about'), staffOnly: !!f.get('staff') }); closeModal(); }}>
+    <${Field} label="Name" name="name" required maxlength="60" autofocus defaultValue=${board?.name} hint="Names of boards are visible to whoever runs the server. Titles and posts are not." />
+    <${Field} label="Description" name="about" maxlength="200" defaultValue=${board?.about} />
+    <label class="toggle"><span>Only moderators start topics<small>For announcements. Everyone can still reply.</small></span><input type="checkbox" role="switch" name="staff" defaultChecked=${board?.staffOnly} /></label><//><//>`;
+}
+function RemoveBoard({ c, board, boards }) {
+  return html`<${Dialog} title=${tr`Delete the board ${board.name}?`}><${Form} danger action="Delete" onSubmit=${async (f) => { await api('POST', `/channels/${c.id}/boards/${board.id}/remove`, { to: f.get('to') }); closeModal(); if (placeIn(state.at).board === board.id) here(c); }}>
+    <${Field} label="Move its topics to"><select name="to">${boards.filter((b) => b.id !== board.id).map((b) => html`<option value=${b.id}>${b.name}</option>`)}</select><//><//><//>`;
+}
+const boardItems = (c, b, boards) => {
+  const i = boards.indexOf(b), place = (n) => () => attempt(api('PATCH', `/channels/${c.id}/boards/${b.id}`, { place: n }));
+  return [[tr('Change board'), () => openModal(BoardDialog, { c, board: b }), { icon: 'edit' }], i > 0 && [tr('Move up'), place(i - 1), { icon: 'up' }], i < boards.length - 1 && [tr('Move down'), place(i + 1), { icon: 'arrowdown' }],
+    boards.length > 1 && [tr('Delete'), () => openModal(RemoveBoard, { c, board: b, boards }), { icon: 'trash', danger: true }]];
+};
+const readAll = (c) => attempt(api('POST', `/channels/${c.id}/forum/read`, {})).then(() => changed(c.id));
+
+function Index({ c, g, now }) {
+  const manage = may(c, 'boards');
+  return html`<div class="forum-head"><div><h2>${c.name}</h2>${c.topic && html`<p>${c.topic}</p>`}</div>
+      <div class="buttons">${now.boards.some((b) => b.fresh) && html`<button type="button" class="btn quiet" onClick=${() => readAll(c)}><${Icon} name="check" size=${17} /> Mark all as read</button>`}${manage && html`<button type="button" class="btn" onClick=${() => openModal(BoardDialog, { c })}><${Icon} name="plus" size=${17} /> Add a board</button>`}</div></div>
+    <ul class="forum-list">${now.boards.map((b) => { const latest = b.latest && now.list.find((m) => m.id === b.latest.id); return html`<li key=${b.id} class=${b.fresh ? 'fresh' : ''}><span class="mark" title=${b.fresh ? tr('New posts') : tr('Nothing new')}><${Icon} name=${b.staffOnly ? 'shield' : 'forum'} size=${22} /></span>
+      <div class="what"><button type="button" class="topic" onClick=${() => here(c, `b${b.id}`)}>${b.name}</button>${b.about && html`<small>${b.about}</small>`}</div>
+      <span class="count"><b>${b.topics}</b><small>${b.topics === 1 ? tr('topic') : tr('topics')}</small></span><span class="count"><b>${b.posts}</b><small>${b.posts === 1 ? tr('post') : tr('posts')}</small></span>
+      ${latest ? html`<${Last} c=${c} g=${g} m=${{ ...latest, topic: b.latest.topic }} />` : html`<span class="last"><small>No posts yet</small></span>`}
+      ${manage && html`<${IconButton} icon="more" size=${18} label=${tr`Actions for ${b.name}`} onClick=${(e) => openMenu(e, boardItems(c, b, now.boards))} />`}</li>`; })}</ul>`;
+}
+
+/* ---------- one board ---------- */
+
+function Board({ c, g, now, place }) {
+  const [writing, setWriting] = useState(false), b = now.boards.find((x) => x.id === place.board), start = b && may(c, 'topics') && (!b.staffOnly || may(c, 'moderate')), draft = `${c.id}/new/${place.board}`;
+  if (!b) return null;
+  const send = async ({ body, title, files }) => {
+    const m = await api('POST', `/channels/${c.id}/topics`, { board: b.id, sealed: await seal(c, 'message', { title, body, ...attached(files) }), attachments: files.map((f) => f.id), mentions: mentionsIn(body) });
+    here(c, `t${m.id}`);
+  };
+  const topics = now.shown.map((id) => now.list.find((m) => m.id === id)).filter(Boolean);
+  return html`<${Crumbs} c=${c} board=${b} /><div class="forum-head"><div><h2>${b.name}</h2>${b.about && html`<p>${b.about}</p>`}</div>
+      <div class="buttons">${start && !writing && html`<button type="button" class="btn" onClick=${() => setWriting(true)}><${Icon} name="newtopic" size=${17} /> New topic</button>`}</div></div>
+    ${writing && html`<div class="card"><h3>New topic</h3><${Writer} c=${c} g=${g} draft=${draft} title="" label="Your post" action="Post topic" send=${send} cancel=${() => setWriting(false)} focus /></div>`}
+    ${topics.length ? html`<ul class="forum-list topics">${topics.map((m) => { const t = m.topic, blocked = relation(m.author.id) === 'blocked'; return html`<li key=${m.id} class=${`${t.fresh ? 'fresh' : ''} ${t.pinned ? 'pinned' : ''}`}><span class="mark" title=${t.pinned ? tr('Pinned') : t.locked ? tr('Locked') : t.fresh ? tr('New posts') : tr('Nothing new')}><${Icon} name=${t.pinned ? 'pin' : t.locked ? 'lock' : 'chat'} size=${20} /></span>
+        <div class="what"><button type="button" class="topic" onClick=${() => here(c, `t${m.id}`)}>${blocked ? tr('Topic from someone you blocked') : titleOf(m)}</button>${t.mentions > 0 && html`<span class="badge">${t.mentions}</span>`}<small>${nameIn(g, m.author)}, <time title=${fullTime(m.created)}>${when(m.created)}</time>${t.pinned && t.locked && html` <${Icon} name="lock" size=${12} />`}</small></div>
+        <span class="count"><b>${t.replies}</b><small>${t.replies === 1 ? tr('reply') : tr('replies')}</small></span>
+        <span class="last"><button type="button" class="link" onClick=${() => here(c, `t${m.id}-p${t.last.id}`)}>${when(t.last.at)}</button><small>${nameIn(g, t.last.by)}</small></span></li>`; })}</ul>`
+    : !writing && html`<div class="empty"><h2>No topics yet</h2><p>${start ? tr('Start the first one.') : tr('Nobody has started a topic on this board.')}</p></div>`}
+    <${Pages} page=${now.page} pages=${now.pages} to=${(n) => here(c, `b${b.id}-${n}`)} />`;
+}
+
+/* ---------- one topic ---------- */
+
+function MoveDialog({ c, m, boards }) {
+  return html`<${Dialog} title="Move topic"><${Form} action="Move" onSubmit=${async (f) => { await api('PATCH', `/channels/${c.id}/topics/${m.id}`, { board: f.get('board') }); closeModal(); }}>
+    <${Field} label="Board"><select name="board">${boards.map((b) => html`<option value=${b.id} selected=${b.id === m.topic.board}>${b.name}</option>`)}</select><//><//><//>`;
+}
+const linkTo = (c, m) => `${server}/c/${c.guildId}/${c.id}/t${m.topicId}-p${m.id}`;
+const removeTopic = (c, m) => confirm({ title: tr('Delete this topic?'), text: tr("All posts in it are deleted too. This can't be undone."), action: tr('Delete'), onYes: () => attempt(api('DELETE', `/channels/${c.id}/topics/${m.id}`)) });
+
+function Post({ c, g, m, first, n, count, fresh, target, locked, onReply }) {
+  const [editing, setEditing] = useState(false), [shown, setShown] = useState(false), mine = m.author.id === state.me.id, staff = may(c, 'moderate'), member = memberOf(g, m.author.id), user = state.users.get(m.author.id) ?? m.author;
+  const speak = may(c, 'replies') && (!locked || staff), url = `/channels/${c.id}/messages/${m.id}`, look = m.content && lookIn(m.content), starts = m.id === m.topicId;
+  if (relation(m.author.id) === 'blocked' && !shown) return html`<li class="post" data-id=${m.id}><p class="hidden"><button type="button" class="link" onClick=${() => setShown(true)}>Post from someone you blocked. Show it</button></p></li>`;
+  const save = async ({ body, title, files }) => {
+    await api('PATCH', url, { sealed: await seal(c, 'message', { ...(starts && { title }), body, edits: m.id, ...(!starts && { topic: m.topicId }), ...attached(files), ...(m.replyTo && { replyTo: m.replyTo.id }) }) });
+    setEditing(false);
+  };
+  const canDelete = starts ? staff || (mine && !locked && first.topic.replies === 0) : mine ? !locked || staff : staff;
+  const remove = () => (starts ? removeTopic(c, m) : confirm({ title: tr('Delete this post?'), text: tr("This can't be undone."), action: tr('Delete'), onYes: () => attempt(api('DELETE', url)) }));
+  const items = [
+    m.content && [tr('Copy text'), () => copy(decode(m.content, g)), { icon: 'copy' }], [tr('Copy link'), () => copy(linkTo(c, m)), { icon: 'link' }],
+    !mine && [tr('Report'), () => openModal(ReportDialog, { m }), { icon: 'shield', danger: true }], canDelete && [tr('Delete'), remove, { icon: 'trash', danger: true }],
+  ];
+  return html`${fresh && html`<li class="divider new"><span>New posts</span></li>`}
+  <li class=${`post ${target ? 'target' : ''} ${prefs.forumAuthor === 'top' ? 'top-author' : ''}`} data-id=${m.id}>
+    <aside><button type="button" tabindex="-1" aria-hidden="true" onClick=${(e) => openProfile(e, m.author, g)}><${Avatar} user=${user} size=${prefs.forumAuthor === 'top' ? 40 : 64} status /></button>
+      <div><${Name} user=${m.author} g=${g} /><small class=${`rank ${user.rank ?? ''}`}>${tr(RANK[user.rank ?? ''])}</small><small>${count === 1 ? tr('1 post') : tr`${count} posts`}</small>${member && html`<small>${tr`Since ${dayOf(member.joined)}`}</small>`}</div></aside>
+    <article>
+      <header><time title=${fullTime(m.created)}>${when(m.created)}</time>${m.edited && html`<small title=${fullTime(m.edited)}>edited</small>`}<button type="button" class="link number" title="Copy link" onClick=${() => copy(linkTo(c, m))}>#${n}</button></header>
+      ${m.replyTo && !editing && html`<blockquote class="quoted">${m.replyTo.deleted ? html`<i>Original message was deleted</i>` : html`<button type="button" class="link" onClick=${() => here(c, `t${m.topicId}-p${m.replyTo.id}`)}>${tr`${nameIn(g, m.replyTo.author)} wrote`}</button><p>${m.replyTo.locked ? tr('Message you can’t open') : plain(m.replyTo.content, g).slice(0, 400) || tr('Attachment')}</p>`}</blockquote>`}
+      ${m.locked ? html`<p class="locked"><${Icon} name="lock" size=${14} /> ${tr(LOCKED[m.locked])}</p>`
+      : editing ? html`<${Writer} c=${c} g=${g} title=${starts ? m.title ?? '' : undefined} text=${decode(m.content, g)} files=${m.attachments} label="Edit post" action="Save" send=${save} cancel=${() => setEditing(false)} focus />`
+        : look ? html`<${LookCard} look=${look} />` : m.content && html`<${Markdown} text=${m.content} guild=${g} everyone=${m.everyone} />`}
+      ${!editing && m.attachments.length > 0 && html`<div class="attachments">${m.attachments.map((f) => html`<${Attachment} key=${f.id} file=${f} />`)}</div>`}
+      <${Reactions} m=${m} g=${g} readonly=${!(c.perms & P.REACT)} />
+      ${!editing && html`<footer>${speak && html`<button type="button" class="quiet-btn" onClick=${() => onReply(m)}><${Icon} name="quote" size=${15} /> Quote</button>`}
+        ${(c.perms & P.REACT) !== 0 && html`<button type="button" class="quiet-btn" onClick=${() => pickEmoji((e) => react(m, e))}><${Icon} name="smile" size=${15} /> React</button>`}
+        ${mine && !m.locked && speak && html`<button type="button" class="quiet-btn" onClick=${() => setEditing(true)}><${Icon} name="edit" size=${15} /> Edit</button>`}
+        <${IconButton} icon="more" size=${17} label="More actions" onClick=${(e) => openMenu(e, items)} /></footer>`}
+    </article></li>`;
+}
+function Topic({ c, g, now, place }) {
+  const [reply, setReply] = useState(null), box = useRef(), first = now.list.find((m) => m.id === place.topic), posts = now.shown.map((id) => now.list.find((m) => m.id === id)).filter(Boolean);
+  useLayoutEffect(() => {
+    if (!now.target) return;
+    box.current.querySelector(`[data-id="${now.target}"]`)?.scrollIntoView({ block: 'center' });
+    const at = now.target, t = setTimeout(() => { if (chat(c.id).target === at) setChat(c.id, { target: null }); }, 2500);
+    return () => clearTimeout(t);
+  }, [now.target]);
+  const newest = posts.at(-1)?.id, seen = () => {
+    if (!focused() || !newest || newest <= (now.seen ?? now.readTo ?? '')) return;
+    setChat(c.id, { seen: newest });
+    api('POST', `/channels/${c.id}/forum/read`, { topic: place.topic, post: newest }).catch(() => {});
+  };
+  useEffect(() => { seen(); addEventListener('focus', seen); return () => removeEventListener('focus', seen); }, [newest, now.seen]);
+  if (!first) return null;
+  const t = first.topic, b = now.boards.find((x) => x.id === t.board), staff = may(c, 'moderate'), speak = may(c, 'replies') && (!t.locked || staff), to = (n) => here(c, `t${first.id}-${n}`);
+  const change = (patch, said) => attempt(api('PATCH', `/channels/${c.id}/topics/${first.id}`, patch).then(() => toast(said)));
+  const send = async ({ body, files }) => {
+    const replyTo = reply?.id, m = await api('POST', `/channels/${c.id}/messages`, { topic: first.id, sealed: await seal(c, 'message', { topic: first.id, body, ...attached(files), ...(replyTo && { replyTo }) }), attachments: files.map((f) => f.id), replyTo, mentions: mentionsIn(body) });
+    setReply(null);
+    here(c, `t${first.id}-p${m.id}`);
+  };
+  const fresh = now.readTo && posts.find((m) => m.id > now.readTo && m.author.id !== state.me.id)?.id;
+  return html`<div ref=${box}><${Crumbs} c=${c} board=${b} title=${titleOf(first)} /><div class="forum-head"><div><h2>${titleOf(first)}</h2>${(t.pinned || t.locked) && html`<p class="flags">${t.pinned && html`<span><${Icon} name="pin" size=${14} /> Pinned</span>`}${t.locked && html`<span><${Icon} name="lock" size=${14} /> Locked</span>`}</p>`}</div>
+      ${staff && html`<div class="buttons" role="group" aria-label="Moderate"><button type="button" class="btn quiet" onClick=${() => change({ pinned: !t.pinned }, t.pinned ? tr('The topic is no longer pinned') : tr('The topic is pinned'))}><${Icon} name="pin" size=${16} /> ${t.pinned ? tr('Unpin') : tr('Pin')}</button>
+        <button type="button" class="btn quiet" onClick=${() => change({ locked: !t.locked }, t.locked ? tr('People can reply again') : tr('The topic is locked'))}><${Icon} name="lock" size=${16} /> ${t.locked ? tr('Unlock::topic') : tr('Lock')}</button>
+        ${now.boards.length > 1 && html`<button type="button" class="btn quiet" onClick=${() => openModal(MoveDialog, { c, m: first, boards: now.boards })}><${Icon} name="move" size=${16} /> Move</button>`}
+        <button type="button" class="btn quiet" onClick=${() => removeTopic(c, first)}><${Icon} name="trash" size=${16} /> Delete</button></div>`}</div>
+    <${Pages} page=${now.page} pages=${now.pages} to=${to} />
+    <ol class="posts">${posts.map((m, i) => html`<${Post} key=${m.id} c=${c} g=${g} m=${m} first=${first} n=${now.start + i + 1} count=${now.written[m.author.id] ?? 1} fresh=${m.id === fresh && now.start + i > 0} target=${now.target === m.id} locked=${t.locked} onReply=${setReply} lang=${language()} />`)}</ol>
+    <${Pages} page=${now.page} pages=${now.pages} to=${to} />
+    ${speak ? html`<div class="card"><${Writer} key=${`w${first.id}`} c=${c} g=${g} draft=${`${c.id}/${first.id}`} label="Write a reply" action="Reply" send=${send} reply=${reply} clearReply=${() => setReply(null)} />${t.locked && html`<p class="muted">The topic is locked. Only moderators can reply.</p>`}</div>`
+      : html`<p class="card muted">${t.locked ? tr('The topic is locked, so nobody can reply.') : tr("You can't reply in this forum.")}</p>`}</div>`;
+}
+
+/* ---------- the whole pane ---------- */
+
+export function ForumPane({ c }) {
+  const g = guild(), now = chat(c.id), place = placeIn(state.at), box = useRef(), kind = place.topic ? Topic : place.board ? Board : Index, ready = now.loaded && now.at === state.at && now.boards;
+  useEffect(() => { if (state.connected) { load(c, state.at); box.current.scrollTop = 0; } }, [state.at, state.connected]);
+  const seen = () => { if (focused()) markRead(c, c.lastMessageId); };
+  useEffect(() => { seen(); addEventListener('focus', seen); return () => removeEventListener('focus', seen); }, [c.lastMessageId]);
+  return html`<section class="pane" aria-label=${c.name}><header class="top"><${IconButton} icon="menu" label="Open channel list" onClick=${() => set({ drawer: true })} />
+      <div class="title"><${Icon} name="forum" /><h1>${c.name}</h1><${Sealed} c=${c} />${c.topic && html`<p title=${c.topic}>${c.topic}</p>`}</div>
+      <div class="actions"><${IconButton} icon="palette" label="Look of the forum" on=${state.styling === 'forum'} onClick=${() => set({ styling: state.styling === 'forum' ? false : 'forum' })} /><${MuteButton} c=${c} /><${MembersButton} /><${SearchBox} /></div></header>
+    <div class="columns"><div class="forum scroll" ref=${box} tabindex="0"><div class="forum-in">
+      ${now.error ? html`<div class="empty"><h2>The forum didn't load</h2><p>${now.error}</p><button type="button" class="btn" onClick=${() => load(c, state.at)}>Try again</button></div>` : !ready ? html`<p class="muted" role="status">Loading…</p>` : html`<${kind} key=${state.at} c=${c} g=${g} now=${now} place=${place} />`}</div></div>
+      ${state.search ? html`<${SearchPanel} c=${c} g=${g} />` : html`<${SideMembers} />`}</div></section>`;
+}

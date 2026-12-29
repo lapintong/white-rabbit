@@ -20,6 +20,10 @@ export const PERM_GROUPS = [
 export const CHANNEL_PERMS = ['VIEW', 'SEND', 'ATTACH', 'REACT', 'THREADS', 'MENTION_EVERYONE', 'MANAGE_MESSAGES', 'CONNECT', 'SPEAK', 'VIDEO', 'MANAGE_CHANNELS', 'MANAGE_ROLES'];
 export const permLabel = (key) => PERM_GROUPS.flatMap((g) => g[1]).find((p) => p[0] === key)[1];
 
+/** What the community's roles have to allow for each thing people do in forums. The SuperAdmin can ask for a rank as well. */
+const FORUM = { topics: P.SEND | P.THREADS, replies: P.SEND, files: P.SEND | P.ATTACH, moderate: P.MANAGE_MESSAGES, boards: P.MANAGE_CHANNELS };
+export const forumCan = (c, action, level) => (c.perms & FORUM[action]) === FORUM[action] && level >= (c.rules?.[action] ?? 0);
+
 /** Who can see a guild channel, worked out from the same members and roles the app displays. Message keys go to exactly these people. */
 export function viewersOf(g, c) {
   if (c.type === 'thread') c = g.channels.find((x) => x.id === c.parentId);

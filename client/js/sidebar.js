@@ -9,6 +9,7 @@ import { call, join, leave, toggleDeaf, toggleMute } from './voice.js';
 import { P } from './perms.js';
 import { StaffDialog, level, waitingCount } from './staff.js';
 import { Scene } from './art.js';
+import { WatchBar } from './watch.js';
 
 const Badge = ({ n }) => n > 0 && html`<span class="badge" aria-label=${tr`${n} mentions`}>${n > 99 ? '99+' : n}</span>`;
 export const guildUnread = (g) => g.channels.some((c) => c.perms & P.VIEW && c.type !== 'category' && unread(c));
@@ -100,7 +101,7 @@ function GuildList({ g }) {
     const locked = c.overwrites.some((o) => o.roleId === g.id && o.deny & P.VIEW);
     return html`<li key=${c.id}><div class=${`chan ${on ? 'on' : ''} ${unread(c) ? 'fresh' : ''} ${isMuted(c) ? 'muted' : ''}`} ...${drag(c)}>
       <button type="button" aria-current=${on} onClick=${() => { go(g.id, c.id); if (voice && c.perms & P.CONNECT) join(c.id); }} onContextMenu=${(e) => openMenu(e, channelItems(c, g))}>
-        <${Icon} name=${voice ? 'volume' : c.type === 'thread' ? 'thread' : locked ? 'lock' : 'hash'} size=${17} /><span>${c.name}</span></button>
+        <${Icon} name=${{ voice: 'volume', thread: 'thread', forum: 'forum', watch: 'tv' }[c.type] ?? (locked ? 'lock' : 'hash')} size=${17} /><span>${c.name}</span></button>
       <${Badge} n=${c.mentions} />
       ${(c.perms & P.MANAGE_CHANNELS) !== 0 && html`<${IconButton} icon="gear" size=${15} label=${tr`Settings for ${c.name}`} onClick=${() => openModal(ChannelSettings, { id: c.id })} />`}</div>
       ${people.length > 0 && html`<ul class="in-voice">${people.map((v) => { const u = state.users.get(v.userId); return u && html`<li><button type="button" class=${call.speaking.has(u.id) ? 'speaking' : ''} onClick=${(e) => openProfile(e, u, g)} onContextMenu=${(e) => memberMenu(e, u, g)}>
@@ -142,6 +143,7 @@ export function Sidebar() {
     ${g && g.perms & P.INVITE ? html`<button type="button" class="btn invite-btn" onClick=${() => openModal(InviteDialog, { g })}><${Icon} name="adduser" size=${18} /> Invite people</button>` : null}
     <div class="scroll">${g ? html`<${GuildList} g=${g} />` : html`<${HomeList} />`}</div>
     ${where && html`<div class="in-call"><button type="button" onClick=${() => go(where.guildId, where.id)}><b>In call</b><span>${channelName(where)}</span></button><${IconButton} icon="music" label="Open the soundboard" onClick=${openSoundboard} /><${IconButton} icon="hangup" label="Leave call" danger onClick=${leave} /></div>`}
+    <${WatchBar} />
     <div class="me"><button type="button" onClick=${(e) => openMenu(e, [status('online'), status('idle'), status('dnd'), status('invisible'), null, [tr('Change the look'), () => set({ styling: true, drawer: false }), { icon: 'palette' }], [tr('Soundboard'), openSoundboard, { icon: 'music' }], [tr('Settings'), () => openModal(UserSettings), { icon: 'gear' }]])}>
       <${Avatar} user=${{ ...me }} size=${34} status /><span><b>${state.me.displayName}</b><small>${state.me.customStatus || tr(STATUS_LABEL[state.me.chosenStatus])}</small></span></button>
       <${IconButton} icon=${call.mute ? 'micoff' : 'mic'} size=${18} danger=${call.mute} label=${call.mute ? tr('Unmute') : tr('Mute')} onClick=${toggleMute} />

@@ -149,7 +149,8 @@ Whoever runs the server **can't** read messages or files. They **can** see:
 - the pseudonym and username of each account, who is in which community and channel, who writes when, and who is mentioned
 - the internet address each person connects from (White Rabbit doesn't store it)
 - who invited and who approved each account, which admins see too
-- names and topics of communities, channels and threads, profiles, avatars and custom emoji
+- names and topics of communities, channels and threads, names and descriptions of forum boards, profiles, avatars and custom emoji
+- which forum topic a post belongs to, and which topics are pinned or locked, but not their titles
 - sounds that people add to the soundboard, with their names and who added them, but not who plays which sound in a call
 - which emoji people react with, which messages are pinned or replied to, and the size of files
 
@@ -230,6 +231,26 @@ When you add a sound, you choose which part of the file to use: drag the two end
 The volumes in the soundboard are only for you. The slider at the top is for all sounds, down to silent, and the one under each sound for that sound alone, from silent to twice as loud, whoever plays it. When someone plays a sound, their app tells yours which one it is over the encrypted connection of the call, so the server doesn't learn it. For people with an app older than 0.7.2, only the slider at the top works.
 
 Added sounds are **not end-to-end encrypted**: whoever runs the server can listen to them. Playing them in a call is encrypted like your voice. Titles and other hidden details are removed from MP3, M4A and WAV files first.
+
+## Forum
+
+A forum is a channel with boards, topics and replies, shown in the middle of the window. The SuperAdmin adds one under **Run (server) > Forum > Add a forum**, and people who may manage channels can also choose **Forum** when they create a channel. It can have any name, and a community can have several.
+
+- **Writing.** Topics and replies can have formatting, files, quotes, mentions and reactions. Posts have a preview and can be edited.
+- **Reading.** Boards and topics with new posts are marked. Long topics are split into pages, and every post has a number that links to it.
+- **Moderation.** Moderators can pin, lock, move and delete topics, and delete posts.
+- **Permissions.** Under **Run (server) > Forum**, the SuperAdmin chooses which rank is needed to start topics, reply, attach files, moderate and manage boards: once for all forums, or separately for one. People also need the permission from their roles in the community.
+- **Look.** Forums follow the look of the app. The palette button in a forum gives them a look of their own, with another template, colors and background. It is only for you and stays on your device.
+
+Titles, posts and files are **end-to-end encrypted** like messages. The server can read the names and descriptions of boards. It also sees who writes when and in which topic, and which topics are pinned or locked. New members can't read what was written before they joined, unless "New members can read earlier posts" is on for that forum. That covers posts written while it is on, and someone who has the keys must be online to pass them on.
+
+## Watch2Gether
+
+A Watch2Gether channel shows the website [w2g.tv](https://w2g.tv/en/) in the middle of the desktop app, to watch videos together. Create a channel and choose **Watch2Gether**. Then open a room on the site and post its link in a channel, so that others can paste it into the bar at the top. Each person opens the site on their own, because White Rabbit doesn't pass on what you do there.
+
+w2g.tv isn't part of White Rabbit, and the app says so before it opens. The site and the video sites it uses see your internet address and what you watch. It shows advertising, and its chat isn't end-to-end encrypted. The app keeps it apart: it can't reach your messages, keys, microphone or camera, and only pages of w2g.tv open there. Other links open in your browser. The site keeps running while you look at other channels, until you close it.
+
+In a web browser, a button opens the site in a new tab, because it doesn't allow browsers to show it inside another page.
 
 ## Your own look
 

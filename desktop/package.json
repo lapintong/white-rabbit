@@ -1,7 +1,7 @@
 {
   "name": "white-rabbit-desktop",
   "productName": "White Rabbit",
-  "version": "0.7.3",
+  "version": "0.8.0",
   "description": "Private group chat with end-to-end encryption",
   "author": "White Rabbit",
   "homepage": "https://github.com/lapintong/white-rabbit",
@@ -18,6 +18,7 @@
     "files": [
       "main.js",
       "talk-key.js",
+      "watch.js",
       "updater.js",
       "release.js",
       "preload.cjs",

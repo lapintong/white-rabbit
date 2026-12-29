@@ -2,16 +2,16 @@
 import { LANGUAGES, heard, setLanguage, tr } from './i18n.js';
 import * as e2e from './crypto.js';
 import { clean, cleanSound } from './clean.js';
-import { TEMPLATES, cleanLook, wear } from './look.js';
+import { TEMPLATES, cleanLook, wear, wearForum } from './look.js';
 
 export const state = {
   phase: 'loading', info: null, me: null, config: null, connected: false,
   guilds: new Map(), dms: new Map(), users: new Map(), relationships: [], voice: new Map(),
   chats: new Map(), typing: new Map(), drafts: new Map(), replies: new Map(),
-  guildId: null, channelId: null, panel: 'members', styling: false, drawer: false, search: null, editing: null,
+  guildId: null, channelId: null, at: '', panel: 'members', styling: false, watch: null, drawer: false, search: null, editing: null,
   modals: [], menu: null, toasts: [], invite: null, owner: null, arriving: false, staff: null, ring: null, servers: [], shown: true, update: null, updating: null,
 };
-if (matchMedia('(max-width: 1000px)').matches) state.panel = null;
+
 
 /** The desktop app carries its own copy of this client, so there the server is somewhere else. */
 export const desktop = window.whiteRabbit;
@@ -28,7 +28,7 @@ export const set = (patch) => { Object.assign(state, patch); update(); };
 
 /* ---------- saved preferences ---------- */
 
-const PREFS = { theme: 'dark', look: TEMPLATES[0], looks: [], wallpaper: false, compact: false, sounds: true, muted: [], lastChannel: {}, mic: '', speaker: '', camera: '', noise: true, denoise: true, noiseCut: 0.5, nearOnly: false, echo: true, agc: true, micVolume: 1, output: 1, inputMode: 'voice', autoSense: true, sense: -50, talkKey: { code: 'ControlLeft', name: 'Left Ctrl' }, talkDelay: 200, talkAnywhere: true,
+const PREFS = { theme: 'dark', look: TEMPLATES[0], looks: [], wallpaper: false, forumLook: null, forumWallpaper: false, forumAuthor: 'side', people: true, watchAgreed: false, compact: false, sounds: true, muted: [], lastChannel: {}, mic: '', speaker: '', camera: '', noise: true, denoise: true, noiseCut: 0.5, nearOnly: false, echo: true, agc: true, micVolume: 1, output: 1, inputMode: 'voice', autoSense: true, sense: -50, talkKey: { code: 'ControlLeft', name: 'Left Ctrl' }, talkDelay: 200, talkAnywhere: true,
   lang: 'auto', volumes: {}, streams: {}, board: 0.6, soundVolumes: {}, ownSounds: {}, silent: [],
   cam: { height: 720, fps: 30, background: 'none', mirror: true, preview: true }, camOwn: [],
   share: { mic: true, sound: true, height: 1080, fps: 60, style: 'motion', hardware: true } };
@@ -36,11 +36,25 @@ export const prefs = { ...PREFS, ...JSON.parse(localStorage.getItem('prefs') ?? 
 const checked = (looks) => (Array.isArray(looks) ? looks : []).flatMap((x) => { try { return [cleanLook(x)]; } catch { return []; } });
 prefs.looks = checked(prefs.looks);
 prefs.look = checked([prefs.look])[0] ?? TEMPLATES[0];
+prefs.forumLook = checked([prefs.forumLook])[0] ?? null;
+/** The members stand beside every page while there is room. In a narrow window they lie over it, so they only come when asked for. */
+const narrow = matchMedia('(max-width: 1000px)');
+const homePanel = () => (prefs.people && !narrow.matches ? 'members' : null);
+state.panel = homePanel();
+narrow.addEventListener('change', () => { state.panel = homePanel(); update(); });
+export function togglePeople() {
+  const show = state.panel !== 'members' || !!state.search;
+  if (!narrow.matches) setPrefs({ people: show });
+  set({ panel: show ? 'members' : null, search: null });
+}
+export const closePanel = () => set({ panel: homePanel(), search: null });
+/** Whether the members lie over the page. */
+export const peopleOver = () => narrow.matches && (state.panel !== null || !!state.search);
 /** The language that the SuperAdmin has set for everyone, if any. */
 export const fixedLanguage = () => { const l = (state.config ?? state.info)?.language; return l in LANGUAGES ? l : null; };
 export const followLanguage = () => setLanguage(fixedLanguage() ?? prefs.lang).then((changed) => { if (changed) update(); });
 /** The parts of the look that the desktop app keeps the same on every server. */
-const LOOK = ['theme', 'look', 'looks', 'lang'];
+const LOOK = ['theme', 'look', 'looks', 'lang', 'forumLook', 'forumAuthor'];
 let telling;
 export function setPrefs(patch, { quiet = false } = {}) {
   Object.assign(prefs, patch);
@@ -53,11 +67,12 @@ export function setPrefs(patch, { quiet = false } = {}) {
 /** The look that was chosen in the view of another server. */
 export function takeLook(x) {
   if (!x || LOOK.every((k) => JSON.stringify(x[k]) === JSON.stringify(prefs[k]))) return;
-  setPrefs({ theme: ['dark', 'light', 'auto'].includes(x.theme) ? x.theme : prefs.theme, look: checked([x.look])[0] ?? prefs.look, looks: checked(x.looks), lang: x.lang ?? prefs.lang }, { quiet: true });
+  setPrefs({ theme: ['dark', 'light', 'auto'].includes(x.theme) ? x.theme : prefs.theme, look: checked([x.look])[0] ?? prefs.look, looks: checked(x.looks), lang: x.lang ?? prefs.lang,
+    forumLook: checked([x.forumLook])[0] ?? null, forumAuthor: x.forumAuthor === 'top' ? 'top' : 'side' }, { quiet: true });
 }
-let wallpaper = null; // the address of a person's own background picture, while the app is open
-export const setWallpaper = (url) => { if (wallpaper) URL.revokeObjectURL(wallpaper); wallpaper = url; };
-export const applyTheme = () => wear(prefs.look, prefs.theme, wallpaper);
+const wallpapers = { wallpaper: null, forumWallpaper: null }; // the addresses of a person's own background pictures, while the app is open
+export const setWallpaper = (url, which = 'wallpaper') => { if (wallpapers[which]) URL.revokeObjectURL(wallpapers[which]); wallpapers[which] = url; };
+export const applyTheme = () => { wear(prefs.look, prefs.theme, wallpapers.wallpaper); wearForum(prefs.forumLook, prefs.theme, wallpapers.forumWallpaper); };
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { applyTheme(); update(); });
 export const isMuted = (c) => prefs.muted.includes(c.id) || (c.guildId && prefs.muted.includes(c.guildId));
 export const toggleMuted = (id) => setPrefs({ muted: prefs.muted.includes(id) ? prefs.muted.filter((x) => x !== id) : [...prefs.muted, id] });
@@ -177,23 +192,24 @@ export const unread = (c) => !!c.lastMessageId && c.lastMessageId > (c.lastRead 
 
 /* ---------- navigation ---------- */
 
-export function go(guildId, channelId, { replace = false } = {}) {
+/** `at` is the place inside a forum: a board or a topic. */
+export function go(guildId, channelId, { replace = false, at = '' } = {}) {
   const g = state.guilds.get(guildId);
   if (g && !channelId) {
     channelId = prefs.lastChannel[guildId];
-    if (!g.channels.some((c) => c.id === channelId)) channelId = g.channels.find((c) => c.type === 'text')?.id ?? null;
+    if (!g.channels.some((c) => c.id === channelId)) channelId = (g.channels.find((c) => c.type === 'text') ?? g.channels.find((c) => c.type === 'forum'))?.id ?? null;
   }
   if (g && channelId) { prefs.lastChannel[guildId] = channelId; localStorage.setItem('prefs', JSON.stringify(prefs)); }
-  const path = channelId ? `/c/${guildId ?? 'me'}/${channelId}` : guildId ? `/c/${guildId}` : '/';
+  const path = channelId ? `/c/${guildId ?? 'me'}/${channelId}${at && `/${at}`}` : guildId ? `/c/${guildId}` : '/';
   if (location.pathname !== path) history[replace ? 'replaceState' : 'pushState'](null, '', path);
-  set({ guildId: guildId ?? null, channelId: channelId ?? null, search: null, editing: null, menu: null, drawer: !channelId, panel: state.panel === 'members' ? 'members' : null });
+  set({ guildId: guildId ?? null, channelId: channelId ?? null, at, search: null, editing: null, menu: null, drawer: !channelId, panel: state.panel === 'pins' ? homePanel() : state.panel });
 }
 export function route() {
-  const [, kind, a, b] = location.pathname.split('/');
+  const [, kind, a, b, at] = location.pathname.split('/');
   if (kind === 'invite' && a) state.invite = a;
   if (kind === 'c' && a) {
     const c = b && findChannel(b);
-    if (state.guilds.has(a)) return go(a, c ? b : null, { replace: true });
+    if (state.guilds.has(a)) return go(a, c ? b : null, { replace: true, at: c?.type === 'forum' ? at : '' });
     if (a === 'me' && c) return go(null, b, { replace: true });
   }
   go(null, null, { replace: true });
@@ -204,7 +220,7 @@ export function route() {
 const KEEP = 400;
 const empty = () => ({ list: [], before: true, after: false, loading: false, loaded: false });
 export const chat = (id) => state.chats.get(id) ?? empty();
-const setChat = (id, patch) => { state.chats.set(id, { ...chat(id), ...patch }); update(); };
+export const setChat = (id, patch) => { state.chats.set(id, { ...chat(id), ...patch }); update(); };
 
 export async function loadChat(id, where = '') {
   const c = chat(id);
@@ -226,9 +242,10 @@ export async function loadChat(id, where = '') {
     if (c && chat(id).list.some((m) => m.locked === 'key')) e2e.wantHistory(c);
   }
 }
-export async function jumpTo(channelId, messageId) {
+export async function jumpTo(channelId, messageId, topicId) {
   const c = findChannel(channelId);
   if (!c) return toast(tr('That channel is gone.'), true);
+  if (topicId) return go(c.guildId, channelId, { at: `t${topicId}-p${messageId}` });
   if (channelId !== state.channelId) go(c.guildId, channelId);
   if (!chat(channelId).list.some((m) => m.id === messageId)) await loadChat(channelId, `&around=${messageId}`);
   setChat(channelId, { target: messageId });
@@ -302,6 +319,7 @@ export function signedOut() {
   const old = ws;
   ws = null;
   old?.close();
+  desktop?.watch('close');
   for (const fn of listeners.get('offline') ?? []) fn();
   e2e.forget().finally(e2e.freeTab);
   for (const k of ['guilds', 'dms', 'users', 'voice', 'chats', 'typing', 'drafts', 'replies']) state[k].clear();
@@ -335,7 +353,7 @@ function setDm(d) {
 }
 const patchMessage = (m) => {
   const c = state.chats.get(m.channelId);
-  if (c?.list.some((x) => x.id === m.id)) setChat(m.channelId, { list: c.list.map((x) => (x.id === m.id ? m : x)) });
+  if (c?.list.some((x) => x.id === m.id)) setChat(m.channelId, { list: c.list.map((x) => (x.id === m.id ? (x.topic ? { ...m, topic: x.topic } : m) : x)) });
 };
 
 function enter(d) {
@@ -397,7 +415,7 @@ const handlers = {
     m = await e2e.open(m);
     const c = findChannel(m.channelId);
     const log = state.chats.get(m.channelId);
-    if (log?.loaded && !log.after && !log.list.some((x) => x.id === m.id)) {
+    if (!m.topicId && log?.loaded && !log.after && !log.list.some((x) => x.id === m.id)) { // forum.js fetches its page again
       const list = [...log.list, m];
       setChat(m.channelId, list.length > KEEP ? { list: list.slice(-KEEP + 100), before: true } : { list });
     }

@@ -145,12 +145,31 @@ export function rules(look, mode, own = null) {
     colors = shades(c, look.layout);
     if (c.ground === original.ground && c.panel === original.panel) for (const k of ['--main', '--rail', '--raised', '--hover', '--line', '--text', '--soft', '--faint', '--ok', '--bad']) delete colors[k];
   }
-  const [wall, size] = own ? [`url("${own}")`, 'cover'] : PATTERNS[look.background]?.(mix(c.ground, clearer(c.ground, '#000000', '#ffffff'), 0.07)) ?? ['none', 'auto'];
-  Object.assign(colors, { '--wall': wall, '--wall-size': size });
-  const n = look.round, r = n <= 8 ? n : Math.round(8 + (n - 8) * 0.35), r2 = n <= 8 ? n * 1.5 : Math.round(12 + (n - 8) * 0.6);
-  const shape = { '--r': `${r}px`, '--r2': `${r2}px`, '--r3': `${r2 + Math.min(2, n)}px`, '--panel': `${n}px`, '--u': `${look.size / 15}px`, '--d': look.spacing === 'compact' ? 0.6 : 1, '--av': { circle: '50%', soft: '32%', square: '8%' }[look.avatars], '--font': `'${look.font}'` };
+  Object.assign(colors, behind(look, c, own));
   // The red screen for a server that can't be reached has to stay red, whatever the look.
-  return [`:root { ${list(shape)} }`, `:root:not([data-trouble]) { ${list(colors)} }`];
+  return [`:root { ${list(form(look))} }`, `:root:not([data-trouble]) { ${list(colors)} }`];
+}
+/** What is seen behind the panels: a pattern or the person's own picture. */
+function behind(look, c, own) {
+  const [wall, size] = own ? [`url("${own}")`, 'cover'] : PATTERNS[look.background]?.(mix(c.ground, clearer(c.ground, '#000000', '#ffffff'), 0.07)) ?? ['none', 'auto'];
+  return { '--wall': wall, '--wall-size': size };
+}
+function form(look) {
+  const n = look.round, r = n <= 8 ? n : Math.round(8 + (n - 8) * 0.35), r2 = n <= 8 ? n * 1.5 : Math.round(12 + (n - 8) * 0.6);
+  return { '--r': `${r}px`, '--r2': `${r2}px`, '--r3': `${r2 + Math.min(2, n)}px`, '--panel': `${n}px`, '--u': `${look.size / 15}px`, '--d': look.spacing === 'compact' ? 0.6 : 1, '--av': { circle: '50%', soft: '32%', square: '8%' }[look.avatars], '--font': `'${look.font}'` };
+}
+const isLight = (look, shade) => light(look[shade].panel) > 0.35;
+/** A forum can have a look of its own. It is the same set of colors and choices, for that part of the page only. */
+export function forumRules(look, mode, own = null) {
+  if (!look) return [];
+  const c = look[mode], bright = isLight(look, mode);
+  const colors = { ...shades(c, 'float'), ...behind(look, c, own), '--tint': bright ? '50%' : '85%', 'color-scheme': bright ? 'light' : 'dark', color: 'var(--text)', background: 'var(--ground) var(--wall) center / var(--wall-size)' };
+  return [`.forum { ${list(form(look))} font-size: calc(15 * var(--u)); font-family: var(--font), system-ui, sans-serif; }`, `:root:not([data-trouble]) .forum { ${list(colors)} }`];
+}
+let forumSheet;
+export function wearForum(look, mode, own) {
+  if (!forumSheet) document.adoptedStyleSheets = [...document.adoptedStyleSheets, (forumSheet = new CSSStyleSheet())];
+  forumSheet.replaceSync(forumRules(look, isDark(mode) ? 'dark' : 'light', own).join('\n'));
 }
 let sheet;
 export function wear(look, mode, own) {
@@ -158,7 +177,7 @@ export function wear(look, mode, own) {
   if (!sheet) document.adoptedStyleSheets = [...document.adoptedStyleSheets, (sheet = new CSSStyleSheet())];
   sheet.replaceSync(rules(look, shade, own).join('\n'));
   // Someone may choose dark panels for the light mode. Form fields and scroll bars follow the panels then.
-  root.dataset.theme = light(look[shade].panel) > 0.35 ? 'light' : 'dark';
+  root.dataset.theme = isLight(look, shade) ? 'light' : 'dark';
   root.dataset.layout = look.layout;
   root.dataset.messages = look.messages;
   document.querySelector('meta[name=theme-color]')?.setAttribute('content', look[shade].panel);

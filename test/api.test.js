@@ -826,3 +826,138 @@ test('keys: identity changes need the login secret, strangers get nothing', asyn
   assert.equal(got.events[0].sender, id(b));
   a.send('to_device.done', { upTo: got.upTo });
 });
+
+test('forum: boards, topics and replies, each read by itself, and moderation', async () => {
+  const boss = await user('forumboss'), ann = await user('forumann'), bob = await user('forumbob'), g = await guild(boss, ann, bob);
+  const { id: f } = await boss.post(`/guilds/${g.id}/channels`, { type: 'forum', name: 'Town Square', openHistory: true });
+  const seen = (await latest(ann, g.id)).channels.find((c) => c.id === f);
+  assert.deepEqual([seen.type, seen.name, seen.openHistory, seen.rules.topics], ['forum', 'Town Square', true, 0]);
+  const look = async (u) => (await u.get(`/channels/${f}/forum`)).boards;
+  const [general] = await look(ann);
+  assert.equal(general.name, 'General');
+  await ann.post(`/channels/${f}/boards`, { name: 'Mine' }, 403);
+  const { id: news } = await boss.post(`/channels/${f}/boards`, { name: 'News', about: 'From the team', staffOnly: true });
+  await boss.patch(`/channels/${f}/boards/${news}`, { place: 0 });
+  assert.deepEqual((await look(ann)).map((b) => b.name), ['News', 'General']);
+
+  await ann.post(`/channels/${f}/topics`, { board: news, sealed: seal('x') }, 403);
+  await ann.post(`/channels/${f}/topics`, { board: general.id, sealed: 'plain' }, 400);
+  const t = await ann.post(`/channels/${f}/topics`, { board: general.id, sealed: seal('first') });
+  assert.equal(t.topicId, t.id);
+  assert.equal((await bob.wait('message.create', (m) => m.id === t.id)).topicId, t.id);
+  await bob.post(`/channels/${f}/messages`, { sealed: seal('no topic') }, 400);
+  const r = await bob.post(`/channels/${f}/messages`, { topic: t.id, sealed: seal('reply') });
+  assert.deepEqual((await ann.wait('message.create', (m) => m.id === r.id)).mentions, [ann.id], 'who started a topic hears about replies');
+  const list = async (u, board = general.id) => (await u.get(`/channels/${f}/topics?board=${board}`)).topics;
+  let [row] = await list(ann);
+  assert.deepEqual([row.id, row.sealed.ciphertext, row.topic.replies, row.topic.fresh, row.topic.mentions, row.topic.last.by.id], [t.id, 'first', 1, true, 1, bob.id]);
+  assert.equal((await list(bob))[0].topic.fresh, false);
+  assert.equal((await list(boss))[0].topic.fresh, true);
+  let page = await ann.get(`/channels/${f}/topics/${t.id}?fresh`);
+  assert.deepEqual([page.goTo, page.posts.length, page.first.id, page.written[bob.id]], [r.id, 2, t.id, 1]);
+  await ann.post(`/channels/${f}/forum/read`, { topic: t.id, post: r.id });
+  assert.equal((await list(ann))[0].topic.fresh, false);
+  await boss.post(`/channels/${f}/forum/read`);
+  assert.deepEqual((await look(boss)).map((b) => b.fresh), [false, false]);
+
+  for (let i = 0; i < 22; i++) await bob.post(`/channels/${f}/messages`, { topic: t.id, sealed: seal(`r${i}`) });
+  page = await ann.get(`/channels/${f}/topics/${t.id}?page=9`);
+  assert.deepEqual([page.page, page.pages, page.posts.length, page.start], [2, 2, 4, 20]);
+  assert.equal((await ann.get(`/channels/${f}/topics/${t.id}?post=${r.id}`)).page, 1);
+
+  // Moderating. The server never needs to read anything for it.
+  await ann.patch(`/channels/${f}/topics/${t.id}`, { pinned: true }, 403);
+  await boss.patch(`/channels/${f}/topics/${t.id}`, { pinned: true, locked: true });
+  await bob.wait('forum', (d) => d.channelId === f);
+  await bob.post(`/channels/${f}/messages`, { topic: t.id, sealed: seal('late') }, 403);
+  await bob.patch(`/channels/${f}/messages/${r.id}`, { sealed: seal('edit') }, 403);
+  await boss.post(`/channels/${f}/messages`, { topic: t.id, sealed: seal('closing words') });
+  await boss.patch(`/channels/${f}/topics/${t.id}`, { board: news, locked: false });
+  assert.equal((await list(ann)).length, 0);
+  [row] = await list(ann, news);
+  assert.deepEqual([row.topic.pinned, row.topic.locked, row.topic.board], [true, false, news]);
+  await boss.post(`/channels/${f}/boards/${news}/remove`, {}, 400);
+  await boss.post(`/channels/${f}/boards/${news}/remove`, { to: general.id });
+  await boss.post(`/channels/${f}/boards/${general.id}/remove`, {}, 400);
+  await ann.del(`/channels/${f}/messages/${t.id}`, 400);
+  await ann.del(`/channels/${f}/topics/${t.id}`, 403); // others have replied
+  const last = (await ann.get(`/channels/${f}/topics/${t.id}?page=2`)).posts.at(-1);
+  await boss.del(`/channels/${f}/messages/${last.id}`);
+  assert.equal((await list(ann))[0].topic.last.by.id, bob.id);
+  await boss.del(`/channels/${f}/topics/${t.id}`);
+  assert.equal((await bob.wait('message.delete', (d) => d.id === t.id)).topicId, t.id);
+  assert.deepEqual(await list(ann), []);
+  await bob.get(`/channels/${f}/topics/${t.id}`, 404);
+  const own = await ann.post(`/channels/${f}/topics`, { board: general.id, sealed: seal('mine') });
+  await ann.del(`/channels/${f}/topics/${own.id}`);
+  assert.ok((await boss.get(`/guilds/${g.id}/audit`)).some((a) => a.action === 'pinned a topic of'));
+
+  // Someone new starts with everything read, and a private forum stays closed.
+  await ann.post(`/channels/${f}/topics`, { board: general.id, sealed: seal('before') });
+  const cat = await user('forumcat');
+  await cat.post(`/invites/${(await boss.post(`/guilds/${g.id}/invites`)).code}`);
+  assert.equal((await list(cat))[0].topic.fresh, false);
+  const { id: secret } = await boss.post(`/guilds/${g.id}/channels`, { type: 'forum', name: 'Staff', private: true });
+  await cat.get(`/channels/${secret}/forum`, 404);
+  await boss.del(`/channels/${f}`);
+  await ann.get(`/channels/${f}/forum`, 404);
+});
+
+test('forum: the SuperAdmin decides which rank each thing needs', async () => {
+  const boss = await user('rulesboss'), ann = await user('rulesann'), g = await guild(boss, ann);
+  const make = async (name) => (await boss.post(`/guilds/${g.id}/channels`, { type: 'forum', name })).id;
+  const [one, two] = [await make('One'), await make('Two')], rules = (o) => ({ topics: 0, replies: 0, files: 0, moderate: 0, boards: 0, ...o });
+  await ann.patch('/staff/settings', { forum: { all: rules(), own: {} } }, 403);
+  await owner.patch('/staff/settings', { forum: { all: rules({ topics: 9 }), own: {} } }, 400);
+  await owner.patch('/staff/settings', { forum: { all: rules({ topics: 1 }), own: { [two]: rules({ replies: 2 }), nowhere: rules() } } });
+  const { settings, forums } = await owner.get('/staff/settings');
+  assert.deepEqual(Object.keys(settings.forum.own), [two]);
+  assert.ok(forums.some((x) => x.id === one && x.community === 'Test' && x.name === 'One'));
+  assert.equal((await latest(ann, g.id)).channels.find((c) => c.id === one).rules.topics, 1);
+  const board = async (f) => (await ann.get(`/channels/${f}/forum`)).boards[0].id, [b1, b2] = [await board(one), await board(two)];
+  await ann.post(`/channels/${one}/topics`, { board: b1, sealed: seal('x') }, 403);
+  const t = await ann.post(`/channels/${two}/topics`, { board: b2, sealed: seal('x') });
+  await ann.post(`/channels/${two}/messages`, { topic: t.id, sealed: seal('x') }, 403);
+  await owner.put(`/staff/people/${ann.id}/rank`, { rank: 'admin' });
+  await ann.post(`/channels/${two}/messages`, { topic: t.id, sealed: seal('x') });
+  await ann.post(`/channels/${one}/topics`, { board: b1, sealed: seal('x') });
+  await owner.put(`/staff/people/${ann.id}/rank`, { rank: '' });
+  await owner.patch('/staff/settings', { forum: { all: rules(), own: {} } });
+  await ann.post(`/channels/${one}/topics`, { board: b1, sealed: seal('x') });
+});
+
+test('a Watch2Gether channel holds no messages', async () => {
+  const boss = await user('watchboss'), g = await guild(boss), { id } = await boss.post(`/guilds/${g.id}/channels`, { type: 'watch', name: 'Watch2Gether' });
+  await boss.get(`/channels/${id}/messages`, 400);
+  await boss.post(`/channels/${id}/messages`, { sealed: seal('x') }, 400);
+  await boss.post(`/guilds/${g.id}/channels`, { type: 'web', name: 'x' }, 400);
+});
+
+test('data from 0.7.3 opens in this version with everything in it', async () => {
+  const old = fs.mkdtempSync(path.join(os.tmpdir(), 'white-rabbit-old-')), { DatabaseSync } = await import('node:sqlite');
+  const start = async () => { const [p, at] = await boot({ DATA_DIR: old, STUN_PORT: '34789' }); p.removeAllListeners('exit'); return [p, at]; };
+  const stop = (p) => new Promise((r) => { p.on('exit', r); p.kill(); });
+  let [p] = await start();
+  await stop(p);
+  // Put the tables back to how 0.7.3 made them, with something in each.
+  const db = new DatabaseSync(path.join(old, 'white-rabbit.db'));
+  db.exec('PRAGMA foreign_keys = OFF; DROP TABLE topics; DROP TABLE boards; DROP TABLE topic_reads; DROP INDEX messages_topic; ALTER TABLE messages DROP COLUMN topic_id;');
+  const { sql } = db.prepare("SELECT sql FROM sqlite_master WHERE name = 'channels'").get();
+  db.exec('DROP TABLE channels'); db.exec(sql.replace(",'forum','watch'", ''));
+  db.exec(`INSERT INTO users (id, username, display_name, login_hash) VALUES ('1', 'a', 'A', 'x'); INSERT INTO guilds VALUES ('2', 'G', NULL, '1');
+    INSERT INTO channels (id, guild_id, type, name, position) VALUES ('3', '2', 'category', 'Cat', 0); INSERT INTO channels (id, guild_id, type, name, parent_id, position, open_history) VALUES ('4', '2', 'text', 'talk', '3', 1, 1);
+    INSERT INTO messages (id, channel_id, author_id, content, created) VALUES ('5', '4', '1', '{}', 1);`);
+  assert.throws(() => db.exec("INSERT INTO channels (id, type) VALUES ('9', 'forum')"));
+  db.close();
+  [p] = await start();
+  await stop(p);
+  const now = new DatabaseSync(path.join(old, 'white-rabbit.db'));
+  assert.equal(now.prepare("SELECT name FROM channels WHERE id = '4' AND parent_id = '3' AND open_history = 1").get().name, 'talk');
+  assert.equal(now.prepare('SELECT COUNT(*) AS n FROM messages WHERE topic_id IS NULL').get().n, 1);
+  assert.deepEqual(now.prepare('PRAGMA foreign_key_check').all(), []);
+  assert.equal(now.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'index' AND tbl_name = 'channels' AND name LIKE 'channels_%'").get().n, 3);
+  now.exec("PRAGMA foreign_keys = ON; INSERT INTO channels (id, guild_id, type, name) VALUES ('9', '2', 'forum', 'F'); DELETE FROM channels WHERE id = '4'");
+  assert.equal(now.prepare('SELECT COUNT(*) AS n FROM messages').get().n, 0, 'messages still belong to their channel');
+  now.close();
+  fs.rmSync(old, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+});

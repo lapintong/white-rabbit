@@ -3,10 +3,12 @@ import { render } from '../vendor/preact.js';
 import { api, applyTheme, attempt, begin, channel, findChannel, followLanguage, getToken, go, guild, isMuted, nameIn, on, onUpdate, prefs, relation, route, server, desktop, sendLive, set, signIn, signOut, signedOut, state, takeLook, unlocked, unread, channelName } from './store.js';
 import { Avatar, Field, Form, Icon, IconButton, Menu, Modals, STATUS_LABEL, Toasts, confirm, copy, html, openMenu, openModal, useEffect, useRef, useState } from './ui.js';
 import { Rail, Sidebar, guildMentions, homeCount, summary } from './sidebar.js';
-import { MemberList, memberItems, message, openProfile } from './members.js';
+import { MembersButton, SideMembers, memberItems, message, openProfile } from './members.js';
 import { P } from './perms.js';
 import { AddPeople, GuildDialog, InviteDialog, JoinInvite } from './settings.js';
 import { ChatPane, focused } from './chat.js';
+import { ForumPane, placeIn } from './forum.js';
+import { WatchPane, placeWatch, takeWatch } from './watch.js';
 import { Stage } from './stage.js';
 import { join, leave } from './voice.js';
 import { listenToCall, ringing, sound } from './sounds.js';
@@ -78,21 +80,21 @@ function Friends() {
   const online = friends.filter((u) => u.status !== 'offline'), inviteTo = [...state.guilds.values()].find((g) => g.perms & P.INVITE);
   const tabs = { All: friends.length, Online: online.length, Requests: incoming.length + outgoing.length, Blocked: blocked.length };
   return html`<section class="pane" aria-label="Friends"><header class="top"><${IconButton} icon="menu" label="Open menu" onClick=${() => set({ drawer: true })} /><div class="title"><${Icon} name="users" /><h1>Friends</h1></div>
-    <div class="pills">${Object.entries(tabs).map(([t, n]) => html`<button type="button" aria-pressed=${t === tab} onClick=${() => setTab(t)}>${tr(t)} <span>${n}</span></button>`)}</div></header>
-    <div class="friends"><${Form} action="Send request" onSubmit=${async (f, el) => { await api('POST', '/relationships', { username: f.get('name') }); el.reset(); setTab('Requests'); }}><${Field} label="Add a friend by username" name="name" required placeholder="username" autocomplete="off" autocapitalize="none" /><//>
+    <div class="pills">${Object.entries(tabs).map(([t, n]) => html`<button type="button" aria-pressed=${t === tab} onClick=${() => setTab(t)}>${tr(t)} <span>${n}</span></button>`)}</div><div class="actions"><${MembersButton} /></div></header>
+    <div class="columns"><div class="friends"><${Form} action="Send request" onSubmit=${async (f, el) => { await api('POST', '/relationships', { username: f.get('name') }); el.reset(); setTab('Requests'); }}><${Field} label="Add a friend by username" name="name" required placeholder="username" autocomplete="off" autocapitalize="none" /><//>
     <ul class="friend-list">
       ${tab === 'All' && friends.map(friendRow)}${tab === 'Online' && online.map(friendRow)}
       ${tab === 'Requests' && [...incoming.map((u) => row(u, html`<button type="button" class="btn" onClick=${act('PUT', u, 'friend')}>Accept</button><button type="button" class="btn quiet" onClick=${act('DELETE', u)}>Decline</button>`, tr`@${u.username} wants to be friends`)), ...outgoing.map((u) => row(u, html`<button type="button" class="btn quiet" onClick=${act('DELETE', u)}>Cancel</button>`, tr('Request sent')))]}
       ${tab === 'Blocked' && blocked.map((u) => row(u, html`<button type="button" class="btn quiet" onClick=${act('DELETE', u)}>Unblock</button>`, `@${u.username}`))}
     </ul>
     ${tab === 'All' && !friends.length && (inviteTo ? html`<div class="empty"><h2>Bring people in</h2><p>Send an invite link to your community, or add someone by username above.</p><button type="button" class="btn" onClick=${() => openModal(InviteDialog, { g: inviteTo })}>Invite people to ${inviteTo.name}</button></div>`
-      : html`<div class="empty"><h2>Start with a community</h2><p>A community has its own channels and members. Once you have one, you can invite people to it.</p><button type="button" class="btn" onClick=${() => openModal(GuildDialog)}>Create or join a community</button></div>`)}</div></section>`;
+      : html`<div class="empty"><h2>Start with a community</h2><p>A community has its own channels and members. Once you have one, you can invite people to it.</p><button type="button" class="btn" onClick=${() => openModal(GuildDialog)}>Create or join a community</button></div>`)}</div><${SideMembers} /></div></section>`;
 }
 
 /* ---------- layout ---------- */
 
 function VoicePane({ c }) {
-  return html`<section class="pane" aria-label=${c.name}><header class="top"><${IconButton} icon="menu" label="Open channel list" onClick=${() => set({ drawer: true })} /><div class="title"><${Icon} name="volume" /><h1>${c.name}</h1></div></header><${Stage} channelId=${c.id} /></section>`;
+  return html`<section class="pane" aria-label=${c.name}><header class="top"><${IconButton} icon="menu" label="Open channel list" onClick=${() => set({ drawer: true })} /><div class="title"><${Icon} name="volume" /><h1>${c.name}</h1></div><div class="actions"><${MembersButton} /></div></header><div class="columns"><${Stage} channelId=${c.id} /><${SideMembers} /></div></section>`;
 }
 function Ring() {
   const { channelId, userId, video } = state.ring, u = state.users.get(userId);
@@ -119,9 +121,9 @@ function App() {
   return html`<div class=${`app ${state.drawer ? 'drawer' : ''} ${state.styling ? 'styling' : ''}`}>
     <div class="notices"><${Trouble} /><${UpdateBar} />${!state.connected && html`<div class="offline" role="status">Connection lost. Reconnecting…</div>`}</div>
     <${Rail} /><${Sidebar} /><div class="shade" onClick=${() => set({ drawer: false })}></div>
-    ${c ? c.type === 'voice' ? html`<${VoicePane} c=${c} />` : html`<${ChatPane} c=${c} MemberList=${MemberList} AddPeople=${AddPeople} />`
+    ${c ? c.type === 'voice' ? html`<${VoicePane} c=${c} />` : c.type === 'forum' ? html`<${ForumPane} key=${c.id} c=${c} />` : c.type === 'watch' ? html`<${WatchPane} key=${c.id} c=${c} />` : html`<${ChatPane} c=${c} AddPeople=${AddPeople} />`
       : g ? html`<section class="pane"><header class="top"><${IconButton} icon="menu" label="Open channel list" onClick=${() => set({ drawer: true })} /></header><div class="empty"><h2>No text channels here</h2><p>There is nothing you can read in this community yet.</p></div></section>` : html`<${Friends} />`}
-    ${state.styling && html`<${LookPanel} />`}
+    ${state.styling && html`<${LookPanel} key=${String(state.styling)} forum=${state.styling === 'forum' && c?.type === 'forum'} />`}
   </div><${Menu} /><${Modals} />${vault.unsaved && html`<${SaveNumber} />`}${state.ring && html`<${Ring} />`}<${Toasts} />`;
 }
 
@@ -149,11 +151,13 @@ desktop?.listen((d) => {
   else if (d.type === 'hangup') leave();
   else if (d.type === 'look') takeLook(d.look);
   else if (d.type === 'update') set({ updating: d.state });
+  else if (d.type === 'watch') takeWatch(d.state);
   if (d.type === 'servers' && d.shown) dispatchEvent(new Event('focus')); // marks what is now on screen as read
 });
 const root = document.getElementById('app');
 onUpdate(() => {
   render(html`<${App} />`, root);
+  placeWatch();
   ringing();
   listenToCall();
   const t = title();
@@ -174,10 +178,10 @@ function notify(heading, body, tag, open) {
 on('message.create', (m) => {
   const c = findChannel(m.channelId);
   if (!c || m.author.id === state.me.id || !m.mentions.includes(state.me.id) || isMuted(c) || relation(m.author.id) === 'blocked') return;
-  if (state.me.chosenStatus === 'dnd' || (focused() && state.channelId === c.id)) return;
+  if (state.me.chosenStatus === 'dnd' || (focused() && state.channelId === c.id && (!m.topicId || placeIn(state.at).topic === m.topicId))) return;
   const g = state.guilds.get(c.guildId);
   sound('message');
-  notify(`${nameIn(g, m.author)}${g ? tr` in #${c.name}` : ''}`, m.locked ? tr('New message') : plain(m.content, g).slice(0, 200) || tr('Sent an attachment'), c.id, () => go(c.guildId, c.id));
+  notify(`${nameIn(g, m.author)}${g ? tr` in #${c.name}` : ''}`, m.locked ? tr('New message') : plain(m.content, g).slice(0, 200) || tr('Sent an attachment'), m.topicId ?? c.id, () => go(c.guildId, c.id, { at: m.topicId ? `t${m.topicId}-p${m.id}` : '' }));
 });
 on('call.ring', (d) => { if (state.ring === d) notify(tr('Incoming call'), state.users.get(d.userId).displayName, d.channelId, () => {}); });
 
@@ -221,6 +225,7 @@ addEventListener('keydown', (e) => {
 wire();
 applyTheme();
 loadWallpaper();
+loadWallpaper('forumWallpaper');
 takeLink(location.pathname);
 const askServer = () => api('GET', '/info').then((info) => { set({ info }); return followLanguage(); }, () => {});
 await followLanguage();
