@@ -1,0 +1,88 @@
+# Adds the Mac files to a release that was published without them, built from exactly the same code.
+name: Add the Mac files
+on:
+  workflow_dispatch:
+    inputs: { version: { description: 'The server version of the release, such as 0.9.0', type: string, required: true } }
+permissions: { contents: read }
+env: { VERSION: '${{ inputs.version }}' }
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Get the code of the release # actions/checkout can't read repositories that use SHA-256
+        env: { TOKEN: '${{ github.token }}' }
+        run: |
+          git init -q --object-format=sha256 .
+          git fetch -q --depth 1 "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" "refs/tags/v$VERSION"
+          git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v6
+        with: { node-version: 24 }
+      - run: npm ci
+      - run: npm run package:server
+      - uses: actions/upload-artifact@v7
+        with: { name: mac-server, path: 'dist/white-rabbit-server-*-mac-*.tar.gz', if-no-files-found: error }
+  mac:
+    needs: server
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - name: Get the code of the release # actions/checkout can't read repositories that use SHA-256
+        env: { TOKEN: '${{ github.token }}' }
+        run: |
+          git init -q --object-format=sha256 .
+          git fetch -q --depth 1 "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" "refs/tags/v$VERSION"
+          git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v6
+        with: { node-version: 24 }
+      - run: npm ci
+      - run: npm test
+      - run: npm ci
+        working-directory: desktop
+      - run: npm run prepare-client
+        working-directory: desktop
+      - run: npm run test:desktop
+      - run: npm run dist
+        working-directory: desktop
+      - uses: actions/download-artifact@v8
+        with: { name: mac-server, path: made }
+      - name: The server starts and has its own name
+        run: |
+          mkdir try && tar -xzf made/white-rabbit-server-*-mac-arm64.tar.gz -C try && cd try/white-rabbit-server-*/ && ./white-rabbit version
+          ./start-server.sh > out.log 2>&1 &
+          for i in $(seq 30); do curl -fs http://localhost:8080/api/info && break; sleep 1; done
+          test "$(ps -A -o args | grep -c '^[^ ]*whiterabbitserver')" -ge 2
+          curl -fs http://localhost:8080/api/info
+      - uses: actions/upload-artifact@v7
+        with: { name: mac-app, path: 'dist/*.dmg', if-no-files-found: error }
+  release:
+    needs: mac
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions: { contents: write, actions: read }
+    env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' }
+    steps:
+      - name: Get the code of the release
+        run: |
+          git init -q --object-format=sha256 .
+          git fetch -q --depth 1 "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" "refs/tags/v$VERSION"
+          git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v6
+        with: { node-version: 24 }
+      - name: The files that are already there arrive unchanged
+        run: |
+          gh release download "v$VERSION" --dir files
+          cd files && sha256sum -c SHA256SUMS.txt && rm update.json SHA256SUMS.txt
+      - uses: actions/download-artifact@v8
+        with: { pattern: 'mac-*', path: mac, merge-multiple: true }
+      - run: ls -l mac && test "$(ls mac | wc -l)" -eq 3 && mv mac/* files/
+      - name: Sign the new list of files
+        env: { SIGNING_KEY: '${{ secrets.SIGNING_KEY }}' }
+        run: node scripts/sign-release.js files
+      - name: Add the files first and the list last, so that the list never names a missing file
+        run: |
+          cd files && sha256sum * | tee SHA256SUMS.txt
+          gh release upload "v$VERSION" --clobber *-mac-*
+          gh release upload "v$VERSION" --clobber update.json SHA256SUMS.txt
+          gh release view "v$VERSION" --json body --jq .body | sed 's/ The Mac files follow on this page\.//' > ../notes.md
+          gh release edit "v$VERSION" --notes-file ../notes.md

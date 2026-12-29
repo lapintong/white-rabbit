@@ -47,16 +47,19 @@ async function ask(url, accept = 'application/vnd.github+json') {
 }
 const releases = new Map(); // tag → a release that was checked
 async function release(which) {
+  const own = releases.get(which.replace(/^tags\/v/, ''));
+  if (own?.at > Date.now() - 600_000) return own; // apps ask every second while their file is on its way
   const found = await (await ask(`${api}/repos/${HOME}/releases/${which}`)).json(), version = String(found.tag_name).replace(/^v/, '');
   if (which === 'latest' && !newer(version, VERSION)) return null;
-  if (releases.has(version)) return releases.get(version);
-  const asset = found.assets.find((a) => a.name === 'update.json');
+  const asset = found.assets.find((a) => a.name === 'update.json'), known = releases.get(version);
+  // The files for a kind of computer can join a release later. Its list is then a new one.
+  if (known && known.list === asset?.id) return Object.assign(known, { at: Date.now() });
   if (!asset) fail(502, `Version ${version} was published without a signature, so it has to be installed by hand.`);
   const text = await (await ask(`${api}/repos/${HOME}/releases/assets/${asset.id}`, 'application/octet-stream')).text();
   let checked;
   try { checked = readRelease(text, keys); } catch (e) { fail(502, e.message); }
   if (checked.server !== version) fail(502, "The update isn't the version it claims to be, so it was thrown away.");
-  const result = { ...checked, text, assets: Object.fromEntries(found.assets.map((a) => [a.name, a.id])) };
+  const result = { ...checked, text, list: asset.id, at: Date.now(), assets: Object.fromEntries(found.assets.map((a) => [a.name, a.id])) };
   releases.set(version, result);
   return result;
 }

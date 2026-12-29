@@ -370,7 +370,7 @@ Once, make the key that signs updates. In a server download's folder on Windows,
 
 Save the private part as a secret called `SIGNING_KEY` in the repository's [Actions secrets](https://github.com/lapintong/white-rabbit/settings/secrets/actions), and keep a copy in a safe place. Anyone who has it can sign updates, and without it installed copies have to be updated by hand again. The public part goes into `KEYS` in `server/release.js`. To change the key, publish one release that lists both.
 
-To publish a release, raise the server version in `package.json`. If the app changed, raise it in `client/js/version.js` and `desktop/package.json` too. Then start "Build downloads". It refuses to run with an old number, or with an app that doesn't fit the server. When an update breaks older apps, raise `API` in `server/version.js` and `client/js/version.js`, and `OLDEST_APP`.
+To publish a release, raise the server version in `package.json`. If the app changed, raise it in `client/js/version.js` and `desktop/package.json` too. Then start "Build downloads". It refuses to run with an old number, or with an app that doesn't fit the server. To publish without waiting for a Mac at GitHub, untick "With the Mac files". "Add the Mac files" then builds them from the same code and adds them to that release. Until then, Mac copies are told that there is nothing for their kind of computer. When an update breaks older apps, raise `API` in `server/version.js` and `client/js/version.js`, and `OLDEST_APP`.
 
 ## Backups
 

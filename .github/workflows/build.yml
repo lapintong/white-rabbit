@@ -2,6 +2,7 @@
 name: Build downloads
 on:
   workflow_dispatch:
+    inputs: { mac: { description: 'With the Mac files. Without them, “Add the Mac files” adds them later', type: boolean, default: true } }
 permissions: { contents: read }
 jobs:
   # Every release needs a new server version, and an app that fits it.
@@ -32,7 +33,7 @@ jobs:
     needs: versions
     strategy:
       fail-fast: false
-      matrix: { os: [ubuntu-latest, windows-latest, macos-latest] }
+      matrix: { os: "${{ fromJSON(inputs.mac && '[\"ubuntu-latest\",\"windows-latest\",\"macos-latest\"]' || '[\"ubuntu-latest\",\"windows-latest\"]') }}" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -121,7 +122,11 @@ jobs:
   # Starts the finished downloads and looks for the process by its name.
   server-runs:
     needs: [versions, server]
-    strategy: { fail-fast: false, matrix: { include: [{ os: ubuntu-latest, file: linux-x64.tar.gz }, { os: macos-latest, file: mac-arm64.tar.gz }, { os: windows-latest, file: windows-x64.zip }] } }
+    strategy:
+      fail-fast: false
+      matrix:
+        os: "${{ fromJSON(inputs.mac && '[\"ubuntu-latest\",\"windows-latest\",\"macos-latest\"]' || '[\"ubuntu-latest\",\"windows-latest\"]') }}"
+        include: "${{ fromJSON(inputs.mac && '[{\"os\":\"ubuntu-latest\",\"file\":\"linux-x64.tar.gz\"},{\"os\":\"windows-latest\",\"file\":\"windows-x64.zip\"},{\"os\":\"macos-latest\",\"file\":\"mac-arm64.tar.gz\"}]' || '[{\"os\":\"ubuntu-latest\",\"file\":\"linux-x64.tar.gz\"},{\"os\":\"windows-latest\",\"file\":\"windows-x64.zip\"}]') }}"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
@@ -168,10 +173,13 @@ jobs:
         with: { path: files, pattern: 'desktop-*', merge-multiple: true }
       - uses: actions/download-artifact@v8
         with: { path: files, pattern: 'white-rabbit-server-*', merge-multiple: true, skip-decompress: true }
+      - if: ${{ !inputs.mac }}
+        run: rm files/*-mac-*
       - name: Sign the list of files, so that servers and apps can update themselves
         env: { SIGNING_KEY: '${{ secrets.SIGNING_KEY }}' }
         run: node scripts/sign-release.js files
       - name: Offer all files on one page, with checksums
+        env: { LATER: "${{ !inputs.mac && ' The Mac files follow on this page.' || '' }}" }
         run: |
           cd files && ls -l && sha256sum * | tee SHA256SUMS.txt
-          gh release create "v$SERVER" --target "$GITHUB_SHA" --title "White Rabbit server $SERVER, app $APP" --notes "Server $SERVER and app $APP belong together and were tested with each other. Pick the files for your system: white-rabbit-server is for the computer that runs the server, white-rabbit-app for everyone who uses it. Browsers need no download. SHA256SUMS.txt lets you check that a file arrived unchanged." *
+          gh release create "v$SERVER" --target "$GITHUB_SHA" --title "White Rabbit server $SERVER, app $APP" --notes "Server $SERVER and app $APP belong together and were tested with each other. Pick the files for your system: white-rabbit-server is for the computer that runs the server, white-rabbit-app for everyone who uses it. Browsers need no download.$LATER SHA256SUMS.txt lets you check that a file arrived unchanged." *
