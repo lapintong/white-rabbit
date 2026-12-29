@@ -11,6 +11,7 @@ import { LONGEST, SOUNDS, setOwn, setWanted, tryOut } from './sounds.js';
 import { CHANNEL_PERMS, P, PERM_GROUPS, permLabel } from './perms.js';
 import { level } from './staff.js';
 import { AppUpdate } from './updates.js';
+import { pickLogo } from './logo.js';
 
 const onlyHere = (address) => /^(localhost|127\.0\.0\.1)$/.test(new URL(address).hostname);
 /** Someone who runs the server and opens it as localhost still gets a link that works for others, once it has a domain name. */
@@ -99,7 +100,7 @@ export function ChannelDialog({ g, parentId = null, category, kind: first = 'tex
     closeModal();
     if (type !== 'category' && type !== 'voice') go(g.id, r.id);
   }}>${!category && html`<fieldset class="choice kinds"><legend>Type</legend>${kinds.map(([k, icon, say]) => html`<label><input type="radio" name="type" value=${k} checked=${k === kind} onChange=${() => choose(k)} /><${Icon} name=${icon} /> ${say()}</label>`)}</fieldset>
-      ${kind === 'forum' && html`<p class="muted">Boards with topics and replies, end-to-end encrypted like messages.</p>`}${kind === 'watch' && html`<p class="muted">Shows the website w2g.tv, where people watch videos together. It isn't part of White Rabbit, so everyone is warned before it opens.</p>`}`}
+      ${kind === 'forum' && html`<p class="muted">Categories with topics and replies, end-to-end encrypted like messages.</p>`}${kind === 'watch' && html`<p class="muted">Shows the website w2g.tv, where people watch videos together. It isn't part of White Rabbit, so everyone is warned before it opens.</p>`}`}
     <${Field} label="Name"><input ref=${name} name="name" required maxlength="60" autofocus defaultValue=${given(first)} /><//>
     ${!category && kind === 'forum' && html`<label class="toggle"><span>New members can read earlier posts<small>Covers posts written while this is on. Someone who has them must be online to pass on the keys. You can change it later.</small></span><input type="checkbox" role="switch" name="history" /></label>`}
     <label class="toggle"><span>Private<small>Only roles you add in its permissions can see it.</small></span><input type="checkbox" role="switch" name="private" /></label><//><//>`;
@@ -129,7 +130,8 @@ function ProfileTab() {
       <${Field} label="Pseudonym" name="name" required maxlength="32" defaultValue=${me.displayName} hint="Any name you like" />
       <${Field} label="Username" name="username" required minlength="2" maxlength="32" autocomplete="off" autocapitalize="none" defaultValue=${me.username} hint="People use it to add and mention you. Letters, numbers, dots and underscores." />
       <${Field} label="Custom status" name="status" maxlength="80" defaultValue=${me.customStatus} placeholder="What are you up to?" />
-      <${Field} label="About you"><textarea name="bio" rows="3" maxlength="300">${me.bio}</textarea><//><//>`;
+      <${Field} label="About you"><textarea name="bio" rows="3" maxlength="300">${me.bio}</textarea><//><//>
+    <hr /><h3>Account number</h3><p class="muted">It can't be shown here, because no device keeps it. That way nobody who uses your computer can take your account. Look for the copy you saved when you created the account.</p>`;
 }
 const NumberField = () => html`<${Field} label="Your account number" name="number" required autocomplete="off" autocapitalize="characters" spellcheck=${false} class="number" />`;
 /** On this device only, so the server doesn't learn it. The desktop app uses it for every server that leaves the choice. */
@@ -274,10 +276,12 @@ function RolesTab({ g }) {
     <${Permissions} value=${role.perms} holder=${g.perms} onChange=${(perms) => save({ perms })} />
     ${!everyone && html`<footer><button type="button" class="btn danger" onClick=${async () => { await attempt(api('DELETE', `${url}/${id}`)); setId(null); }}>Delete role</button></footer>`}</fieldset>`;
 }
+/** Who may change the name and logo of a community: its own managers, and the admins of the server who are in it. */
+export const canName = (g) => !!(g.perms & P.MANAGE_GUILD) || level() > 1;
 function OverviewTab({ g }) {
   const heirs = g.members.filter((m) => m.user.id !== state.me.id), owner = g.ownerId === state.me.id;
   const icon = (v) => attempt(api('PATCH', `/guilds/${g.id}`, { icon: v }));
-  return html`<div class="image-row"><span class="guild-icon">${g.icon ? html`<img src=${`/files/${g.icon}`} alt="" />` : initials(g.name)}</span><button type="button" class="btn quiet" onClick=${async () => { const id = await pickImage(); if (id) icon(id); }}>Change icon</button>${g.icon && html`<button type="button" class="btn quiet" onClick=${() => icon(null)}>Remove</button>`}</div>
+  return html`<div class="image-row"><span class="guild-icon">${g.icon ? html`<img src=${`/files/${g.icon}`} alt="" />` : initials(g.name)}</span><button type="button" class="btn quiet" onClick=${() => pickLogo((icon) => api('PATCH', `/guilds/${g.id}`, { icon }))}>Change logo</button>${g.icon && html`<button type="button" class="btn quiet" onClick=${() => icon(null)}>Remove</button>`}</div>
     <${Form} save onSubmit=${(f) => api('PATCH', `/guilds/${g.id}`, { name: f.get('name') })}><${Field} label="Community name" name="name" required minlength="2" maxlength="100" defaultValue=${g.name} /><//>
     ${owner && html`<hr />${heirs.length > 0 && html`<${Form} danger action="Transfer ownership" onSubmit=${(f) => { const m = g.memberMap.get(f.get('to')); confirm({ title: tr`Make ${m.user.displayName} the owner?`, text: tr("You can't take it back yourself."), action: tr('Transfer'), onYes: () => attempt(api('PUT', `/guilds/${g.id}/owner`, { userId: m.user.id })) }); }}>
       <${Field} label="Give this community to someone else"><select name="to">${heirs.map((m) => html`<option value=${m.user.id}>${m.user.displayName} (@${m.user.username})</option>`)}</select><//><//>`}
@@ -316,7 +320,7 @@ export function GuildSettings({ id }) {
   useEffect(() => { if (gone) closeModal(); }, [gone]);
   if (gone) return null;
   const can = (p) => g.perms & p, tab = (T) => () => html`<${T} g=${state.guilds.get(id)} />`;
-  const [tabs] = useState(() => [can(P.MANAGE_GUILD) && ['Overview', tab(OverviewTab)], can(P.MANAGE_ROLES) && ['Roles', tab(RolesTab)], can(P.MANAGE_EMOJI) && ['Emoji', tab(EmojiTab)], can(P.MANAGE_GUILD) && ['Invites', tab(InvitesTab)], can(P.BAN) && ['Bans', tab(BansTab)], can(P.MANAGE_GUILD) && ['Audit log', tab(AuditTab)]]);
+  const [tabs] = useState(() => [canName(g) && ['Overview', tab(OverviewTab)], can(P.MANAGE_ROLES) && ['Roles', tab(RolesTab)], can(P.MANAGE_EMOJI) && ['Emoji', tab(EmojiTab)], can(P.MANAGE_GUILD) && ['Invites', tab(InvitesTab)], can(P.BAN) && ['Bans', tab(BansTab)], can(P.MANAGE_GUILD) && ['Audit log', tab(AuditTab)]]);
   return html`<${Tabs} title=${g.name} tabs=${tabs} />`;
 }
 
@@ -330,7 +334,7 @@ function ChannelOverview({ c }) {
     <${Field} label="Slow mode" hint=${forum ? tr('How long each person waits between posts.') : tr('How long each person waits between messages.')}><select name="slowmode">${[[0, tr('Off')], [5, tr('5 seconds')], [10, tr('10 seconds')], [30, tr('30 seconds')], [60, tr('1 minute')], [300, tr('5 minutes')], [3600, tr('1 hour')]].map(([v, l]) => html`<option value=${v} selected=${v === c.slowmode}>${l}</option>`)}</select><//>
     <label class="toggle"><span>${forum ? tr('New members can read earlier posts') : tr('New members can read earlier messages')}<small>${forum ? tr('Covers posts written while this is on. Someone who has them must be online to pass on the keys.') : tr('Covers messages sent while this is on. Someone who has them must be online to pass on the keys.')}</small></span><input type="checkbox" role="switch" name="history" defaultChecked=${c.openHistory} /></label>`}<//>`;
 }
-const FORUM_LABELS = { VIEW: 'See the forum and read it', SEND: 'Reply', THREADS: 'Start topics', MANAGE_MESSAGES: 'Moderate: pin, lock, move and delete', MANAGE_CHANNELS: 'Manage boards and this forum' };
+const FORUM_LABELS = { VIEW: 'See the forum and read it', SEND: 'Reply', THREADS: 'Start topics', MANAGE_MESSAGES: 'Moderate: pin, lock, move and delete', MANAGE_CHANNELS: 'Manage sections and this forum' };
 function ChannelPermissions({ c }) {
   const g = state.guilds.get(c.guildId), [roleId, setRole] = useState(g.id);
   const o = c.overwrites.find((x) => x.roleId === roleId) ?? { allow: 0, deny: 0 }, role = g.roles.find((r) => r.id === roleId);

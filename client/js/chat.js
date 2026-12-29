@@ -10,6 +10,7 @@ import { call, join } from './voice.js';
 import { Stage } from './stage.js';
 import { P } from './perms.js';
 import { ReportDialog } from './staff.js';
+import { DmFace } from './dms.js';
 import { lookIn } from './look.js';
 import { LookCard } from './lookpanel.js';
 
@@ -222,8 +223,8 @@ function MessageList({ c, g }) {
     prev = m;
   }
   return html`<div class="log-wrap"><div class="log" ref=${box} onScroll=${scroll} tabindex="0" role="log" aria-label="Messages"><ol ref=${list}>
-    ${log.loaded && !log.before && html`<li class="welcome"><h2>${c.recipients ? channelName(c) : c.type === 'thread' ? c.name : `#${c.name}`}</h2>
-      <p>${c.type === 'dm' ? tr('This is the start of your conversation.') : c.type === 'thread' ? tr('This is the start of the thread.') : tr('This is the start of the channel.')}</p></li>`}
+    ${log.loaded && !log.before && html`<li class="welcome">${c.recipients && html`<${DmFace} c=${c} size=${80} />`}<h2>${c.recipients ? channelName(c) : c.type === 'thread' ? c.name : `#${c.name}`}</h2>
+      <p>${c.type === 'dm' ? tr`This is the start of your conversation with @${others(c)[0]?.username ?? ''}.` : c.type === 'thread' ? tr('This is the start of the thread.') : tr('This is the start of the channel.')}</p></li>`}
     ${!log.loaded && html`<li class="loading">Loading messages…</li>`}
     ${rows}</ol></div>
     ${(!atBottom || log.after) && html`<button type="button" class="to-present" onClick=${toPresent}><${Icon} name="arrowdown" size=${16} /> Jump to latest</button>`}</div>`;
@@ -432,12 +433,12 @@ export function ChatPane({ c, AddPeople }) {
         ${c.type === 'text' && html`<${IconButton} icon="thread" label="Threads" onClick=${() => openModal(ThreadsDialog, { c })} />`}
         <${MuteButton} c=${c} />
         <${IconButton} icon="pin" label="Pinned messages" on=${state.panel === 'pins' && !state.search} onClick=${() => (state.panel === 'pins' && !state.search ? closePanel() : set({ panel: 'pins', search: null }))} />
-        ${c.type !== 'dm' && html`<${MembersButton} />`}
+        <${MembersButton} dm=${!!dm} />
         <${SearchBox} />
       </div></header>
     <div class="columns"><div class="chat">
       ${calling && html`<${Stage} channelId=${c.id} small />`}
       <${MessageList} key=${`l${c.id}`} c=${c} g=${g} /><${Composer} key=${`c${c.id}`} c=${c} g=${g} /></div>
-      ${state.search ? html`<${SearchPanel} c=${c} g=${g} />` : state.panel === 'pins' ? html`<${PinsPanel} c=${c} g=${g} />` : c.type !== 'dm' && html`<${SideMembers} />`}
+      ${state.search ? html`<${SearchPanel} c=${c} g=${g} />` : state.panel === 'pins' ? html`<${PinsPanel} c=${c} g=${g} />` : html`<${SideMembers} />`}
     </div></section>`;
 }

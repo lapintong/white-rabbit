@@ -1,9 +1,10 @@
 // The server rail, channel lists and the bar with your own controls.
 import { tr } from './i18n.js';
 import { openSoundboard } from './soundboard.js';
-import { api, attempt, channelName, desktop, findChannel, go, guild, inVoice, isMuted, nameIn, others, setPrefs, prefs, server, set, state, toggleMuted, unread, update } from './store.js';
+import { api, attempt, channelName, desktop, findChannel, go, guild, inVoice, isMuted, nameIn, setPrefs, prefs, server, set, state, toggleMuted, unread, update } from './store.js';
 import { Avatar, Icon, IconButton, STATUS_LABEL, confirm, copy, html, initials, openMenu, openModal } from './ui.js';
-import { ChannelDialog, ChannelSettings, GuildDialog, GuildSettings, InviteDialog, LeaveServer, NewDm, UserSettings } from './settings.js';
+import { ChannelDialog, ChannelSettings, GuildDialog, GuildSettings, InviteDialog, LeaveServer, UserSettings, canName } from './settings.js';
+import { DmFace, FindDm, HomeList, dmItems, freshDms } from './dms.js';
 import { memberMenu, openProfile } from './members.js';
 import { call, join, leave, toggleDeaf, toggleMute } from './voice.js';
 import { P } from './perms.js';
@@ -11,15 +12,17 @@ import { StaffDialog, level, waitingCount } from './staff.js';
 import { Scene } from './art.js';
 import { WatchBar } from './watch.js';
 
-const Badge = ({ n }) => n > 0 && html`<span class="badge" aria-label=${tr`${n} mentions`}>${n > 99 ? '99+' : n}</span>`;
+export const Badge = ({ n }) => n > 0 && html`<span class="badge" aria-label=${tr`${n} mentions`}>${n > 99 ? '99+' : n}</span>`;
 export const guildUnread = (g) => g.channels.some((c) => c.perms & P.VIEW && c.type !== 'category' && unread(c));
 export const guildMentions = (g) => g.channels.reduce((n, c) => n + (isMuted(c) ? 0 : c.mentions ?? 0), 0);
-export const homeCount = () => [...state.dms.values()].reduce((n, c) => n + (isMuted(c) ? 0 : c.mentions ?? 0), 0) + state.relationships.filter((r) => r.type === 'incoming').length;
+const requests = () => state.relationships.filter((r) => r.type === 'incoming').length;
+export const homeCount = () => freshDms().reduce((n, c) => n + c.mentions, 0) + requests();
 
 export function guildItems(g) {
   const can = (p) => (g.perms & p) === p;
   return [
     can(P.INVITE) && [tr('Invite people'), () => openModal(InviteDialog, { g }), { icon: 'adduser' }],
+    canName(g) && [tr('Change name and logo'), () => openModal(GuildSettings, { id: g.id }), { icon: 'edit' }],
     can(P.MANAGE_CHANNELS) && [tr('Create channel'), () => openModal(ChannelDialog, { g }), { icon: 'plus' }],
     can(P.MANAGE_CHANNELS) && [tr('Create category'), () => openModal(ChannelDialog, { g, category: true }), { icon: 'plus' }],
     (g.perms & (P.MANAGE_GUILD | P.MANAGE_ROLES | P.MANAGE_EMOJI | P.BAN)) !== 0 && [tr('Community settings'), () => openModal(GuildSettings, { id: g.id }), { icon: 'gear' }],
@@ -33,7 +36,7 @@ export function guildItems(g) {
 export function summary() {
   const ready = state.phase === 'ready';
   return {
-    name: state.config?.name ?? state.info?.name ?? new URL(server).host, ready, call: !!call.channelId, count: ready ? homeCount() + (state.ring ? 1 : 0) : 0,
+    name: state.config?.name ?? state.info?.name ?? new URL(server).host, icon: (state.config ?? state.info)?.icon ?? null, ready, call: !!call.channelId, count: ready ? homeCount() + (state.ring ? 1 : 0) : 0,
     guilds: ready ? [...state.guilds.values()].map((g) => ({ id: g.id, name: g.name, icon: g.icon, fresh: guildUnread(g), count: guildMentions(g) })) : [],
   };
 }
@@ -48,9 +51,11 @@ export function Rail() {
   const group = (s, i) => {
     const here = s.address === server, open = (id) => { if (here) { if (ready) { go(id); if (id) set({ drawer: true }); } } else desktop.open(s.address, id); }, name = s.name ?? new URL(s.address).host;
     return html`${i > 0 && html`<li class="gap" aria-hidden="true"></li>`}
-    ${tile({ key: `home ${s.address}`, label: many ? tr`Friends and messages on ${name}${s.call ? tr(', in a call') : ''}` : tr('Friends and messages'), on: here && !state.guildId, count: s.count, onClick: () => open(null),
+    ${tile({ key: `home ${s.address}`, label: many ? tr`Friends and messages on ${name}${s.call ? tr(', in a call') : ''}` : tr('Friends and messages'), on: here && !state.guildId, count: here && ready ? requests() + (state.ring ? 1 : 0) : s.count, // unread conversations have buttons of their own
+      onClick: () => open(null),
       onMenu: many ? (e) => openMenu(e, [[tr('Remove from the list'), () => removeServer({ ...s, name }), { icon: 'exit', danger: true }]]) : undefined,
-      children: html`<${Icon} name=${s.call && !here ? 'volume' : 'chat'} size=${24} />${many && html`<small>${name}</small>`}`, cls: 'home' })}
+      children: s.icon && (here || !s.call) ? html`<img src=${`${here ? '' : appOrigin(s.address)}/files/${s.icon}`} alt="" />` : html`<${Icon} name=${s.call && !here ? 'volume' : 'chat'} size=${24} />${many && html`<small>${name}</small>`}`, cls: 'home' })}
+    ${here && ready && freshDms().map((c) => tile({ key: c.id, label: channelName(c), fresh: true, count: c.mentions, onClick: () => go(null, c.id), onMenu: (e) => openMenu(e, dmItems(c)), children: html`<${DmFace} c=${c} size=${48} />`, cls: 'person-tile' }))}
     ${here && ready && level() > 0 && tile({ key: 'staff', label: tr`Run ${state.config.name}`, count: waitingCount(), onClick: () => openModal(StaffDialog), children: html`<${Icon} name="shield" size=${22} />` })}
     ${!many && html`<li class="gap" aria-hidden="true"></li>`}
     ${(s.guilds ?? []).map((g) => tile({ key: g.id, label: g.name, on: here && state.guildId === g.id, fresh: g.fresh, count: g.count, onClick: () => open(g.id), onMenu: here ? (e) => openMenu(e, guildItems(state.guilds.get(g.id))) : undefined, children: g.icon ? html`<img src=${`${here ? '' : appOrigin(s.address)}/files/${g.icon}`} alt="" />` : initials(g.name) }))}`;
@@ -119,19 +124,6 @@ function GuildList({ g }) {
     })}</ul>`;
 }
 
-/* ---------- direct messages ---------- */
-
-function HomeList() {
-  const pending = state.relationships.filter((r) => r.type === 'incoming').length;
-  const dms = [...state.dms.values()].sort((a, b) => ((b.lastMessageId ?? b.id) > (a.lastMessageId ?? a.id) ? 1 : -1));
-  return html`<ul class="channels"><li><div class=${`chan ${!state.channelId ? 'on' : ''}`}><button type="button" onClick=${() => { go(null); set({ drawer: false }); }}><${Icon} name="users" size=${18} /><span>Friends</span></button><${Badge} n=${pending} /></div></li>
-    <li class="category"><div class="cat-head"><span>Direct messages</span><${IconButton} icon="plus" size=${16} label="New message" onClick=${() => openModal(NewDm)} /></div><ul>
-    ${dms.map((c) => { const u = c.type === 'dm' && others(c)[0]; return html`<li key=${c.id}><div class=${`chan dm ${state.channelId === c.id ? 'on' : ''} ${unread(c) ? 'fresh' : ''}`}>
-      <button type="button" onClick=${() => go(null, c.id)}>${u ? html`<${Avatar} user=${u} size=${30} status />` : html`<span class="group-icon"><${Icon} name="users" size=${16} /></span>`}<span>${channelName(c)}</span>${inVoice(c.id).length > 0 && html`<${Icon} name="phone" size=${14} />`}</button><${Badge} n=${c.mentions} />
-      <${IconButton} icon="x" size=${15} label=${u ? tr('Close conversation') : tr('Leave group')} onClick=${() => (u ? attempt(api('DELETE', `/dms/${c.id}`)) : confirm({ title: tr('Leave group?'), text: tr('You need someone in it to add you back.'), action: tr('Leave'), onYes: () => attempt(api('DELETE', `/dms/${c.id}`)) }))} /></div></li>`; })}
-    ${!dms.length && html`<li class="muted pad">Conversations you start show up here.</li>`}</ul></li></ul>`;
-}
-
 /* ---------- sidebar ---------- */
 
 export function Sidebar() {
@@ -139,7 +131,8 @@ export function Sidebar() {
   const status = (s) => [tr(STATUS_LABEL[s]), () => attempt(api('PATCH', '/me', { status: s }))];
   return html`<div class="sidebar">
     ${prefs.look.banner !== 'off' && html`<div class="banner"><${Scene} kind=${prefs.look.banner} /></div>`}
-    ${g ? html`<button type="button" class="guild-name" onClick=${(e) => openMenu(e, guildItems(g))}><span><small>Community</small>${g.name}</span><${Icon} name="down" size=${18} /></button>` : html`<div class="guild-name"><span><small>Server</small>${state.config.name}</span></div>`}
+    ${g ? html`<button type="button" class="guild-name" onClick=${(e) => openMenu(e, guildItems(g))}><span><small>Community</small>${g.name}</span><${Icon} name="down" size=${18} /></button>` : level() === 3 ? html`<button type="button" class="guild-name" onClick=${(e) => openMenu(e, [[tr('Change name and logo'), () => openModal(StaffDialog, { open: 'General' }), { icon: 'edit' }], [tr`Run ${state.config.name}`, () => openModal(StaffDialog), { icon: 'shield' }]])}><span><small>Server</small>${state.config.name}</span><${Icon} name="down" size=${18} /></button>` : html`<div class="guild-name"><span><small>Server</small>${state.config.name}</span></div>`}
+    ${!g && html`<button type="button" class="find-dm" onClick=${() => openModal(FindDm)}>Find or start a conversation</button>`}
     ${g && g.perms & P.INVITE ? html`<button type="button" class="btn invite-btn" onClick=${() => openModal(InviteDialog, { g })}><${Icon} name="adduser" size=${18} /> Invite people</button>` : null}
     <div class="scroll">${g ? html`<${GuildList} g=${g} />` : html`<${HomeList} />`}</div>
     ${where && html`<div class="in-call"><button type="button" onClick=${() => go(where.guildId, where.id)}><b>In call</b><span>${channelName(where)}</span></button><${IconButton} icon="music" label="Open the soundboard" onClick=${openSoundboard} /><${IconButton} icon="hangup" label="Leave call" danger onClick=${leave} /></div>`}

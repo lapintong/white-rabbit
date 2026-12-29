@@ -41,7 +41,7 @@ function Auth() {
   };
   const submit = async (f) => signIn((await (isNew ? create(f) : login(f.get('number')))).token);
   const scene = prefs.look.banner !== 'off';
-  return html`<main class=${`auth ${scene ? 'with-scene' : ''}`}>${scene && html`<${Scene} tall kind=${prefs.look.banner} />`}<div class="auth-card">${!scene && html`<img src="/icon.svg" alt="" width="56" height="56" />`}<h1>${isNew ? (state.owner ? tr`Set up ${name}` : tr`Join ${name}`) : tr`Sign in to ${name}`}</h1>
+  return html`<main class=${`auth ${scene ? 'with-scene' : ''}`}>${scene && html`<${Scene} tall kind=${prefs.look.banner} />`}<div class="auth-card">${(info?.icon || !scene) && html`<img class="logo" src=${info?.icon ? `/files/${info.icon}` : '/icon.svg'} alt="" width="56" height="56" />`}<h1>${isNew ? (state.owner ? tr`Set up ${name}` : tr`Join ${name}`) : tr`Sign in to ${name}`}</h1>
     ${state.owner && isNew && html`<p>This creates the SuperAdmin account, which runs this server and names its admins.</p>`}
     ${state.invite && html`<p>You have an invitation. ${isNew ? tr('Create an account') : tr('Sign in')} to accept it.${isNew && info?.registration === 'approval' ? tr(' A moderator then lets you in.') : ''}</p>`}
     <${Form} key=${isNew} action=${isNew ? tr('Create account') : tr('Sign in')} onSubmit=${submit}>

@@ -1,10 +1,11 @@
 // Running the server: approving people, ranks, bans, reports, the audit log and the settings.
 import { all, get, newId, run, tx } from '../db.js';
 import { needLogin } from '../auth.js';
+import { claimImage, deleteFile } from '../files.js';
 import { FileReply, fail, limit, route, str } from '../http.js';
 import { admit, broadcast, devicesChanged, disconnect, leaveVoice, staffChanged, syncGuild, userChanged } from '../gateway.js';
 import { LEVEL, levelOf, log, makeOwner, needLevel, needOver, needOwnerCode } from '../ranks.js';
-import { changeDomain, changeNetwork, changeSettings, describe, network, ownRelay, publicSettings, changeWebPorts, chooseCertificate, forgetDns, settings } from '../settings.js';
+import { changeDomain, changeNetwork, changeSettings, describe, network, ownRelay, publicSettings, changeWebPorts, chooseCertificate, forgetDns, setLogo, settings } from '../settings.js';
 import { addressReport, changeCaddy, closeRouter, onReach, openFirewall, openRouter, portReport, reach, setReach, testReach } from '../reach.js';
 import { P, channelPerms } from '../perms.js';
 import { joinGuild, removeMember } from './guilds.js';
@@ -174,6 +175,15 @@ route('PATCH /api/staff/settings', ({ userId, body }) => {
   const changed = changeSettings(body);
   if (changed.length) { log(userId, 'set', null, changed.map(describe).join(', ')); broadcast('config', publicSettings()); }
   if (changed.includes('forum')) for (const { guild_id: g } of all("SELECT DISTINCT guild_id FROM channels WHERE type = 'forum'")) syncGuild(g);
+  return current();
+});
+/** Everyone sees the logo, also before they sign in. */
+route('PUT /api/staff/logo', ({ userId, body }) => {
+  needLevel(userId, SUPERADMIN);
+  const icon = body.icon === null ? null : claimImage(body.icon, userId, 1048576);
+  deleteFile(setLogo(icon));
+  log(userId, icon ? 'changed the logo of the server' : 'removed the logo of the server');
+  broadcast('config', publicSettings());
   return current();
 });
 

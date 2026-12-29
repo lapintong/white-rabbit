@@ -5,6 +5,8 @@ import { Avatar, Dialog, Field, Form, Icon, IconButton, closeModal, confirm, cop
 import { applyOutput, call } from './voice.js';
 import { P } from './perms.js';
 import { BanPerson, LEVEL, RANK, level } from './staff.js';
+import { DmPanel } from './dms.js';
+import { UserSettings } from './settings.js';
 import { acceptKeys, markVerified, safetyCode } from './crypto.js';
 
 export async function message(userId) {
@@ -89,6 +91,7 @@ function Profile({ user, g }) {
       ${here && !self && html`<section><h3>Volume for you</h3><input type="range" min="0" max="1" step="0.05" value=${prefs.volumes[u.id] ?? 1} aria-label="Volume"
         onInput=${(e) => { setPrefs({ volumes: { ...prefs.volumes, [u.id]: Number(e.target.value) } }); applyOutput(); }} /></section>`}
       ${!self && html`<footer><button type="button" class="btn quiet" onClick=${(e) => memberMenuInDialog(e, u, g)}>More</button><button type="button" class="btn" onClick=${() => message(u.id)}>Message</button></footer>`}
+      ${self && html`<footer><button type="button" class="btn" onClick=${() => { closeModal(); openModal(UserSettings); }}>Edit profile</button></footer>`}
     </div><//>`;
 }
 // Menus sit under open dialogs, so the profile closes before its menu shows.
@@ -111,6 +114,7 @@ export function MemberList() {
     return users.length > 0 && html`<h3>${name} · ${users.length}</h3><ul>${sorted.slice(0, 300).map(row)}</ul>`;
   };
   const isHere = (u) => u.status !== 'offline', user = (u) => state.users.get(u.id) ?? u;
+  if (c?.type === 'dm') return html`<${DmPanel} c=${c} />`;
   if (!g) {
     const all = c ? c.recipients : [...new Map([...state.guilds.values()].flatMap((x) => x.members.map((m) => [m.user.id, m.user]))).values()], known = all.map(user);
     return html`<aside class="side members" aria-label="Members">${section(tr('Online'), known.filter(isHere))}${section(tr('Offline'), known.filter((u) => !isHere(u)))}</aside>`;
@@ -129,5 +133,5 @@ export function MemberList() {
   </aside>`;
 }
 const listed = () => state.panel === 'members' && !state.search;
-export const MembersButton = () => html`<${IconButton} icon="users" label="Members" on=${listed()} onClick=${togglePeople} />`;
+export const MembersButton = ({ dm }) => html`<${IconButton} icon=${dm ? 'user' : 'users'} label=${dm ? tr('Profile') : tr('Members')} on=${listed()} onClick=${togglePeople} />`;
 export const SideMembers = () => listed() && html`<${MemberList} />`;

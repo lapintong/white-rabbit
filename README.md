@@ -70,9 +70,9 @@ All settings are explained in [`config.example.env`](config.example.env). Copy i
 | | Moderator | Admin | SuperAdmin |
 | --- | --- | --- | --- |
 | Approve newcomers, handle reports, delete messages, kick, ban | yes | yes | yes |
-| Manage channels and members, name moderators and admins | | yes | yes |
+| Manage channels and members, name moderators and admins, change the name and logo of communities they are in | | yes | yes |
 | See the report of everyone with who invited and who approved them, and the audit log. Both can be saved as CSV. | | yes | yes |
-| Take away an admin's rank, change server settings, ports, relay, 4K streaming, file size, and limits on codecs, resolution and frame rate | | | yes |
+| Take away an admin's rank, change the server's name and logo, server settings, ports, relay, 4K streaming, file size, and limits on codecs, resolution and frame rate | | | yes |
 | Largest file | 500 MB, or less if the SuperAdmin lowers it | 2 GB | no limit |
 
 Members have the same file limit as moderators. Staff find all of this behind the shield button at the top left. Ranks work in the communities where that person is a member. They never open private channels or direct messages: those stay closed to anyone who wasn't let in, the SuperAdmin included.
@@ -82,6 +82,20 @@ Members have the same file limit as moderators. Staff find all of this behind th
 **Reports** say which message and why. Moderators read it only if they can open that channel, because the server can't read it.
 
 **Codec and quality limits** are followed by the White Rabbit apps. The server can't check them, because calls are encrypted between people. It does refuse cameras and streams when they are turned off.
+
+## Names and logos
+
+**The server.** The SuperAdmin opens the messages page with the top button on the left, presses the server's name and chooses "Change name and logo". It is also under General behind the shield button. The logo then replaces the picture on that top button. It also shows on the sign-in page, so anyone who opens the server's address can see it.
+
+**A community.** Right-click its button on the left, or press its name, and choose "Change name and logo". The community's owner, roles that manage the community, and the server's admins who are in it can do this.
+
+Everyone sees the new name and logo right away. PNG, JPEG and WebP pictures are cut to a square that you can move and resize first. GIFs are used as they are, up to 1 MB for the server and 8 MB for a community.
+
+## Direct messages
+
+The top button on the left opens your direct messages and friends. Your conversations are listed with the newest first. When someone writes to you, their picture also appears under the top button with the number of unread messages, wherever you are in the app, and one press opens the conversation.
+
+"Find or start a conversation" searches your conversations, friends and the people in your communities. Right-click a conversation to mark it as read, mute it or close it. A closed conversation comes back with its messages when someone writes again. Next to a conversation with one person you see their profile, which the person button at the top hides.
 
 ## Several servers on one computer
 
@@ -151,7 +165,7 @@ Whoever runs the server **can't** read messages or files. They **can** see:
 - the pseudonym and username of each account, who is in which community and channel, who writes when, and who is mentioned
 - the internet address each person connects from (White Rabbit doesn't store it)
 - who invited and who approved each account, which admins see too
-- names and topics of communities, channels and threads, names and descriptions of forum boards, profiles, avatars and custom emoji
+- names and topics of communities, channels and threads, names and descriptions of forum sections, the banner of a forum and the names and style of its levels, profiles, avatars, logos and custom emoji
 - which forum topic a post belongs to, and which topics are pinned or locked, but not their titles
 - sounds that people add to the soundboard, with their names and who added them, but not who plays which sound in a call
 - which emoji people react with, which messages are pinned or replied to, and the size of files
@@ -160,7 +174,7 @@ Also good to know:
 
 - **The browser version trusts the server for its code.** A dishonest operator could serve a changed page that leaks keys. The desktop app doesn't have this weakness, because it only runs its own copy.
 - **People in a call don't see each other's internet address,** because calls go through a relay that is built into the server. The relay only passes on encrypted packets. It uses the server's bandwidth, and the SuperAdmin can switch to direct calls under Network, which saves that but shows the addresses.
-- **A lost account number can't be recovered.** It signs you in and unlocks your messages. The server only stores a hash of a secret derived from it, never the number.
+- **A lost account number can't be recovered.** It signs you in and unlocks your messages. The server only stores a hash of a secret derived from it, never the number. Your devices don't keep it either, so your profile can't show it: you see it once, when the account is created, with buttons to copy and download it.
 - **Pictures and phone videos lose their hidden location and camera data** before they are sent (JPEG, PNG, WebP, MP4 and MOV). The app warns you about kinds it can't clean, such as HEIC. Other files are sent as they are.
 - **New members can't read earlier messages.** A channel can allow it from the moment you turn on "New members can read earlier messages", and someone who has the keys must be online.
 - **Search runs on your device,** because the server has nothing it could search.
@@ -236,15 +250,19 @@ Added sounds are **not end-to-end encrypted**: whoever runs the server can liste
 
 ## Forum
 
-A forum is a channel with boards, topics and replies, shown in the middle of the window. The SuperAdmin adds one under **Run (server) > Forum > Add a forum**, and people who may manage channels can also choose **Forum** when they create a channel. It can have any name, and a community can have several.
+A forum is a channel with sections, topics and posts, shown in the middle of the window. The SuperAdmin adds one under **Run (server) > Forum > Add a forum**, and people who may manage channels can also choose **Forum** when they create a channel. It can have any name, and a community can have several.
 
+- **Sections and levels.** A new forum has two levels above its topics: Category > Sub category > Topic > Post. Those who manage the forum can have 1 to 5 levels and give each of them, topics and posts another name, under **Customise forum > Levels**. The menu (three dots) beside a section adds one inside it, changes it, moves it up, down or into another one, and deletes it. For every section you choose who starts topics there: everyone, only moderators, or nobody, for one that only holds other sections. Topics are never deleted along with a section, they move to another one.
+- **Banner.** **Customise forum > Banner** puts a picture at the top of the forum. Choose a shape, zoom, and drag the picture to the part you want. It is cut and made smaller on your device, and fits every window.
+- **Titles.** **Customise forum > Titles** sets the font, size, bold, italic, underline, strikethrough, capital letters, alignment, letter spacing, text color and background for the name of the forum, for each level and for topics. A single section can have a style of its own: choose **Change** in its menu. Everyone sees these, and colors are adjusted where someone's own look would make them hard to read.
+- **Forums from 0.8.0.** Boards keep their names, topics and order, and stand at the top level. To group them, add a category and choose **Move into…** in the menu of each board.
 - **Writing.** Topics and replies can have formatting, files, quotes, mentions and reactions. Posts have a preview and can be edited.
-- **Reading.** Boards and topics with new posts are marked. Long topics are split into pages, and every post has a number that links to it.
+- **Reading.** Sections and topics with new posts are marked. Long topics are split into pages, and every post has a number that links to it.
 - **Moderation.** Moderators can pin, lock, move and delete topics, and delete posts.
-- **Permissions.** Under **Run (server) > Forum**, the SuperAdmin chooses which rank is needed to start topics, reply, attach files, moderate and manage boards: once for all forums, or separately for one. People also need the permission from their roles in the community.
-- **Look.** Forums follow the look of the app. The palette button in a forum gives them a look of their own, with another template, colors and background. It is only for you and stays on your device.
+- **Permissions.** Under **Run (server) > Forum**, the SuperAdmin chooses which rank is needed to start topics, reply, attach files, moderate and set up the forum (banner, levels, titles and sections): once for all forums, or separately for one. People also need the permission from their roles in the community.
+- **Look.** Forums follow the look of the app. The palette button in a forum gives it a look of its own, with another template, colors and background. It is only for you and stays on your device.
 
-Titles, posts and files are **end-to-end encrypted** like messages. The server can read the names and descriptions of boards. It also sees who writes when and in which topic, and which topics are pinned or locked. New members can't read what was written before they joined, unless "New members can read earlier posts" is on for that forum. That covers posts written while it is on, and someone who has the keys must be online to pass them on.
+Titles, posts and files are **end-to-end encrypted** like messages. The server can read the names and descriptions of sections, the banner, the names of levels and the style of titles, so don't put anything private in them. It also sees who writes when and in which topic, and which topics are pinned or locked. New members can't read what was written before they joined, unless "New members can read earlier posts" is on for that forum. That covers posts written while it is on, and someone who has the keys must be online to pass them on.
 
 ## Watch2Gether
 

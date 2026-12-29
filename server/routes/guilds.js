@@ -4,7 +4,7 @@ import { fail, idList, int, limit, route, str } from '../http.js';
 import { leaveVoice, memberJoined, memberLeft, syncGuild, toUser, toUsers, voiceIn } from '../gateway.js';
 import { ALL, DEFAULT, P, memberContext } from '../perms.js';
 import { postSystem } from './messages.js';
-import { levelOf, needSettled } from '../ranks.js';
+import { LEVEL, levelOf, needSettled } from '../ranks.js';
 import { settings } from '../settings.js';
 import * as view from '../views.js';
 
@@ -49,7 +49,7 @@ route('POST /api/guilds', ({ userId, body }) => {
 });
 
 route('PATCH /api/guilds/:g', ({ userId, params, body }) => {
-  need(params.g, userId, P.MANAGE_GUILD);
+  need(params.g, userId, levelOf(userId) >= LEVEL.admin ? 0 : P.MANAGE_GUILD); // the server's admins name every community they are in
   const g = get('SELECT * FROM guilds WHERE id = ?', params.g);
   const name = body.name === undefined ? g.name : str(body.name, 'Community name', { min: 2 });
   const icon = body.icon === undefined ? g.icon : body.icon === null ? null : claimImage(body.icon, userId);
@@ -70,7 +70,8 @@ route('PUT /api/guilds/:g/owner', ({ userId, params, body }) => {
 route('DELETE /api/guilds/:g', ({ userId, params }) => {
   if (!need(params.g, userId).owner) fail(403, 'Only the owner can delete the community.');
   const members = all('SELECT user_id FROM members WHERE guild_id = ?', params.g).map((m) => m.user_id);
-  const images = [get('SELECT icon FROM guilds WHERE id = ?', params.g).icon, ...all('SELECT id FROM emojis WHERE guild_id = ?', params.g).map((e) => e.id)];
+  const images = [get('SELECT icon FROM guilds WHERE id = ?', params.g).icon, ...all('SELECT id FROM emojis WHERE guild_id = ?', params.g).map((e) => e.id),
+    ...all('SELECT f.banner FROM forums f JOIN channels c ON c.id = f.channel_id WHERE c.guild_id = ?', params.g).map((f) => f.banner)];
   for (const c of all("SELECT id FROM channels WHERE guild_id = ? AND type = 'voice'", params.g)) for (const v of voiceIn(c.id)) leaveVoice(v.userId);
   tx(() => {
     run('DELETE FROM channels WHERE guild_id = ?', params.g);

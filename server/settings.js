@@ -51,7 +51,7 @@ const checks = {
 const FORUM = { topics: P.SEND | P.THREADS, replies: P.SEND, files: P.SEND | P.ATTACH, moderate: P.MANAGE_MESSAGES, boards: P.MANAGE_CHANNELS };
 const forumRules = (v) => Object.fromEntries(Object.keys(FORUM).map((k) => [k, int(v?.[k], 'Rank', 0, 3)]));
 export const settings = {
-  name: config.name, registration: config.registration, language: 'choice', createServers: 'everyone', newcomerHours: 24, maxUploadMb: config.maxUploadMb,
+  name: config.name, icon: null, registration: config.registration, language: 'choice', createServers: 'everyone', newcomerHours: 24, maxUploadMb: config.maxUploadMb,
   forum: { all: { topics: 0, replies: 0, files: 0, moderate: 0, boards: 0 }, own: {} },
   camera: true, screen: true, stream4k: false, streamHeight: 1440, streamFps: 0, codecs: CODECS, iceServers: config.iceServers, hideAddresses: true,
   ...JSON.parse(get("SELECT value FROM settings WHERE key = 'settings'")?.value ?? '{}'),
@@ -65,6 +65,13 @@ export function changeSettings(patch) {
   Object.assign(settings, next);
   run("INSERT OR REPLACE INTO settings VALUES ('settings', ?)", JSON.stringify(settings));
   return changed;
+}
+/** The picture on the server's button. Returns the one it replaces. */
+export function setLogo(icon) {
+  const before = settings.icon;
+  settings.icon = icon;
+  run("INSERT OR REPLACE INTO settings VALUES ('settings', ?)", JSON.stringify(settings));
+  return before;
 }
 /** Whether the community's roles and the SuperAdmin's rules both let someone do this. Keep in step with client/js/perms.js. */
 export function forumAllows(c, userId, action, perms) {
@@ -82,7 +89,7 @@ export function describe(key) {
 }
 /** What every signed-in person's app needs to know. */
 export const publicSettings = () => ({
-  name: settings.name, address: publicAddress(), maxUpload: settings.maxUploadMb * 1048576, iceServers: settings.iceServers, stunPort: config.stunPort, hideAddresses: settings.hideAddresses, language: settings.language,
+  name: settings.name, icon: settings.icon, address: publicAddress(), maxUpload: settings.maxUploadMb * 1048576, iceServers: settings.iceServers, stunPort: config.stunPort, hideAddresses: settings.hideAddresses, language: settings.language,
   createServers: settings.createServers, camera: settings.camera, screen: settings.screen, streamHeight: settings.stream4k ? 2160 : Math.min(settings.streamHeight, 1440), streamFps: settings.streamFps, codecs: settings.codecs,
 });
 

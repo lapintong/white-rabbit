@@ -790,6 +790,16 @@ try {
   await ada.getByRole('button', { name: 'Message Ben Okafor' }).click();
   await send(ada, 'Pick you up at nine?');
   await ben.locator('.chan.dm', { hasText: 'Ada Moreau' }).locator('.badge').waitFor();
+  await ben.locator('.rail').getByRole('button', { name: 'Ada Moreau' }).click(); // an unread conversation has a button of its own
+  await ben.locator('.dm-side', { hasText: '@ada_moreau' }).waitFor();
+  await ben.locator('.rail').getByRole('button', { name: 'Ada Moreau' }).waitFor({ state: 'detached' });
+  await shot(ben, 'dm');
+  await ben.getByRole('button', { name: 'Friends', exact: true }).click();
+  await ben.getByRole('button', { name: 'Find or start a conversation' }).click();
+  await shot(ben, 'dm-find');
+  await ben.getByPlaceholder('Who do you want to talk to?').fill('moreau');
+  await ben.keyboard.press('Enter');
+  await ben.locator('.dm-side', { hasText: '@ada_moreau' }).waitFor();
   await ada.getByRole('button', { name: 'Start video call' }).click();
   await turnOn(ada);
   await ben.getByText('is calling with video').waitFor();
@@ -803,6 +813,28 @@ try {
   await msg(ben, 'Pick you up at nine?').waitFor();
   for (const p of [ada, ben]) await p.waitForFunction(() => document.querySelectorAll('.tile').length === 2 && !document.querySelector('.tile small'));
   await shot(ben, 'dm-call');
+
+  say('names and logos');
+  await ada.getByRole('button', { name: /^Server/ }).click();
+  await ada.getByRole('menuitem', { name: 'Change name and logo' }).click();
+  const logo = Buffer.from(await ada.evaluate(() => { const c = Object.assign(document.createElement('canvas'), { width: 400, height: 200 }), x = c.getContext('2d'); x.fillStyle = '#e0503c'; x.fillRect(0, 0, 400, 200); x.fillStyle = '#ffd166'; x.arc(200, 100, 70, 0, 7); x.fill(); return c.toDataURL().split(',')[1]; }), 'base64');
+  const chooseLogo = async () => { const [f] = await Promise.all([ada.waitForEvent('filechooser'), ada.getByRole('button', { name: 'Change logo' }).click()]); await f.setFiles({ name: 'logo.png', mimeType: 'image/png', buffer: logo }); };
+  await chooseLogo();
+  await ada.locator('.logo-cut').hover();
+  await shot(ada, 'logo');
+  await ada.getByRole('button', { name: 'Use this logo' }).click();
+  await ada.locator('.guild-icon img').waitFor();
+  await shot(ada, 'server-logo');
+  await ada.getByRole('button', { name: 'Save and close' }).click();
+  for (const p of [ada, ben]) await p.locator('.tile-btn.home img').waitFor();
+  assert.deepEqual(await ben.evaluate(async () => { const b = await createImageBitmap(await (await fetch(document.querySelector('.tile-btn.home img').src)).blob()); return [b.width, b.height]; }), [256, 256]);
+  await ada.locator('.rail').getByRole('button', { name: 'Night Garden' }).click({ button: 'right' });
+  await ada.getByRole('menuitem', { name: 'Change name and logo' }).click();
+  await chooseLogo();
+  await ada.getByRole('button', { name: 'Use this logo' }).click();
+  await ben.locator('.rail').getByRole('button', { name: 'Night Garden' }).locator('img').waitFor();
+  await ada.getByRole('button', { name: 'Save and close' }).click();
+  await shot(ada, 'logos');
 
   say('settings, light theme and small screens');
   await chi.getByRole('button', { name: 'Settings', exact: true }).click();

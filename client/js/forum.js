@@ -1,4 +1,5 @@
-// Forum channels: boards, their topics and the posts in them. Titles and posts are sealed on this device like every message.
+// Forum channels: sections inside each other, their topics and the posts in them. In the code a section is called a board.
+// Titles and posts are sealed on this device like every message.
 // What is on screen lives in state.chats under the channel's id, so late keys, edits and deletions reach it like any other message.
 import { language, tr } from './i18n.js';
 import { api, attempt, chat, colorIn, findChannel, go, guild, memberOf, nameIn, on, prefs, relation, server, set, setChat, state, toast, markRead } from './store.js';
@@ -11,6 +12,7 @@ import { LookCard } from './lookpanel.js';
 import { lookIn } from './look.js';
 import { P, forumCan } from './perms.js';
 import { RANK, ReportDialog, level } from './staff.js';
+import { CustomiseForum, StyleEditor, barStyle, kindOf, titleStyle } from './forumsetup.js';
 
 const may = (c, action) => forumCan(c, action, level());
 const here = (c, at = '') => go(c.guildId, c.id, { at });
@@ -23,6 +25,14 @@ export function placeIn(at) {
 
 /* ---------- loading ---------- */
 
+/** Servers before 0.9.0 have one level, and nothing to customise. */
+const setupFrom = ({ banner = null, levels, words = {}, styles = {} }) => ({ banner, levels: levels ?? [null], words, styles, old: !levels });
+const inside = (boards, id) => boards.filter((b) => b.parent === id);
+/** Every section inside one, at any depth. */
+const within = (boards, id) => inside(boards, id).flatMap((b) => [b, ...within(boards, b.id)]);
+/** From the top of the forum down to this section. */
+const pathTo = (boards, id) => { const list = []; for (let b = boards.find((x) => x.id === id); b; b = boards.find((x) => x.id === b.parent)) list.unshift(b); return list; };
+const styleOf = (now, b) => titleStyle(b.style ?? now.setup.styles[pathTo(now.boards, b.id).length]);
 const unique = (list) => [...new Map(list.filter(Boolean).map((m) => [m.id, m])).values()];
 let turn = 0;
 /** Fetches what the address asks for. Quietly, it only brings the page that is on screen up to date. */
@@ -31,21 +41,22 @@ async function load(c, at, quiet = false) {
   if (!quiet) setChat(c.id, { at, loaded: false, list: [], error: '', page: null, seen: null, readTo: null, target: null });
   try {
     let next;
-    const { boards } = await api('GET', `${url}/forum`);
+    const { boards, ...given } = await api('GET', `${url}/forum`), setup = setupFrom(given);
+    for (const b of boards) { b.parent ??= null; b.topicsHere ??= true; }
+    const latest = (from) => within(boards, from).map((b) => b.latest).filter(Boolean);
     if (place.board) {
       const r = await api('GET', `${url}/topics?board=${place.board}&page=${place.page}`);
-      next = { boards, page: r.page, pages: r.pages, list: await openAll(r.topics) };
-      next.shown = next.list.map((m) => m.id);
+      next = { page: r.page, pages: r.pages, list: await openAll(unique([...r.topics, ...latest(place.board)])), shown: r.topics.map((m) => m.id) };
     } else if (place.topic) {
       const r = await api('GET', `${url}/topics/${place.topic}?${quiet && old.page ? `page=${old.page}` : place.post ? `post=${place.post}` : place.page ? `page=${place.page}` : 'fresh'}`);
-      next = { boards, page: r.page, pages: r.pages, start: r.start, written: r.written, list: await openAll(unique([r.first, ...r.posts])), shown: r.posts.map((m) => m.id) };
+      next = { page: r.page, pages: r.pages, start: r.start, written: r.written, list: await openAll(unique([r.first, ...r.posts])), shown: r.posts.map((m) => m.id) };
       // The line above the new posts and the post to show stay as they were when the page was opened.
       if (!quiet) Object.assign(next, { readTo: r.readTo, target: r.goTo && (place.post || r.goTo !== r.posts[0]?.id || r.page > 1) ? r.goTo : null });
       const first = next.list.find((m) => m.id === place.topic);
       first.topic ??= r.first.topic;
-    } else next = { boards, list: await openAll(boards.map((b) => b.latest).filter(Boolean)) };
+    } else next = { list: await openAll(latest(null)) };
     if (mine !== turn) return;
-    setChat(c.id, { ...next, at, loaded: true, loading: false });
+    setChat(c.id, { ...next, boards, setup, at, loaded: true, loading: false });
     if (next.list.some((m) => m.locked === 'key')) wantHistory(c);
   } catch (e) {
     if (mine !== turn) return;
@@ -77,8 +88,8 @@ function Pages({ page, pages, to }) {
   const near = [...new Set([1, page - 1, page, page + 1, pages])].filter((n) => n >= 1 && n <= pages);
   return html`<nav class="pages" aria-label="Pages">${near.map((n, i) => html`${i > 0 && n - near[i - 1] > 1 && html`<span>…</span>`}<button type="button" aria-label=${tr`Page ${n}`} aria-current=${n === page ? 'page' : undefined} onClick=${() => to(n)}>${n}</button>`)}</nav>`;
 }
-function Crumbs({ c, board, title }) {
-  return html`<nav class="crumbs" aria-label="Where you are"><button type="button" onClick=${() => here(c)}>${c.name}</button>${board && html`<${Icon} name="down" size=${14} /><button type="button" onClick=${() => here(c, `b${board.id}`)}>${board.name}</button>`}${title && html`<${Icon} name="down" size=${14} /><span>${title}</span>`}</nav>`;
+function Crumbs({ c, now, board, title }) {
+  return html`<nav class="crumbs" aria-label="Where you are"><button type="button" onClick=${() => here(c)}>${c.name}</button>${pathTo(now.boards, board?.id).map((b) => html`<${Icon} name="down" size=${14} /><button type="button" onClick=${() => here(c, `b${b.id}`)}>${b.name}</button>`)}${title && html`<${Icon} name="down" size=${14} /><span>${title}</span>`}</nav>`;
 }
 const Last = ({ c, g, m }) => html`<span class="last"><button type="button" class="link" onClick=${() => here(c, `t${m.id}-p${m.topic.last.id}`)}>${titleOf(m)}</button><small>${nameIn(g, m.topic.last.by)}, <time title=${fullTime(m.topic.last.at)}>${when(m.topic.last.at)}</time></small></span>`;
 
@@ -138,54 +149,108 @@ function Writer({ c, g, draft, title, text = '', files: kept = [], action, send,
 }
 const attached = (files) => files.length > 0 && { files };
 
-/* ---------- the list of boards ---------- */
+/* ---------- sections ---------- */
 
-function BoardDialog({ c, board }) {
-  return html`<${Dialog} title=${board ? tr('Change board') : tr('Add a board')}><${Form} action="Save" onSubmit=${async (f) => { await api(board ? 'PATCH' : 'POST', `/channels/${c.id}/boards${board ? `/${board.id}` : ''}`, { name: f.get('name'), about: f.get('about'), staffOnly: !!f.get('staff') }); closeModal(); }}>
-    <${Field} label="Name" name="name" required maxlength="60" autofocus defaultValue=${board?.name} hint="Names of boards are visible to whoever runs the server. Titles and posts are not." />
+/** Who starts topics in a section: everyone, moderators, or nobody because it only holds other sections. */
+const STARTERS = [['all', () => tr('Everyone the roles allow')], ['staff', () => tr('Only moderators, for announcements')], ['none', () => tr('Nobody, it only holds other sections')]];
+function BoardDialog({ c, now, board, parent = null }) {
+  const level = board ? pathTo(now.boards, board.id).length : pathTo(now.boards, parent).length + 1, kind = kindOf(now.setup, level), usual = now.setup.styles[level] ?? null, [style, setStyle] = useState(board?.style ?? null), [name, setName] = useState(board?.name ?? '');
+  const starts = board ? (!board.topicsHere ? 'none' : board.staffOnly ? 'staff' : 'all') : level < now.setup.levels.length ? 'none' : 'all';
+  const save = async (f) => {
+    const start = f.get('start');
+    await api(board ? 'PATCH' : 'POST', `/channels/${c.id}/boards${board ? `/${board.id}` : ''}`, { name: f.get('name'), about: f.get('about'), staffOnly: start === 'staff', topicsHere: start !== 'none', style, ...(!board && { parent }) });
+    closeModal();
+  };
+  return html`<${Dialog} wide title=${board ? tr`Change ${board.name}` : tr`Add ${kind.one}`}><${Form} action="Save" onSubmit=${save}>
+    <${Field} label="Name" name="name" required maxlength="60" autofocus defaultValue=${board?.name} onInput=${(e) => setName(e.target.value)} hint="Names of sections are visible to whoever runs the server. Titles of topics and posts are not." />
     <${Field} label="Description" name="about" maxlength="200" defaultValue=${board?.about} />
-    <label class="toggle"><span>Only moderators start topics<small>For announcements. Everyone can still reply.</small></span><input type="checkbox" role="switch" name="staff" defaultChecked=${board?.staffOnly} /></label><//><//>`;
+    <${Field} label="Who starts topics here"><select name="start">${STARTERS.filter(([k]) => k !== 'none' || !now.setup.old).map(([k, say]) => html`<option value=${k} selected=${k === starts}>${say()}</option>`)}</select><//>
+    ${!now.setup.old && html`<label class="toggle"><span>A title style of its own<small>Off, it looks like the others on its level.</small></span><input type="checkbox" role="switch" checked=${!!style} onChange=${(e) => setStyle(e.target.checked ? { ...usual } : null)} /></label>
+    ${style && html`<${StyleEditor} value=${style} onChange=${setStyle} sample=${name || kind.one} />`}`}<//><//>`;
 }
-function RemoveBoard({ c, board, boards }) {
-  return html`<${Dialog} title=${tr`Delete the board ${board.name}?`}><${Form} danger action="Delete" onSubmit=${async (f) => { await api('POST', `/channels/${c.id}/boards/${board.id}/remove`, { to: f.get('to') }); closeModal(); if (placeIn(state.at).board === board.id) here(c); }}>
-    <${Field} label="Move its topics to"><select name="to">${boards.filter((b) => b.id !== board.id).map((b) => html`<option value=${b.id}>${b.name}</option>`)}</select><//><//><//>`;
+const pathName = (boards, b) => pathTo(boards, b.id).map((x) => x.name).join(' › ');
+/** Sections in the order in which they stand in the forum. */
+const BoardOptions = ({ boards, chosen, fits = (b) => b.topicsHere }) => within(boards, null).filter(fits).map((b) => html`<option value=${b.id} selected=${b.id === chosen}>${pathName(boards, b)}</option>`);
+function RemoveBoard({ c, now, board }) {
+  const others = now.boards.filter((b) => b.id !== board.id && b.topicsHere);
+  return html`<${Dialog} title=${tr`Delete ${board.name}?`}>${inside(now.boards, board.id).length > 0 && html`<p>The sections inside it stay. They move up a level.</p>`}
+    <${Form} danger action="Delete" onSubmit=${async (f) => { await api('POST', `/channels/${c.id}/boards/${board.id}/remove`, { to: f.get('to') ?? undefined }); closeModal(); if (placeIn(state.at).board === board.id) here(c); }}>
+    ${board.topics > 0 && html`<${Field} label="Move its topics to"><select name="to" required>${html`<${BoardOptions} boards=${now.boards} fits=${(b) => others.includes(b)} />`}</select><//>`}<//><//>`;
 }
-const boardItems = (c, b, boards) => {
-  const i = boards.indexOf(b), place = (n) => () => attempt(api('PATCH', `/channels/${c.id}/boards/${b.id}`, { place: n }));
-  return [[tr('Change board'), () => openModal(BoardDialog, { c, board: b }), { icon: 'edit' }], i > 0 && [tr('Move up'), place(i - 1), { icon: 'up' }], i < boards.length - 1 && [tr('Move down'), place(i + 1), { icon: 'arrowdown' }],
-    boards.length > 1 && [tr('Delete'), () => openModal(RemoveBoard, { c, board: b, boards }), { icon: 'trash', danger: true }]];
-};
+/** Where a section can go: to the top, or into another one that leaves room for everything inside it. */
+function placesFor(now, board) {
+  const own = within(now.boards, board.id), start = pathTo(now.boards, board.id).length, height = Math.max(start, ...own.map((b) => pathTo(now.boards, b.id).length)) - start + 1;
+  return now.boards.filter((b) => b !== board && !own.includes(b) && pathTo(now.boards, b.id).length + height <= now.setup.levels.length);
+}
+function MoveBoard({ c, now, board }) {
+  const places = placesFor(now, board);
+  return html`<${Dialog} title=${tr`Move ${board.name}`}><${Form} action="Move" onSubmit=${async (f) => { await api('PATCH', `/channels/${c.id}/boards/${board.id}`, { parent: f.get('parent') || null }); closeModal(); }}>
+    <${Field} label="Into"><select name="parent"><option value="" selected=${!board.parent}>${tr('The top of the forum')}</option><${BoardOptions} boards=${now.boards} chosen=${board.parent} fits=${(b) => places.includes(b)} /></select><//><//><//>`;
+}
+const addTo = (c, now, parent) => () => openModal(BoardDialog, { c, now, parent });
+function boardItems(c, now, b) {
+  const list = inside(now.boards, b.parent), i = list.indexOf(b), level = pathTo(now.boards, b.id).length, place = (n) => () => attempt(api('PATCH', `/channels/${c.id}/boards/${b.id}`, { place: n }));
+  return [[tr('Change'), () => openModal(BoardDialog, { c, now, board: b }), { icon: 'edit' }], level < now.setup.levels.length && [tr`Add ${kindOf(now.setup, level + 1).one}`, addTo(c, now, b.id), { icon: 'plus' }],
+    i > 0 && [tr('Move up'), place(i - 1), { icon: 'up' }], i < list.length - 1 && [tr('Move down'), place(i + 1), { icon: 'arrowdown' }], (b.parent || placesFor(now, b).length > 0) && [tr('Move into…'), () => openModal(MoveBoard, { c, now, board: b }), { icon: 'into' }],
+    now.boards.length > 1 && [tr('Delete'), () => openModal(RemoveBoard, { c, now, board: b }), { icon: 'trash', danger: true }]];
+}
 const readAll = (c) => attempt(api('POST', `/channels/${c.id}/forum/read`, {})).then(() => changed(c.id));
+const count = (n, word) => html`<span class="count"><b>${n}</b><small>${n === 1 ? word.one : word.many}</small></span>`;
+
+/** One section in a list. It counts what is in the sections inside it as well. */
+function BoardRow({ c, g, now, b }) {
+  const kids = inside(now.boards, b.id), all = [b, ...within(now.boards, b.id)], fresh = all.some((x) => x.fresh), newest = all.map((x) => x.latest).filter(Boolean).sort((x, y) => (x.topic.last.id < y.topic.last.id ? 1 : -1))[0], latest = newest && now.list.find((m) => m.id === newest.id), sum = (k) => all.reduce((n, x) => n + x[k], 0);
+  return html`<li class=${fresh ? 'fresh' : ''}><span class="mark" title=${fresh ? tr('New posts') : tr('Nothing new')}><${Icon} name=${!b.topicsHere ? 'folder' : b.staffOnly ? 'shield' : 'forum'} size=${22} /></span>
+    <div class="what"><button type="button" class="topic" style=${styleOf(now, b)} onClick=${() => here(c, `b${b.id}`)}>${b.name}</button>${b.about && html`<small>${b.about}</small>`}
+      ${kids.length > 0 && html`<small class="kids">${kids.map((k) => html`<button type="button" class="link" onClick=${() => here(c, `b${k.id}`)}><${Icon} name=${k.topicsHere ? 'forum' : 'folder'} size=${13} /> ${k.name}</button>`)}</small>`}</div>
+    ${count(sum('topics'), kindOf(now.setup, 'topic'))}${count(sum('posts'), kindOf(now.setup, 'post'))}
+    ${latest ? html`<${Last} c=${c} g=${g} m=${{ ...latest, topic: newest.topic }} />` : html`<span class="last"><small>Nothing here yet</small></span>`}
+    ${may(c, 'boards') && html`<${IconButton} icon="more" size=${18} label=${tr`Actions for ${b.name}`} onClick=${(e) => openMenu(e, boardItems(c, now, b))} />`}</li>`;
+}
+const BoardList = ({ list, ...rest }) => html`<ul class="forum-list">${list.map((b) => html`<${BoardRow} key=${b.id} b=${b} ...${rest} />`)}</ul>`;
+/** A section at the top that holds others: its title as a bar, with the others below it. */
+function Group({ c, g, now, b }) {
+  const kids = inside(now.boards, b.id), style = b.style ?? now.setup.styles[1], manage = may(c, 'boards');
+  return html`<section class="forum-group" aria-label=${b.name}><header style=${barStyle(style)}><div><h3><button type="button" class="topic" style=${titleStyle(style, true)} onClick=${() => here(c, `b${b.id}`)}>${b.name}</button></h3>${b.about && html`<p>${b.about}</p>`}</div>
+      ${manage && html`<${IconButton} icon="more" size=${18} label=${tr`Actions for ${b.name}`} onClick=${(e) => openMenu(e, boardItems(c, now, b))} />`}</header>
+    ${b.topicsHere && b.topics > 0 && html`<p class="own-topics"><button type="button" class="link" onClick=${() => here(c, `b${b.id}`)}>${b.topics} ${b.topics === 1 ? kindOf(now.setup, 'topic').one : kindOf(now.setup, 'topic').many}</button></p>`}
+    ${kids.length ? html`<${BoardList} list=${kids} c=${c} g=${g} now=${now} />` : html`<p class="none">${tr('Nothing here yet')}${manage && now.setup.levels.length > 1 && html` <button type="button" class="link" onClick=${addTo(c, now, b.id)}>${tr`Add ${kindOf(now.setup, 2).one}`}</button>`}</p>`}</section>`;
+}
+const AddButton = ({ c, now, parent = null }) => { const level = pathTo(now.boards, parent).length + 1; return may(c, 'boards') && level <= now.setup.levels.length && html`<button type="button" class="btn quiet" onClick=${addTo(c, now, parent)}><${Icon} name="plus" size=${17} /> ${tr`Add ${kindOf(now.setup, level).one}`}</button>`; };
 
 function Index({ c, g, now }) {
-  const manage = may(c, 'boards');
-  return html`<div class="forum-head"><div><h2>${c.name}</h2>${c.topic && html`<p>${c.topic}</p>`}</div>
-      <div class="buttons">${now.boards.some((b) => b.fresh) && html`<button type="button" class="btn quiet" onClick=${() => readAll(c)}><${Icon} name="check" size=${17} /> Mark all as read</button>`}${manage && html`<button type="button" class="btn" onClick=${() => openModal(BoardDialog, { c })}><${Icon} name="plus" size=${17} /> Add a board</button>`}</div></div>
-    <ul class="forum-list">${now.boards.map((b) => { const latest = b.latest && now.list.find((m) => m.id === b.latest.id); return html`<li key=${b.id} class=${b.fresh ? 'fresh' : ''}><span class="mark" title=${b.fresh ? tr('New posts') : tr('Nothing new')}><${Icon} name=${b.staffOnly ? 'shield' : 'forum'} size=${22} /></span>
-      <div class="what"><button type="button" class="topic" onClick=${() => here(c, `b${b.id}`)}>${b.name}</button>${b.about && html`<small>${b.about}</small>`}</div>
-      <span class="count"><b>${b.topics}</b><small>${b.topics === 1 ? tr('topic') : tr('topics')}</small></span><span class="count"><b>${b.posts}</b><small>${b.posts === 1 ? tr('post') : tr('posts')}</small></span>
-      ${latest ? html`<${Last} c=${c} g=${g} m=${{ ...latest, topic: b.latest.topic }} />` : html`<span class="last"><small>No posts yet</small></span>`}
-      ${manage && html`<${IconButton} icon="more" size=${18} label=${tr`Actions for ${b.name}`} onClick=${(e) => openMenu(e, boardItems(c, b, now.boards))} />`}</li>`; })}</ul>`;
+  // Sections that stand at the top on their own share one list with their neighbours.
+  const blocks = [];
+  for (const b of inside(now.boards, null)) {
+    if (!b.topicsHere || inside(now.boards, b.id).length) blocks.push(b);
+    else if (Array.isArray(blocks.at(-1))) blocks.at(-1).push(b);
+    else blocks.push([b]);
+  }
+  return html`<div class=${`forum-head ${now.setup.styles.forum?.align ? 'aligned' : ''}`}><div><h2 style=${titleStyle(now.setup.styles.forum)}>${c.name}</h2>${c.topic && html`<p>${c.topic}</p>`}</div>
+      <div class="buttons">${now.boards.some((b) => b.fresh) && html`<button type="button" class="btn quiet" onClick=${() => readAll(c)}><${Icon} name="check" size=${17} /> Mark all as read</button>`}<${AddButton} c=${c} now=${now} />
+        ${may(c, 'boards') && !now.setup.old && html`<button type="button" class="btn" onClick=${() => openModal(CustomiseForum, { c, setup: now.setup })}><${Icon} name="sliders" size=${17} /> Customise forum</button>`}</div></div>
+    ${blocks.map((x) => (Array.isArray(x) ? html`<${BoardList} key=${x[0].id} list=${x} c=${c} g=${g} now=${now} />` : html`<${Group} key=${x.id} b=${x} c=${c} g=${g} now=${now} />`))}`;
 }
 
 /* ---------- one board ---------- */
 
 function Board({ c, g, now, place }) {
-  const [writing, setWriting] = useState(false), b = now.boards.find((x) => x.id === place.board), start = b && may(c, 'topics') && (!b.staffOnly || may(c, 'moderate')), draft = `${c.id}/new/${place.board}`;
+  const [writing, setWriting] = useState(false), b = now.boards.find((x) => x.id === place.board), start = b?.topicsHere && may(c, 'topics') && (!b.staffOnly || may(c, 'moderate')), draft = `${c.id}/new/${place.board}`;
   if (!b) return null;
   const send = async ({ body, title, files }) => {
     const m = await api('POST', `/channels/${c.id}/topics`, { board: b.id, sealed: await seal(c, 'message', { title, body, ...attached(files) }), attachments: files.map((f) => f.id), mentions: mentionsIn(body) });
     here(c, `t${m.id}`);
   };
-  const topics = now.shown.map((id) => now.list.find((m) => m.id === id)).filter(Boolean);
-  return html`<${Crumbs} c=${c} board=${b} /><div class="forum-head"><div><h2>${b.name}</h2>${b.about && html`<p>${b.about}</p>`}</div>
-      <div class="buttons">${start && !writing && html`<button type="button" class="btn" onClick=${() => setWriting(true)}><${Icon} name="newtopic" size=${17} /> New topic</button>`}</div></div>
-    ${writing && html`<div class="card"><h3>New topic</h3><${Writer} c=${c} g=${g} draft=${draft} title="" label="Your post" action="Post topic" send=${send} cancel=${() => setWriting(false)} focus /></div>`}
+  const topics = now.shown.map((id) => now.list.find((m) => m.id === id)).filter(Boolean), kids = inside(now.boards, b.id), topic = kindOf(now.setup, 'topic');
+  return html`<${Crumbs} c=${c} now=${now} board=${b} /><div class=${`forum-head ${(b.style ?? now.setup.styles[pathTo(now.boards, b.id).length])?.align ? 'aligned' : ''}`}><div><small class="kind">${kindOf(now.setup, pathTo(now.boards, b.id).length).one}</small><h2 style=${styleOf(now, b)}>${b.name}</h2>${b.about && html`<p>${b.about}</p>`}</div>
+      <div class="buttons"><${AddButton} c=${c} now=${now} parent=${b.id} />${start && !writing && html`<button type="button" class="btn" onClick=${() => setWriting(true)}><${Icon} name="newtopic" size=${17} /> ${topic.own ? tr`New: ${topic.one}` : tr('New topic')}</button>`}</div></div>
+    ${kids.length > 0 && html`<${BoardList} list=${kids} c=${c} g=${g} now=${now} />`}
+    ${writing && html`<div class="card"><h3>${topic.own ? tr`New: ${topic.one}` : tr('New topic')}</h3><${Writer} c=${c} g=${g} draft=${draft} title="" label="Your post" action=${topic.own ? tr('Post::verb') : tr('Post topic')} send=${send} cancel=${() => setWriting(false)} focus /></div>`}
     ${topics.length ? html`<ul class="forum-list topics">${topics.map((m) => { const t = m.topic, blocked = relation(m.author.id) === 'blocked'; return html`<li key=${m.id} class=${`${t.fresh ? 'fresh' : ''} ${t.pinned ? 'pinned' : ''}`}><span class="mark" title=${t.pinned ? tr('Pinned') : t.locked ? tr('Locked') : t.fresh ? tr('New posts') : tr('Nothing new')}><${Icon} name=${t.pinned ? 'pin' : t.locked ? 'lock' : 'chat'} size=${20} /></span>
-        <div class="what"><button type="button" class="topic" onClick=${() => here(c, `t${m.id}`)}>${blocked ? tr('Topic from someone you blocked') : titleOf(m)}</button>${t.mentions > 0 && html`<span class="badge">${t.mentions}</span>`}<small>${nameIn(g, m.author)}, <time title=${fullTime(m.created)}>${when(m.created)}</time>${t.pinned && t.locked && html` <${Icon} name="lock" size=${12} />`}</small></div>
+        <div class="what"><button type="button" class="topic" style=${titleStyle(now.setup.styles.topic)} onClick=${() => here(c, `t${m.id}`)}>${blocked ? tr('Topic from someone you blocked') : titleOf(m)}</button>${t.mentions > 0 && html`<span class="badge">${t.mentions}</span>`}<small>${nameIn(g, m.author)}, <time title=${fullTime(m.created)}>${when(m.created)}</time>${t.pinned && t.locked && html` <${Icon} name="lock" size=${12} />`}</small></div>
         <span class="count"><b>${t.replies}</b><small>${t.replies === 1 ? tr('reply') : tr('replies')}</small></span>
         <span class="last"><button type="button" class="link" onClick=${() => here(c, `t${m.id}-p${t.last.id}`)}>${when(t.last.at)}</button><small>${nameIn(g, t.last.by)}</small></span></li>`; })}</ul>`
-    : !writing && html`<div class="empty"><h2>No topics yet</h2><p>${start ? tr('Start the first one.') : tr('Nobody has started a topic on this board.')}</p></div>`}
+    : !writing && (b.topicsHere || !kids.length) && html`<div class="empty"><h2>${b.topicsHere && !topic.own ? tr('No topics yet') : tr('Nothing here yet')}</h2><p>${start ? tr('Start the first one.') : b.topicsHere ? tr('Nobody has started a topic in this section.') : tr('This section only holds other sections.')}</p></div>`}
     <${Pages} page=${now.page} pages=${now.pages} to=${(n) => here(c, `b${b.id}-${n}`)} />`;
 }
 
@@ -193,12 +258,12 @@ function Board({ c, g, now, place }) {
 
 function MoveDialog({ c, m, boards }) {
   return html`<${Dialog} title="Move topic"><${Form} action="Move" onSubmit=${async (f) => { await api('PATCH', `/channels/${c.id}/topics/${m.id}`, { board: f.get('board') }); closeModal(); }}>
-    <${Field} label="Board"><select name="board">${boards.map((b) => html`<option value=${b.id} selected=${b.id === m.topic.board}>${b.name}</option>`)}</select><//><//><//>`;
+    <${Field} label="Section"><select name="board"><${BoardOptions} boards=${boards} chosen=${m.topic.board} fits=${(b) => b.topicsHere || b.id === m.topic.board} /></select><//><//><//>`;
 }
 const linkTo = (c, m) => `${server}/c/${c.guildId}/${c.id}/t${m.topicId}-p${m.id}`;
 const removeTopic = (c, m) => confirm({ title: tr('Delete this topic?'), text: tr("All posts in it are deleted too. This can't be undone."), action: tr('Delete'), onYes: () => attempt(api('DELETE', `/channels/${c.id}/topics/${m.id}`)) });
 
-function Post({ c, g, m, first, n, count, fresh, target, locked, onReply }) {
+function Post({ c, g, m, first, n, count, fresh, target, locked, onReply, word }) {
   const [editing, setEditing] = useState(false), [shown, setShown] = useState(false), mine = m.author.id === state.me.id, staff = may(c, 'moderate'), member = memberOf(g, m.author.id), user = state.users.get(m.author.id) ?? m.author;
   const speak = may(c, 'replies') && (!locked || staff), url = `/channels/${c.id}/messages/${m.id}`, look = m.content && lookIn(m.content), starts = m.id === m.topicId;
   if (relation(m.author.id) === 'blocked' && !shown) return html`<li class="post" data-id=${m.id}><p class="hidden"><button type="button" class="link" onClick=${() => setShown(true)}>Post from someone you blocked. Show it</button></p></li>`;
@@ -215,7 +280,7 @@ function Post({ c, g, m, first, n, count, fresh, target, locked, onReply }) {
   return html`${fresh && html`<li class="divider new"><span>New posts</span></li>`}
   <li class=${`post ${target ? 'target' : ''} ${prefs.forumAuthor === 'top' ? 'top-author' : ''}`} data-id=${m.id}>
     <aside><button type="button" tabindex="-1" aria-hidden="true" onClick=${(e) => openProfile(e, m.author, g)}><${Avatar} user=${user} size=${prefs.forumAuthor === 'top' ? 40 : 64} status /></button>
-      <div><${Name} user=${m.author} g=${g} /><small class=${`rank ${user.rank ?? ''}`}>${tr(RANK[user.rank ?? ''])}</small><small>${count === 1 ? tr('1 post') : tr`${count} posts`}</small>${member && html`<small>${tr`Since ${dayOf(member.joined)}`}</small>`}</div></aside>
+      <div><${Name} user=${m.author} g=${g} /><small class=${`rank ${user.rank ?? ''}`}>${tr(RANK[user.rank ?? ''])}</small><small>${word.own ? `${count} ${count === 1 ? word.one : word.many}` : count === 1 ? tr('1 post') : tr`${count} posts`}</small>${member && html`<small>${tr`Since ${dayOf(member.joined)}`}</small>`}</div></aside>
     <article>
       <header><time title=${fullTime(m.created)}>${when(m.created)}</time>${m.edited && html`<small title=${fullTime(m.edited)}>edited</small>`}<button type="button" class="link number" title="Copy link" onClick=${() => copy(linkTo(c, m))}>#${n}</button></header>
       ${m.replyTo && !editing && html`<blockquote class="quoted">${m.replyTo.deleted ? html`<i>Original message was deleted</i>` : html`<button type="button" class="link" onClick=${() => here(c, `t${m.topicId}-p${m.replyTo.id}`)}>${tr`${nameIn(g, m.replyTo.author)} wrote`}</button><p>${m.replyTo.locked ? tr('Message you can’t open') : plain(m.replyTo.content, g).slice(0, 400) || tr('Attachment')}</p>`}</blockquote>`}
@@ -253,13 +318,13 @@ function Topic({ c, g, now, place }) {
     here(c, `t${first.id}-p${m.id}`);
   };
   const fresh = now.readTo && posts.find((m) => m.id > now.readTo && m.author.id !== state.me.id)?.id;
-  return html`<div ref=${box}><${Crumbs} c=${c} board=${b} title=${titleOf(first)} /><div class="forum-head"><div><h2>${titleOf(first)}</h2>${(t.pinned || t.locked) && html`<p class="flags">${t.pinned && html`<span><${Icon} name="pin" size=${14} /> Pinned</span>`}${t.locked && html`<span><${Icon} name="lock" size=${14} /> Locked</span>`}</p>`}</div>
+  return html`<div ref=${box}><${Crumbs} c=${c} now=${now} board=${b} title=${titleOf(first)} /><div class=${`forum-head ${now.setup.styles.topic?.align ? 'aligned' : ''}`}><div><h2 style=${titleStyle(now.setup.styles.topic)}>${titleOf(first)}</h2>${(t.pinned || t.locked) && html`<p class="flags">${t.pinned && html`<span><${Icon} name="pin" size=${14} /> Pinned</span>`}${t.locked && html`<span><${Icon} name="lock" size=${14} /> Locked</span>`}</p>`}</div>
       ${staff && html`<div class="buttons" role="group" aria-label="Moderate"><button type="button" class="btn quiet" onClick=${() => change({ pinned: !t.pinned }, t.pinned ? tr('The topic is no longer pinned') : tr('The topic is pinned'))}><${Icon} name="pin" size=${16} /> ${t.pinned ? tr('Unpin') : tr('Pin')}</button>
         <button type="button" class="btn quiet" onClick=${() => change({ locked: !t.locked }, t.locked ? tr('People can reply again') : tr('The topic is locked'))}><${Icon} name="lock" size=${16} /> ${t.locked ? tr('Unlock::topic') : tr('Lock')}</button>
-        ${now.boards.length > 1 && html`<button type="button" class="btn quiet" onClick=${() => openModal(MoveDialog, { c, m: first, boards: now.boards })}><${Icon} name="move" size=${16} /> Move</button>`}
+        ${now.boards.some((x) => x.topicsHere && x.id !== t.board) && html`<button type="button" class="btn quiet" onClick=${() => openModal(MoveDialog, { c, m: first, boards: now.boards })}><${Icon} name="move" size=${16} /> Move</button>`}
         <button type="button" class="btn quiet" onClick=${() => removeTopic(c, first)}><${Icon} name="trash" size=${16} /> Delete</button></div>`}</div>
     <${Pages} page=${now.page} pages=${now.pages} to=${to} />
-    <ol class="posts">${posts.map((m, i) => html`<${Post} key=${m.id} c=${c} g=${g} m=${m} first=${first} n=${now.start + i + 1} count=${now.written[m.author.id] ?? 1} fresh=${m.id === fresh && now.start + i > 0} target=${now.target === m.id} locked=${t.locked} onReply=${setReply} lang=${language()} />`)}</ol>
+    <ol class="posts">${posts.map((m, i) => html`<${Post} key=${m.id} c=${c} g=${g} m=${m} first=${first} n=${now.start + i + 1} count=${now.written[m.author.id] ?? 1} fresh=${m.id === fresh && now.start + i > 0} target=${now.target === m.id} locked=${t.locked} onReply=${setReply} word=${kindOf(now.setup, 'post')} lang=${language()} />`)}</ol>
     <${Pages} page=${now.page} pages=${now.pages} to=${to} />
     ${speak ? html`<div class="card"><${Writer} key=${`w${first.id}`} c=${c} g=${g} draft=${`${c.id}/${first.id}`} label="Write a reply" action="Reply" send=${send} reply=${reply} clearReply=${() => setReply(null)} />${t.locked && html`<p class="muted">The topic is locked. Only moderators can reply.</p>`}</div>`
       : html`<p class="card muted">${t.locked ? tr('The topic is locked, so nobody can reply.') : tr("You can't reply in this forum.")}</p>`}</div>`;
@@ -276,6 +341,6 @@ export function ForumPane({ c }) {
       <div class="title"><${Icon} name="forum" /><h1>${c.name}</h1><${Sealed} c=${c} />${c.topic && html`<p title=${c.topic}>${c.topic}</p>`}</div>
       <div class="actions"><${IconButton} icon="palette" label="Look of the forum" on=${state.styling === 'forum'} onClick=${() => set({ styling: state.styling === 'forum' ? false : 'forum' })} /><${MuteButton} c=${c} /><${MembersButton} /><${SearchBox} /></div></header>
     <div class="columns"><div class="forum scroll" ref=${box} tabindex="0"><div class="forum-in">
-      ${now.error ? html`<div class="empty"><h2>The forum didn't load</h2><p>${now.error}</p><button type="button" class="btn" onClick=${() => load(c, state.at)}>Try again</button></div>` : !ready ? html`<p class="muted" role="status">Loading…</p>` : html`<${kind} key=${state.at} c=${c} g=${g} now=${now} place=${place} />`}</div></div>
+      ${now.error ? html`<div class="empty"><h2>The forum didn't load</h2><p>${now.error}</p><button type="button" class="btn" onClick=${() => load(c, state.at)}>Try again</button></div>` : !ready ? html`<p class="muted" role="status">Loading…</p>` : html`${now.setup.banner && html`<img class="forum-banner" src=${`/files/${now.setup.banner.id}`} width=${now.setup.banner.width} height=${now.setup.banner.height} alt="" />`}<${kind} key=${state.at} c=${c} g=${g} now=${now} place=${place} />`}</div></div>
       ${state.search ? html`<${SearchPanel} c=${c} g=${g} />` : html`<${SideMembers} />`}</div></section>`;
 }

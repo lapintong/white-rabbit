@@ -34,26 +34,42 @@ const SECURITY = {
 if (config.tls || config.trustProxy) SECURITY['strict-transport-security'] = 'max-age=31536000';
 const zipped = new Map();
 
+const MAX_ADDRESS = 2048; // the app's own addresses are far shorter
+/** The file's details, or undefined if there is none. An address the system can't look up, such as an overlong one, is no file either. */
+function lookUp(file) {
+  try { const stat = fs.statSync(file); return stat.isFile() ? stat : undefined; } catch { return undefined; }
+}
+
 function serveClient(req, res, pathname) {
   let file = path.join(config.clientDir, path.normalize(pathname));
-  if (!file.startsWith(config.clientDir + path.sep) || !fs.statSync(file, { throwIfNoEntry: false })?.isFile()) {
+  let stat = file.startsWith(config.clientDir + path.sep) ? lookUp(file) : undefined;
+  if (!stat) {
     if (path.extname(pathname)) return res.writeHead(404).end('Not found');
     file = path.join(config.clientDir, 'index.html'); // app addresses such as /invite/abc
+    stat = fs.statSync(file);
   }
-  const stat = fs.statSync(file);
   const etag = `"${stat.size.toString(36)}-${stat.mtimeMs.toString(36)}"`;
   const headers = { ...SECURITY, etag, 'cache-control': 'no-cache', 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream' };
   if (req.headers['if-none-match'] === etag) return res.writeHead(304, headers).end();
   if (req.method === 'HEAD') return res.writeHead(200, headers).end();
   if (stat.size < 2048 || ['.woff2', '.mp3', '.gz'].includes(path.extname(file)) || !/\bgzip\b/.test(req.headers['accept-encoding'] ?? '')) {
     res.writeHead(200, headers);
-    return fs.createReadStream(file).pipe(res);
+    return fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
   }
   if (!zipped.has(etag)) zipped.set(etag, new Promise((done, bad) => zlib.gzip(fs.readFileSync(file), (e, out) => (e ? bad(e) : done(out)))));
-  zipped.get(etag).then((out) => res.writeHead(200, { ...headers, vary: 'accept-encoding', 'content-encoding': 'gzip' }).end(out), () => res.destroy());
+  zipped.get(etag).then((out) => res.writeHead(200, { ...headers, vary: 'accept-encoding', 'content-encoding': 'gzip' }).end(out), (e) => { zipped.delete(etag); broken(req, res, e); });
 }
 
-function handler(req, res) {
+/** One request that goes wrong gets an error, and the server carries on for everyone else. */
+function broken(req, res, e) {
+  console.error(req.method, req.url.slice(0, 200), e);
+  if (res.headersSent) res.destroy(); else res.writeHead(500).end('Something went wrong on the server.');
+}
+async function handler(req, res) {
+  try { await answer(req, res); } catch (e) { broken(req, res, e); }
+}
+function answer(req, res) {
+  if (req.url.length > MAX_ADDRESS) return res.writeHead(414).end('Address too long');
   let url, pathname;
   try {
     url = new URL(req.url, 'http://localhost');

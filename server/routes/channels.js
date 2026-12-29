@@ -1,4 +1,5 @@
 import { all, get, newId, run, tx } from '../db.js';
+import { deleteFile } from '../files.js';
 import { fail, idList, int, limit, route, str } from '../http.js';
 import { syncDm, syncGuild } from '../gateway.js';
 import { ALL, P, channelPerms, memberContext } from '../perms.js';
@@ -31,7 +32,11 @@ route('POST /api/guilds/:g/channels', ({ userId, params: { g }, body }) => {
   const { n } = get('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM channels WHERE guild_id = ? AND parent_id IS ?', g, parent);
   tx(() => {
     run('INSERT INTO channels (id, guild_id, type, name, parent_id, position, open_history) VALUES (?, ?, ?, ?, ?, ?, ?)', id, g, body.type, name, parent, n, body.type === 'forum' && body.openHistory === true);
-    if (body.type === 'forum') run('INSERT INTO boards (id, channel_id, name) VALUES (?, ?, ?)', newId(), id, 'General');
+    if (body.type === 'forum') {
+      const top = newId();
+      run('INSERT INTO boards (id, channel_id, name, holds_topics) VALUES (?, ?, ?, 0)', top, id, 'General');
+      run('INSERT INTO boards (id, channel_id, name, parent_id) VALUES (?, ?, ?, ?)', newId(), id, 'Discussion', top);
+    }
     if (body.private) run('INSERT INTO overwrites VALUES (?, ?, 0, ?)', id, g, P.VIEW);
   });
   audit(g, userId, 'created the channel', name);
@@ -61,10 +66,12 @@ route('DELETE /api/channels/:c', ({ userId, params }) => {
   const c = needChannel(params.c, userId);
   if (!c.guild_id) fail(400, 'Close the conversation instead.');
   if (!(c.type === 'thread' && c.owner_id === userId)) needChannel(c.id, userId, P.MANAGE_CHANNELS);
+  const banner = get('SELECT banner FROM forums WHERE channel_id = ?', c.id)?.banner;
   tx(() => {
     run("DELETE FROM channels WHERE parent_id = ? AND type = 'thread'", c.id);
     run('DELETE FROM channels WHERE id = ?', c.id);
   });
+  deleteFile(banner);
   audit(c.guild_id, userId, 'deleted the channel', c.name);
   syncGuild(c.guild_id);
 });
