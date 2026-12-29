@@ -637,6 +637,22 @@ test('soundboard files lose their titles and pictures', async () => {
   for (const bad of ['<html>', '', 'ID3']) await assert.rejects(run(bad), /can't be used/);
 });
 
+test('an address nobody can look up gets an answer, and the server carries on', async () => {
+  const ask = (url, method = 'GET') => new Promise((done, bad) => http.request(base + url, { method, agent: false }, (res) => { res.resume().on('end', () => done(res.statusCode)); }).on('error', bad).end());
+  const long = 'a'.repeat(300), accents = '%C3%A9'.repeat(200); // 200 characters, but 400 bytes, which is more than a file name can have
+  for (const method of ['GET', 'HEAD']) {
+    assert.equal(await ask(`/${long}`, method), 200, 'like any other address of the app');
+    assert.equal(await ask(`/${long}.php`, method), 404);
+    assert.equal(await ask(`/${accents}`, method), 200);
+    assert.equal(await ask(`/${accents}.php`, method), 404);
+    assert.equal(await ask(`/files/${long}`, method), 404);
+    for (const start of ['/', '/files/', '/api/', '/?q=']) assert.equal(await ask(start + 'abc/'.repeat(1500), method), 414);
+  }
+  assert.equal(await ask(`/api/${long}`), 404);
+  assert.equal(await ask('/%'), 400);
+  for (const path of ['/', '/invite/abcDEF123', `/owner/${'x'.repeat(64)}`, '/api/info']) assert.equal(await ask(path), 200, 'normal addresses still work');
+  assert.equal(server.exitCode, null);
+});
 test('versions: strangers only learn whether their app fits, the team sees the number', async () => {
   const info = await (await fetch(`${base}/api/info`)).json(), { version } = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   assert.equal(tooOld(info), null);
