@@ -31,7 +31,7 @@ function names(pseudonym) {
 }
 
 // The exact version stays inside: it would tell strangers which weaknesses to try.
-route('GET /api/info', () => ({ id: bootId, name: settings.name, registration: settings.registration, ready: hasOwner(), language: settings.language, api: API, oldestApp: OLDEST_APP }), { open: true });
+route('GET /api/info', () => ({ id: bootId, name: settings.name, icon: settings.icon, registration: settings.registration, ready: hasOwner(), language: settings.language, api: API, oldestApp: OLDEST_APP }), { open: true });
 
 route('POST /api/auth/register', ({ req, body }) => {
   limit(`register:${clientIp(req)}`, 10, 3600_000);

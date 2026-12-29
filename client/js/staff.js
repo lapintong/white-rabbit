@@ -9,6 +9,7 @@ import { handOver, open } from './crypto.js';
 import { Message } from './chat.js';
 import { RATES, SIZES } from './share.js';
 import { ServerUpdate } from './updates.js';
+import { pickLogo } from './logo.js';
 
 export const LEVEL = { '': 0, moderator: 1, admin: 2, superadmin: 3 };
 export const RANK = { '': 'Member', moderator: 'Moderator', admin: 'Admin', superadmin: 'SuperAdmin' };
@@ -150,10 +151,12 @@ function useSettings() {
 }
 const pick = (list, value, onChange) => html`<select value=${value} onChange=${(e) => onChange(e.target.value)}>${list.map(([v, l]) => html`<option value=${v}>${l}</option>`)}</select>`;
 function General() {
-  const [s, save] = useSettings();
+  const [s, save, setS] = useSettings();
   if (!s) return html`<p>Loading…</p>`;
-  const { settings: o } = s, put = (patch) => attempt(save(patch));
-  return html`<${Form} save onSubmit=${(f) => save({ name: f.get('name') })}><${Field} label="Name of this server" name="name" required maxlength="60" defaultValue=${o.name} /><//>
+  const { settings: o } = s, put = (patch) => attempt(save(patch)), logo = async (icon) => setS(await api('PUT', '/staff/logo', { icon }));
+  return html`<div class="image-row"><span class="guild-icon">${o.icon ? html`<img src=${`/files/${o.icon}`} alt="" />` : html`<${Icon} name="chat" size=${24} />`}</span><button type="button" class="btn quiet" onClick=${() => pickLogo(logo)}>Change logo</button>${o.icon && html`<button type="button" class="btn quiet" onClick=${() => attempt(logo(null))}>Remove</button>`}</div>
+    <p class="muted">The logo is on the server's button at the top left, and on the sign-in page. Anyone who opens this server's address can see it.</p>
+    <${Form} save onSubmit=${(f) => save({ name: f.get('name') })}><${Field} label="Name of this server" name="name" required maxlength="60" defaultValue=${o.name} /><//>
     <${Field} label="New accounts" hint="Approval is the only choice that keeps a banned person from simply making another account.">${pick([['approval', tr('With an invite, after approval')], ['invite', tr('With an invite')], ['open', tr('Open to everyone')], ['closed', tr('Closed')]], o.registration, (registration) => put({ registration }))}<//>
     <${Field} label="Newcomers" hint="Until then they can't send files, invite people, create communities or write to strangers. Moderators can trust someone sooner.">${pick([[0, tr('No limits')], [1, tr('Limited for 1 hour')], [24, tr('Limited for 1 day')], [168, tr('Limited for 1 week')], [720, tr('Limited for 30 days')]], o.newcomerHours, (v) => put({ newcomerHours: Number(v) }))}<//>
     <${Field} label="Language for everyone" hint="With one language set, nobody can choose another in their own settings.">${pick([['choice', tr('Each person chooses')], ...Object.entries(LANGUAGES)], o.language ?? 'choice', (language) => put({ language }))}<//>

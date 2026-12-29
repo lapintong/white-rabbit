@@ -463,6 +463,31 @@ test('threads follow their parent channel', async () => {
   await a.get(`/channels/${id}/messages`, 404);
 });
 
+test('names and logos: the SuperAdmin sets those of the server, admins those of communities they are in', async () => {
+  const [admin, maker, member] = [await user(), await user(), await user()], g = await guild(maker, admin, member), other = await guild(maker);
+  await owner.put(`/staff/people/${admin.id}/rank`, { rank: 'admin' });
+  const up = async (u, type = 'image/png', size = 10) => (await (await fetch(`${base}/api/uploads?name=logo`, { method: 'POST', headers: { authorization: `Bearer ${u.token}`, 'content-type': type }, body: Buffer.alloc(size, 1) })).json()).id;
+  await admin.put('/staff/logo', { icon: await up(admin) }, 403);
+  await owner.put('/staff/logo', { icon: await up(owner, 'image/svg+xml') }, 400);
+  await owner.put('/staff/logo', { icon: await up(owner, 'image/png', 1048577) }, 400);
+  await owner.put('/staff/logo', { icon: await up(member) }, 400);
+  await owner.put('/staff/logo', {}, 400);
+  const first = await up(owner), second = await up(owner);
+  await owner.put('/staff/logo', { icon: first });
+  await member.wait('config', (c) => c.icon === first);
+  await owner.patch('/staff/settings', { icon: 'x' }); // only the way above can change it
+  assert.equal((await (await fetch(`${base}/api/info`)).json()).icon, first, 'the sign-in page needs it too');
+  await owner.put('/staff/logo', { icon: second });
+  assert.equal((await fetch(`${base}/files/${first}`)).status, 404, 'the old one is gone');
+  await owner.put('/staff/logo', { icon: null });
+  await member.wait('config', (c) => c.icon === null);
+
+  await member.patch(`/guilds/${g.id}`, { name: 'Mine' }, 403);
+  await admin.patch(`/guilds/${g.id}`, { name: 'Night Garden', icon: await up(admin) });
+  await member.wait('guild.sync', (x) => x.name === 'Night Garden' && x.icon);
+  await admin.patch(`/guilds/${other.id}`, { name: 'Mine' }, 404);
+  await admin.get(`/guilds/${g.id}/audit`, 403);
+});
 test('friends, DMs, groups and blocking', async () => {
   const [a, b, c] = [await user(), await user(), await user()];
   await a.post('/dms', { userIds: [b.id] }, 403);

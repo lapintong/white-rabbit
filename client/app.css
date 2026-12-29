@@ -116,7 +116,7 @@ button.guild-name:hover { background: var(--hover); } .guild-name span { overflo
 .chan .icon-btn { width: 24px; height: 24px; opacity: 0; } .chan:hover .icon-btn, .chan .icon-btn:focus-visible { opacity: 1; }
 .chan:hover { background: var(--hover); color: var(--text); } .chan.fresh { color: var(--text); font-weight: 650; } .chan.muted { opacity: .55; }
 .chan.on { background: var(--pick, var(--raised)); color: var(--pick-text, var(--text)); opacity: 1; } .chan.over, .cat-head.over { box-shadow: 0 -2px 0 var(--accent); }
-.group-icon { width: 30px; height: 30px; border-radius: var(--av); background: var(--raised); display: grid; place-items: center; flex: none; }
+.group-icon { width: var(--size, 30px); height: var(--size, 30px); border-radius: var(--av); background: var(--raised); display: grid; place-items: center; flex: none; }
 .category { margin-top: 14px; } .cat-head { display: flex; align-items: center; justify-content: space-between; color: var(--faint); font-size: calc(13 * var(--u)); font-weight: 600; min-height: 26px; padding-left: 4px; }
 .cat-head > button:first-child { display: flex; align-items: center; gap: 4px; flex: 1; } .cat-head > button:hover { color: var(--text); } .cat-head > span { padding-left: 4px; }
 .cat-head [aria-expanded=false] svg { transform: rotate(-90deg); } .cat-head .icon-btn { width: 26px; height: 26px; }
@@ -408,3 +408,12 @@ dialog:has(.cam) { width: min(960px, calc(100vw - 24px)); }
 @media (max-width: 760px) { .cam { display: block; height: auto; } .cam > div { overflow: visible; padding: 3px; } }
 .speed { display: flex; align-items: center; gap: 12px; margin: 4px 0 14px; } .speed .btn { flex: none; } .speed small { color: var(--soft, inherit); }
 .direct-offer { position: absolute; inset: auto 8px 44px; margin: auto; max-width: 460px; padding: 12px 14px; border-radius: var(--r); background: #081211ee; color: #fff; font-size: calc(14 * var(--u)); } .direct-offer p { margin: 4px 0 10px; } .direct-offer div { display: flex; flex-wrap: wrap; gap: 8px; } .tile footer .link { color: #fff; }
+
+/* ---------- direct messages and logos ---------- */
+.find-dm { margin: 10px 10px 0; padding: 7px 11px; border-radius: var(--r); background: var(--rail); color: var(--soft); font-size: calc(14 * var(--u)); text-align: left; flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .find-dm:hover { color: var(--text); }
+.chan.dm > button:first-child { gap: 11px; padding-block: calc(5px * var(--d)); min-height: 42px; } .chan.dm > button > span:not(.avatar, .group-icon) { flex: 1; min-width: 0; line-height: 1.25; } .chan.dm small { display: block; font-size: calc(12 * var(--u)); font-weight: 400; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tile-btn.person-tile { border-radius: var(--av); background: none; }
+.dm-side { padding: 22px 16px; } .dm-side .avatar { margin-bottom: 10px; } .dm-side h2 { overflow-wrap: anywhere; } .side.dm-side h3 { padding: 0; } .dm-side p { overflow-wrap: anywhere; } .dm-side .person { padding-inline: 0; } .dm-side > .btn { margin-top: 18px; width: 100%; }
+.found { margin-top: 10px; height: min(380px, 50dvh); overflow-y: auto; } .welcome :is(.avatar, .group-icon) { margin-bottom: 10px; }
+.auth-card .logo { border-radius: 16px; object-fit: cover; } .dialog-body .guild-icon { background: var(--raised); }
+.logo-cut { display: block; width: 224px; height: 224px; margin: 14px auto; border-radius: 56px; background: var(--rail); outline: 1px solid var(--line); cursor: grab; touch-action: none; } .logo-cut:active { cursor: grabbing; }

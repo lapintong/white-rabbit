@@ -70,9 +70,9 @@ All settings are explained in [`config.example.env`](config.example.env). Copy i
 | | Moderator | Admin | SuperAdmin |
 | --- | --- | --- | --- |
 | Approve newcomers, handle reports, delete messages, kick, ban | yes | yes | yes |
-| Manage channels and members, name moderators and admins | | yes | yes |
+| Manage channels and members, name moderators and admins, change the name and logo of communities they are in | | yes | yes |
 | See the report of everyone with who invited and who approved them, and the audit log. Both can be saved as CSV. | | yes | yes |
-| Take away an admin's rank, change server settings, ports, relay, 4K streaming, file size, and limits on codecs, resolution and frame rate | | | yes |
+| Take away an admin's rank, change the server's name and logo, server settings, ports, relay, 4K streaming, file size, and limits on codecs, resolution and frame rate | | | yes |
 | Largest file | 500 MB, or less if the SuperAdmin lowers it | 2 GB | no limit |
 
 Members have the same file limit as moderators. Staff find all of this behind the shield button at the top left. Ranks work in the communities where that person is a member. They never open private channels or direct messages: those stay closed to anyone who wasn't let in, the SuperAdmin included.
@@ -82,6 +82,20 @@ Members have the same file limit as moderators. Staff find all of this behind th
 **Reports** say which message and why. Moderators read it only if they can open that channel, because the server can't read it.
 
 **Codec and quality limits** are followed by the White Rabbit apps. The server can't check them, because calls are encrypted between people. It does refuse cameras and streams when they are turned off.
+
+## Names and logos
+
+**The server.** The SuperAdmin opens the messages page with the top button on the left, presses the server's name and chooses "Change name and logo". It is also under General behind the shield button. The logo then replaces the picture on that top button. It also shows on the sign-in page, so anyone who opens the server's address can see it.
+
+**A community.** Right-click its button on the left, or press its name, and choose "Change name and logo". The community's owner, roles that manage the community, and the server's admins who are in it can do this.
+
+Everyone sees the new name and logo right away. PNG, JPEG and WebP pictures are cut to a square that you can move and resize first. GIFs are used as they are, up to 1 MB for the server and 8 MB for a community.
+
+## Direct messages
+
+The top button on the left opens your direct messages and friends. Your conversations are listed with the newest first. When someone writes to you, their picture also appears under the top button with the number of unread messages, wherever you are in the app, and one press opens the conversation.
+
+"Find or start a conversation" searches your conversations, friends and the people in your communities. Right-click a conversation to mark it as read, mute it or close it. A closed conversation comes back with its messages when someone writes again. Next to a conversation with one person you see their profile, which the person button at the top hides.
 
 ## Several servers on one computer
 
@@ -151,7 +165,7 @@ Whoever runs the server **can't** read messages or files. They **can** see:
 - the pseudonym and username of each account, who is in which community and channel, who writes when, and who is mentioned
 - the internet address each person connects from (White Rabbit doesn't store it)
 - who invited and who approved each account, which admins see too
-- names and topics of communities, channels and threads, names and descriptions of forum boards, profiles, avatars and custom emoji
+- names and topics of communities, channels and threads, names and descriptions of forum boards, profiles, avatars, logos and custom emoji
 - which forum topic a post belongs to, and which topics are pinned or locked, but not their titles
 - sounds that people add to the soundboard, with their names and who added them, but not who plays which sound in a call
 - which emoji people react with, which messages are pinned or replied to, and the size of files
@@ -160,7 +174,7 @@ Also good to know:
 
 - **The browser version trusts the server for its code.** A dishonest operator could serve a changed page that leaks keys. The desktop app doesn't have this weakness, because it only runs its own copy.
 - **People in a call don't see each other's internet address,** because calls go through a relay that is built into the server. The relay only passes on encrypted packets. It uses the server's bandwidth, and the SuperAdmin can switch to direct calls under Network, which saves that but shows the addresses.
-- **A lost account number can't be recovered.** It signs you in and unlocks your messages. The server only stores a hash of a secret derived from it, never the number.
+- **A lost account number can't be recovered.** It signs you in and unlocks your messages. The server only stores a hash of a secret derived from it, never the number. Your devices don't keep it either, so your profile can't show it: you see it once, when the account is created, with buttons to copy and download it.
 - **Pictures and phone videos lose their hidden location and camera data** before they are sent (JPEG, PNG, WebP, MP4 and MOV). The app warns you about kinds it can't clean, such as HEIC. Other files are sent as they are.
 - **New members can't read earlier messages.** A channel can allow it from the moment you turn on "New members can read earlier messages", and someone who has the keys must be online.
 - **Search runs on your device,** because the server has nothing it could search.
