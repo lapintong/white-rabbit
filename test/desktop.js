@@ -308,9 +308,6 @@ try {
 } catch (e) {
   console.error(e, errors);
   process.exitCode = 1;
-} catch (e) {
-  console.error(e); // before closing, in case that hangs
-  process.exitCode = 1;
 } finally {
   const child = app?.process(), stuck = setTimeout(() => { console.error('the app did not close by itself'); process.exitCode = 1; child?.kill('SIGKILL'); }, 20_000);
   await app?.close().catch(() => {});
