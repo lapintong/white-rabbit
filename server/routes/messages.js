@@ -6,9 +6,11 @@ import { P, channelPerms, viewers } from '../perms.js';
 import { needChannel } from './channels.js';
 import { audit } from './guilds.js';
 import { needSettled } from '../ranks.js';
+import { reply as forumReply, topicOf } from './forum.js';
+import { forumAllows } from '../settings.js';
 import * as view from '../views.js';
 
-const canRead = (c) => (c.type === 'category' ? fail(400, 'Categories have no messages.') : c);
+const canRead = (c) => (['category', 'watch'].includes(c.type) ? fail(400, 'There are no messages in this channel.') : c);
 const row = (c, id) => get('SELECT * FROM messages WHERE id = ? AND channel_id = ?', id, c.id) ?? fail(404, 'That message is gone.');
 const markRead = (userId, channelId, id) =>
   run('INSERT INTO reads VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET last_read = MAX(last_read, excluded.last_read)', userId, channelId, id);
@@ -17,11 +19,14 @@ export function messageChanged(id) {
   const m = view.message(id);
   toChannel(view.channelRow(m.channelId), 'message.update', m);
 }
-function insert(c, authorId, { type = 'default', content = '', replyTo = null, files = [], everyone = false, mentioned = [] }) {
+/** In a forum, `topic` is the topic that this replies to, or `board` is where a new one starts. */
+export function insert(c, authorId, { type = 'default', content = '', replyTo = null, files = [], everyone = false, mentioned = [], topic = null, board = null }) {
   const id = newId();
   tx(() => {
-    run('INSERT INTO messages (id, channel_id, author_id, type, content, reply_to, created, everyone) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-      id, c.id, authorId, type, content, replyTo, Date.now(), everyone);
+    run('INSERT INTO messages (id, channel_id, author_id, type, content, reply_to, created, everyone, topic_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      id, c.id, authorId, type, content, replyTo, Date.now(), everyone, board ? id : topic);
+    if (board) run('INSERT INTO topics (id, channel_id, board_id, last_id) VALUES (?, ?, ?, ?)', id, c.id, board, id);
+    else if (topic) run('UPDATE topics SET last_id = ? WHERE id = ?', id, topic);
     for (const f of files) {
       if (!run('UPDATE files SET message_id = ? WHERE id = ? AND owner_id = ? AND used = 0 AND message_id IS NULL', id, f, authorId).changes) fail(400, 'An attachment is missing. Upload it again.');
     }
@@ -35,7 +40,7 @@ function insert(c, authorId, { type = 'default', content = '', replyTo = null, f
 export const postSystem = (c, userId, type) => insert(c, userId, { type });
 
 /** Accept only encrypted messages, so a faulty client can't store readable text by mistake. */
-function sealedText(v) {
+export function sealedText(v) {
   const ok = v && v.algorithm === 'm.megolm.v1.aes-sha2' && ['ciphertext', 'session_id', 'sender_key', 'device_id'].every((k) => typeof v[k] === 'string') && Object.keys(v).length <= 5;
   if (!ok) fail(400, 'Messages must be end-to-end encrypted.');
   const text = JSON.stringify(v);
@@ -43,7 +48,7 @@ function sealedText(v) {
 }
 
 /** The server can't read messages, so the sender's app says who should be notified and the server checks that it may. */
-function findMentions(c, authorId, wanted, reply, perms) {
+export function findMentions(c, authorId, wanted, answered, perms) {
   const present = viewers(c);
   const out = new Set();
   let everyone = false;
@@ -51,7 +56,7 @@ function findMentions(c, authorId, wanted, reply, perms) {
   else {
     const users = new Set(idList(wanted?.users ?? [], 'Mentions', 100));
     present.forEach((u) => users.has(u) && out.add(u));
-    if (reply && present.includes(reply.author_id)) out.add(reply.author_id);
+    for (const u of answered) if (present.includes(u)) out.add(u);
     if (['everyone', 'here'].includes(wanted?.everyone) && perms & P.MENTION_EVERYONE) {
       everyone = true;
       present.forEach((u) => (wanted.everyone === 'everyone' || presence(u) !== 'offline') && out.add(u));
@@ -86,8 +91,16 @@ route('GET /api/channels/:c/messages', ({ userId, params, query }) => {
   return { messages: view.messages(rows), before: rows.length === n };
 });
 
+/** Slow mode, which doesn't hold for moderators. */
+export function needPace(c, userId, perms) {
+  if (!c.slowmode || perms & (P.MANAGE_MESSAGES | P.MANAGE_CHANNELS)) return;
+  const last = get('SELECT MAX(created) AS t FROM messages WHERE channel_id = ? AND author_id = ?', c.id, userId).t ?? 0;
+  const wait = Math.ceil((last + c.slowmode * 1000 - Date.now()) / 1000);
+  if (wait > 0) fail(429, `Slow mode is on. You can post again in ${wait}s.`, { retryAfter: wait });
+}
 route('POST /api/channels/:c/messages', ({ userId, params, body }) => {
   const c = canRead(needChannel(params.c, userId, P.SEND));
+  if (c.type === 'forum') return forumReply(c, userId, body, body.replyTo ? row(c, String(body.replyTo)) : null);
   if (c.type === 'dm' && view.dmBlocked(c.id)) fail(403, "You can't message this person.");
   const perms = channelPerms(c, userId);
   const files = idList(body.attachments ?? [], 'Attachments', 10);
@@ -96,22 +109,19 @@ route('POST /api/channels/:c/messages', ({ userId, params, body }) => {
   const content = sealedText(body.sealed);
   const reply = body.replyTo ? row(c, String(body.replyTo)) : null;
   limit(`message:${userId}`, 10, 8000);
-  if (c.slowmode && !(perms & (P.MANAGE_MESSAGES | P.MANAGE_CHANNELS))) {
-    const last = get('SELECT MAX(created) AS t FROM messages WHERE channel_id = ? AND author_id = ?', c.id, userId).t ?? 0;
-    const wait = Math.ceil((last + c.slowmode * 1000 - Date.now()) / 1000);
-    if (wait > 0) fail(429, `Slow mode is on. You can post again in ${wait}s.`, { retryAfter: wait });
-  }
+  needPace(c, userId, perms);
   if (!c.guild_id && get('SELECT 1 FROM recipients WHERE channel_id = ? AND closed = 1', c.id)) {
     run('UPDATE recipients SET closed = 0 WHERE channel_id = ?', c.id);
     syncDm(c.id);
   }
-  return insert(c, userId, { content, replyTo: reply?.id, files, ...findMentions(c, userId, body.mentions, reply, perms) });
+  return insert(c, userId, { content, replyTo: reply?.id, files, ...findMentions(c, userId, body.mentions, reply ? [reply.author_id] : [], perms) });
 });
 
 route('PATCH /api/channels/:c/messages/:m', ({ userId, params, body }) => {
   const c = needChannel(params.c, userId, P.SEND);
   const m = row(c, params.m);
   if (m.author_id !== userId || m.type !== 'default') fail(403, 'You can only edit your own messages.');
+  needOpen(c, m, userId);
   run('UPDATE messages SET content = ?, edited = ? WHERE id = ?', sealedText(body.sealed), Date.now(), m.id);
   messageChanged(m.id);
 });
@@ -119,15 +129,27 @@ route('PATCH /api/channels/:c/messages/:m', ({ userId, params, body }) => {
 route('DELETE /api/channels/:c/messages/:m', ({ userId, params }) => {
   const c = needChannel(params.c, userId);
   const m = row(c, params.m);
-  if (m.author_id !== userId) needChannel(c.id, userId, P.MANAGE_MESSAGES);
+  if (m.topic_id === m.id) fail(400, 'Delete the whole topic instead.');
+  if (m.author_id !== userId) { needChannel(c.id, userId, P.MANAGE_MESSAGES); if (m.topic_id && !forumAllows(c, userId, 'moderate', channelPerms(c, userId))) fail(403, "You don't have permission to do that here."); }
+  else needOpen(c, m, userId);
   removeMessage(m.id);
   if (m.author_id !== userId && c.guild_id) audit(c.guild_id, userId, 'deleted a message of', get('SELECT username FROM users WHERE id = ?', m.author_id).username);
 });
+/** What was written in a locked topic stays as it is, except for moderators. */
+function needOpen(c, m, userId) {
+  if (m.topic_id && topicOf(c, m.topic_id).locked && !forumAllows(c, userId, 'moderate', channelPerms(c, userId))) fail(403, 'This topic is locked.');
+}
+/** The first post of a topic takes the whole topic with it. */
 export function removeMessage(id) {
-  const c = view.channelRow(get('SELECT channel_id FROM messages WHERE id = ?', id).channel_id), files = all('SELECT id FROM files WHERE message_id = ?', id);
-  run('DELETE FROM messages WHERE id = ?', id);
+  const m = get('SELECT channel_id, topic_id FROM messages WHERE id = ?', id), c = view.channelRow(m.channel_id), whole = m.topic_id === id;
+  const files = all(`SELECT f.id FROM files f JOIN messages m ON m.id = f.message_id WHERE ${whole ? 'm.topic_id' : 'm.id'} = ?`, id);
+  tx(() => {
+    if (whole) run('DELETE FROM topic_reads WHERE channel_id = ? AND topic_id = ?', c.id, id);
+    else if (m.topic_id) run('UPDATE topics SET last_id = (SELECT MAX(id) FROM messages WHERE topic_id = ?1 AND id != ?2) WHERE id = ?1', m.topic_id, id);
+    run('DELETE FROM messages WHERE id = ?', id);
+  });
   files.forEach((f) => deleteFile(f.id));
-  toChannel(c, 'message.delete', { id, channelId: c.id });
+  toChannel(c, 'message.delete', { id, channelId: c.id, topicId: m.topic_id });
 }
 
 /* ---------- reactions and pins ---------- */

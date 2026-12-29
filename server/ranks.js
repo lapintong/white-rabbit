@@ -5,9 +5,9 @@ import crypto from 'node:crypto';
 import { config } from './config.js';
 import { get, newId, randomToken, run } from './db.js';
 import { fail } from './http.js';
-import { settings } from './settings.js';
+import { LEVEL, settings } from './settings.js';
 
-export const LEVEL = { '': 0, moderator: 1, admin: 2, superadmin: 3 };
+export { LEVEL };
 export const levelOf = (userId) => LEVEL[get('SELECT rank FROM users WHERE id = ?', userId)?.rank ?? ''];
 export const needLevel = (userId, level) => (levelOf(userId) >= level ? levelOf(userId) : fail(403, "You don't have permission to do that."));
 /** Everyone only has power over people of a lower rank. */

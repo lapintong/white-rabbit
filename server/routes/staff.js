@@ -10,6 +10,7 @@ import { P, channelPerms } from '../perms.js';
 import { joinGuild, removeMember } from './guilds.js';
 import { eraseAccount, resetProfile } from './users.js';
 import { removeMessage } from './messages.js';
+import { allForums } from './forum.js';
 import * as view from '../views.js';
 import { allowUpdates, appDownload, appUpdate, forbidUpdates, installUpdate, lookForUpdate, updateReport } from '../update.js';
 import { config, publicAddress } from '../config.js';
@@ -166,12 +167,13 @@ route('GET /api/staff/log', ({ userId, query }) => {
 
 /* ---------- the SuperAdmin's settings ---------- */
 
-const current = () => ({ settings, network: network() });
+const current = () => ({ settings, network: network(), forums: allForums() });
 route('GET /api/staff/settings', ({ userId }) => { needLevel(userId, SUPERADMIN); return current(); });
 route('PATCH /api/staff/settings', ({ userId, body }) => {
   needLevel(userId, SUPERADMIN);
   const changed = changeSettings(body);
   if (changed.length) { log(userId, 'set', null, changed.map(describe).join(', ')); broadcast('config', publicSettings()); }
+  if (changed.includes('forum')) for (const { guild_id: g } of all("SELECT DISTINCT guild_id FROM channels WHERE type = 'forum'")) syncGuild(g);
   return current();
 });
 

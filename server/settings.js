@@ -6,6 +6,10 @@ import { PROVIDERS } from './dns.js';
 import { allowsLetsEncrypt, webPorts } from './ports.js';
 import { get, run } from './db.js';
 import { fail, int, str } from './http.js';
+import { P } from './perms.js';
+
+/** How much power each rank has. */
+export const LEVEL = { '': 0, moderator: 1, admin: 2, superadmin: 3 };
 
 export const REGISTRATION = ['approval', 'invite', 'open', 'closed'];
 /** 'choice' lets each person choose in their own settings. */
@@ -38,9 +42,17 @@ const checks = {
     return CODECS.filter((c) => v.includes(c));
   },
   iceServers: relays, hideAddresses: flag('Hiding addresses'),
+  forum: (v) => ({
+    all: forumRules(v?.all),
+    own: Object.fromEntries(Object.entries(v?.own ?? {}).filter(([id]) => get("SELECT 1 FROM channels WHERE id = ? AND type = 'forum'", id)).map(([id, r]) => [id, forumRules(r)])),
+  }),
 };
+/** The lowest rank for each thing people do in forums. 0 leaves it to the roles of the community. */
+const FORUM = { topics: P.SEND | P.THREADS, replies: P.SEND, files: P.SEND | P.ATTACH, moderate: P.MANAGE_MESSAGES, boards: P.MANAGE_CHANNELS };
+const forumRules = (v) => Object.fromEntries(Object.keys(FORUM).map((k) => [k, int(v?.[k], 'Rank', 0, 3)]));
 export const settings = {
   name: config.name, registration: config.registration, language: 'choice', createServers: 'everyone', newcomerHours: 24, maxUploadMb: config.maxUploadMb,
+  forum: { all: { topics: 0, replies: 0, files: 0, moderate: 0, boards: 0 }, own: {} },
   camera: true, screen: true, stream4k: false, streamHeight: 1440, streamFps: 0, codecs: CODECS, iceServers: config.iceServers, hideAddresses: true,
   ...JSON.parse(get("SELECT value FROM settings WHERE key = 'settings'")?.value ?? '{}'),
 };
@@ -54,10 +66,16 @@ export function changeSettings(patch) {
   run("INSERT OR REPLACE INTO settings VALUES ('settings', ?)", JSON.stringify(settings));
   return changed;
 }
+/** Whether the community's roles and the SuperAdmin's rules both let someone do this. Keep in step with client/js/perms.js. */
+export function forumAllows(c, userId, action, perms) {
+  if ((perms & FORUM[action]) !== FORUM[action]) return false;
+  return LEVEL[get('SELECT rank FROM users WHERE id = ?', userId).rank] >= (settings.forum.own[c.id] ?? settings.forum.all)[action];
+}
 export const ownRelay = () => !!settings.iceServers?.some((x) => /^turns?:/.test(x.urls));
 /** For the audit log: what a setting was changed to. Relay passwords stay out of it. */
 const LABELS = { name: 'name', registration: 'new accounts', language: 'language for everyone', createServers: 'who can create communities', newcomerHours: 'newcomer hours', maxUploadMb: 'largest file in MB', camera: 'cameras', screen: 'screen streaming', stream4k: '4K streaming', streamHeight: 'highest resolution', streamFps: 'highest frame rate', codecs: 'video codecs', iceServers: 'call relay', hideAddresses: 'hiding internet addresses in calls' };
 export function describe(key) {
+  if (key === 'forum') return 'forum permissions';
   const v = settings[key];
   const text = key === 'iceServers' ? v?.map((x) => x.urls).join(' ') || 'none' : Array.isArray(v) ? v.join(' ') : typeof v === 'boolean' ? (v ? 'on' : 'off') : key === 'streamFps' && !v ? 'no limit' : key === 'language' ? LANGUAGES[v] : v;
   return `${LABELS[key]} to ${text}`;

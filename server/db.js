@@ -56,7 +56,7 @@ CREATE TABLE IF NOT EXISTS member_roles (
 CREATE INDEX IF NOT EXISTS member_roles_role ON member_roles (role_id);
 CREATE TABLE IF NOT EXISTS channels (
   id TEXT PRIMARY KEY, guild_id TEXT REFERENCES guilds ON DELETE CASCADE,
-  type TEXT NOT NULL CHECK (type IN ('text','voice','category','thread','dm','group')),
+  type TEXT NOT NULL CHECK (type IN ('text','voice','category','thread','dm','group','forum','watch')),
   name TEXT NOT NULL DEFAULT '', topic TEXT NOT NULL DEFAULT '',
   parent_id TEXT REFERENCES channels ON DELETE SET NULL, position INTEGER NOT NULL DEFAULT 0,
   slowmode INTEGER NOT NULL DEFAULT 0, open_history INTEGER NOT NULL DEFAULT 0, owner_id TEXT, source_message_id TEXT
@@ -148,6 +148,40 @@ CREATE TABLE IF NOT EXISTS audit (
   action TEXT NOT NULL, target TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS audit_guild ON audit (guild_id, id);
+`);
+
+/* Data from versions before 0.8.0: channels could only be of the older kinds, and messages had no topic. */
+const channelsTable = db.prepare("SELECT sql FROM sqlite_master WHERE name = 'channels'").get().sql;
+if (!channelsTable.includes("'forum'")) {
+  db.exec('PRAGMA foreign_keys = OFF'); // the table is replaced by one that holds the same rows
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.exec(channelsTable.replace(/^CREATE TABLE (IF NOT EXISTS )?"?channels"?/i, 'CREATE TABLE channels_new').replace("'group')", "'group','forum','watch')"));
+    db.exec('INSERT INTO channels_new SELECT * FROM channels; DROP TABLE channels; ALTER TABLE channels_new RENAME TO channels;');
+    db.exec('CREATE INDEX channels_guild ON channels (guild_id); CREATE INDEX channels_parent ON channels (parent_id); CREATE INDEX channels_source ON channels (source_message_id);');
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+  db.exec('PRAGMA foreign_keys = ON');
+}
+if (!db.prepare("SELECT 1 FROM pragma_table_info('messages') WHERE name = 'topic_id'").get()) db.exec('ALTER TABLE messages ADD COLUMN topic_id TEXT REFERENCES messages (id) ON DELETE CASCADE');
+db.exec(`
+CREATE INDEX IF NOT EXISTS messages_topic ON messages (topic_id, id) WHERE topic_id IS NOT NULL;
+-- A forum is a channel. Its boards have readable names, like channels. A topic is its first post, and the title is sealed inside that.
+CREATE TABLE IF NOT EXISTS boards (
+  id TEXT PRIMARY KEY, channel_id TEXT NOT NULL REFERENCES channels ON DELETE CASCADE, name TEXT NOT NULL, about TEXT NOT NULL DEFAULT '',
+  position INTEGER NOT NULL DEFAULT 0, staff_only INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS boards_channel ON boards (channel_id);
+CREATE TABLE IF NOT EXISTS topics (
+  id TEXT PRIMARY KEY REFERENCES messages (id) ON DELETE CASCADE, channel_id TEXT NOT NULL REFERENCES channels ON DELETE CASCADE,
+  board_id TEXT NOT NULL REFERENCES boards, pinned INTEGER NOT NULL DEFAULT 0, locked INTEGER NOT NULL DEFAULT 0, last_id TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS topics_board ON topics (board_id, pinned, last_id);
+-- How far someone has read. An empty topic stands for the whole forum.
+CREATE TABLE IF NOT EXISTS topic_reads (
+  user_id TEXT NOT NULL REFERENCES users ON DELETE CASCADE, channel_id TEXT NOT NULL REFERENCES channels ON DELETE CASCADE,
+  topic_id TEXT NOT NULL, last_read TEXT NOT NULL, PRIMARY KEY (user_id, channel_id, topic_id)
+);
 `);
 
 const cache = new Map();

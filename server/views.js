@@ -2,7 +2,7 @@
 import { reach } from './reach.js';
 import { all, get } from './db.js';
 import { P, channelPerms, memberContext } from './perms.js';
-import { publicSettings } from './settings.js';
+import { publicSettings, settings } from './settings.js';
 import { presence, voiceIn } from './gateway.js';
 import { appUpdate } from './update.js';
 import { VERSION } from './version.js';
@@ -53,6 +53,7 @@ export function guild(guildId, userId, memberList = members(guildId)) {
     channels: visible.map(({ row: c, perms }) => ({
       id: c.id, guildId, type: c.type, name: c.name, topic: c.topic, parentId: c.parent_id, position: c.position,
       slowmode: c.slowmode, openHistory: !!c.open_history, ownerId: c.owner_id, perms, ...reads.get(c.id),
+      ...(c.type === 'forum' && { rules: settings.forum.own[c.id] ?? settings.forum.all }),
       overwrites: overwrites.filter((o) => o.channel_id === c.id).map((o) => ({ roleId: o.role_id, allow: o.allow, deny: o.deny })),
     })),
     members: memberList,
@@ -128,7 +129,7 @@ export function messages(rows) {
     const byEmoji = new Map();
     for (const x of reactions.get(r.id) ?? []) byEmoji.has(x.emoji) ? byEmoji.get(x.emoji).push(x.userId) : byEmoji.set(x.emoji, [x.userId]);
     return {
-      id: r.id, channelId: r.channel_id, type: r.type, author: author(r.author_id), sealed: sealed(r),
+      id: r.id, channelId: r.channel_id, ...(r.topic_id && { topicId: r.topic_id }), type: r.type, author: author(r.author_id), sealed: sealed(r),
       created: r.created, edited: r.edited, pinned: !!r.pinned, everyone: !!r.everyone,
       replyTo: r.reply_to ? replies.get(r.reply_to) ?? { id: r.reply_to, deleted: true } : null,
       attachments: files.get(r.id) ?? [], reactions: [...byEmoji].map(([emoji, users]) => ({ emoji, users })),
