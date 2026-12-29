@@ -1,7 +1,7 @@
 // Member list, profile cards and moderation.
 import { tr } from './i18n.js';
-import { api, attempt, colorIn, guild, go, memberOf, nameIn, prefs, relation, setPrefs, state, toast, update } from './store.js';
-import { Avatar, Dialog, Field, Form, Icon, closeModal, confirm, copy, html, openMenu, openModal, STATUS_LABEL, useEffect, useState, when } from './ui.js';
+import { api, attempt, colorIn, guild, go, memberOf, nameIn, prefs, relation, setPrefs, state, toast, togglePeople, update } from './store.js';
+import { Avatar, Dialog, Field, Form, Icon, IconButton, closeModal, confirm, copy, html, openMenu, openModal, STATUS_LABEL, useEffect, useState, when } from './ui.js';
 import { applyOutput, call } from './voice.js';
 import { P } from './perms.js';
 import { BanPerson, LEVEL, RANK, level } from './staff.js';
@@ -98,25 +98,36 @@ function memberMenuInDialog(e, u, g) {
   setTimeout(() => { state.menu = { x, y, items: memberItems(u, g).slice(1).filter((i) => i === null || i) }; update(); });
 }
 
+/* ---------- the column on the right ---------- */
+
+const people = new Intl.Collator();
+/** Everyone in the community, or in all of the person's communities on the friends page: the pseudonym and the rank, nothing else. */
 export function MemberList() {
-  const g = guild(), c = state.dms.get(state.channelId);
-  const row = (u) => html`<li key=${u.id}><button type="button" class=${`person ${u.status === 'offline' ? 'off' : ''}`} onClick=${(e) => openProfile(e, u, g)} onContextMenu=${(e) => memberMenu(e, u, g)}>
-    <${Avatar} user=${u} size=${32} status /><span><b style=${{ color: colorIn(g, u.id) }}>${nameIn(g, u)}${g?.ownerId === u.id && html` <${Icon} name="crown" size=${13} />`}${u.rank && html` <span title=${tr(RANK[u.rank])}><${Icon} name="shield" size=${13} /></span>`}</b>
-    ${(u.customStatus || inVoiceName(u)) && html`<small>${u.customStatus || inVoiceName(u)}</small>`}</span></button></li>`;
-  const inVoiceName = (u) => { const v = state.voice.get(u.id); const ch = v && g?.channels.find((x) => x.id === v.channelId); return ch && tr`In ${ch.name}`; };
-  const byName = (a, b) => nameIn(g, a).localeCompare(nameIn(g, b));
-  const section = (name, users) => users.length > 0 && html`<h3>${name} · ${users.length}</h3><ul>${users.sort(byName).map(row)}</ul>`;
-  if (!g) return html`<aside class="side members" aria-label="People">${section(tr('In this group'), (c?.recipients ?? []).map((u) => state.users.get(u.id)))}</aside>`;
+  const g = guild(), c = state.dms.get(state.channelId), rank = (u) => LEVEL[u.rank ?? ''];
+  const row = (u) => html`<li key=${u.id}><button type="button" class=${`person ${u.status === 'offline' ? 'off' : 'here'}`} onClick=${(e) => openProfile(e, u, g)} onContextMenu=${(e) => memberMenu(e, u, g)}>
+    <${Avatar} user=${u} size=${32} status /><span><b style=${{ color: colorIn(g, u.id) }}>${nameIn(g, u)}</b><small class=${`rank ${u.rank ?? ''}`}>${tr(RANK[u.rank ?? ''])}</small></span></button></li>`;
+  const section = (name, users) => {
+    const sorted = users.sort((a, b) => rank(b) - rank(a) || people.compare(nameIn(g, a), nameIn(g, b)));
+    return users.length > 0 && html`<h3>${name} · ${users.length}</h3><ul>${sorted.slice(0, 300).map(row)}</ul>`;
+  };
+  const isHere = (u) => u.status !== 'offline', user = (u) => state.users.get(u.id) ?? u;
+  if (!g) {
+    const all = c ? c.recipients : [...new Map([...state.guilds.values()].flatMap((x) => x.members.map((m) => [m.user.id, m.user]))).values()], known = all.map(user);
+    return html`<aside class="side members" aria-label="Members">${section(tr('Online'), known.filter(isHere))}${section(tr('Offline'), known.filter((u) => !isHere(u)))}</aside>`;
+  }
   const online = new Map([['', []]]), offline = [];
   for (const m of g.members) {
-    const u = state.users.get(m.user.id);
-    if (u.status === 'offline') { offline.push(u); continue; }
+    const u = user(m.user);
+    if (!isHere(u)) { offline.push(u); continue; }
     const r = g.roles.find((x) => x.hoist && m.roles.includes(x.id))?.id ?? '';
     online.has(r) ? online.get(r).push(u) : online.set(r, [u]);
   }
   return html`<aside class="side members" aria-label="Members">
     ${g.roles.filter((r) => online.has(r.id)).map((r) => section(r.name, online.get(r.id)))}
     ${section(tr('Online'), online.get(''))}
-    ${section(tr('Offline'), offline.length > 200 ? offline.slice(0, 200) : offline)}
+    ${section(tr('Offline'), offline)}
   </aside>`;
 }
+const listed = () => state.panel === 'members' && !state.search;
+export const MembersButton = () => html`<${IconButton} icon="users" label="Members" on=${listed()} onClick=${togglePeople} />`;
+export const SideMembers = () => listed() && html`<${MemberList} />`;

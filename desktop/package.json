@@ -18,6 +18,7 @@
     "files": [
       "main.js",
       "talk-key.js",
+      "watch.js",
       "updater.js",
       "release.js",
       "preload.cjs",

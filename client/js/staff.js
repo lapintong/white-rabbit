@@ -1,9 +1,10 @@
 // Running the server: for moderators, admins and the SuperAdmin.
 import { LANGUAGES, decimal, heard, locale, tr } from './i18n.js';
 import { VERSION } from './version.js';
-import { api, attempt, findChannel, state, toast } from './store.js';
+import { api, attempt, findChannel, go, state, toast } from './store.js';
 import { Avatar, Dialog, Field, Form, Icon, Toggle, closeModal, confirm, copy, html, openMenu, openModal, useEffect, useRef, useState, when } from './ui.js';
-import { Tabs } from './settings.js';
+import { ChannelDialog, ChannelSettings, Tabs } from './settings.js';
+import { P } from './perms.js';
 import { handOver, open } from './crypto.js';
 import { Message } from './chat.js';
 import { RATES, SIZES } from './share.js';
@@ -172,6 +173,31 @@ function Streaming() {
     <h3>Video codecs</h3><p class="muted">Each device picks the best of these that it can handle. New calls use the change.</p>
     ${Object.entries(CODECS).map(([k, label]) => html`<${Toggle} key=${k} label=${label} checked=${o.codecs.includes(k)} onChange=${(on) => put({ codecs: on ? [...o.codecs, k] : o.codecs.filter((c) => c !== k) })} />`)}
     <p class="muted">Calls are encrypted between people, so the server can't look inside. The White Rabbit apps follow these limits, but a modified app could ignore them.</p>`;
+}
+/* ---------- forums ---------- */
+
+const FORUM_RULES = { topics: 'Start topics', replies: 'Reply', files: 'Attach files', moderate: 'Pin, lock, move and delete posts of others', boards: 'Add, change and delete boards' };
+const RANKS_NEEDED = ['Everyone the roles allow', 'Moderators and above', 'Admins and above', 'Only the SuperAdmin'];
+const ForumRules = ({ rules, onChange }) => html`<div class="rules">${Object.entries(FORUM_RULES).map(([k, label]) => html`<label key=${k}><span>${tr(label)}</span>${pick(RANKS_NEEDED.map((r, i) => [i, tr(r)]), rules[k], (v) => onChange({ ...rules, [k]: Number(v) }))}</label>`)}</div>`;
+function AddForum() {
+  const list = [...state.guilds.values()].filter((g) => g.perms & P.MANAGE_CHANNELS);
+  if (!list.length) return html`<p class="muted">Join or create a community first, then you can add a forum to it.</p>`;
+  const open = (g) => { closeModal(); openModal(ChannelDialog, { g, kind: 'forum' }); };
+  return html`<footer><button type="button" class="btn" onClick=${(e) => (list.length === 1 ? open(list[0]) : openMenu(e, list.map((g) => [g.name, () => open(g)])))}><${Icon} name="plus" size=${17} /> Add a forum</button></footer>`;
+}
+function Forums() {
+  const [s, save] = useSettings();
+  if (!s) return html`<p>Loading…</p>`;
+  const { all, own } = s.settings.forum, put = (forum) => attempt(save({ forum: { all, own, ...forum } }));
+  return html`<p>People need the permission from their roles in the community, and the rank you choose here. Moderators and admins are the ranks under People.</p>
+    <h3>In all forums</h3><${ForumRules} rules=${all} onChange=${(rules) => put({ all: rules })} />
+    <h3>Forums on this server</h3>${!s.forums.length && html`<p class="muted">There is no forum yet.</p>`}
+    <ul class="forums">${s.forums.map((f) => { const c = findChannel(f.id), rules = own[f.id]; return html`<li key=${f.id}><div class="forum-row"><${Icon} name="forum" /><span><b>${f.name}</b><small>${f.community} · ${f.topics === 1 ? tr('1 topic') : tr`${f.topics} topics`} · ${f.posts === 1 ? tr('1 post') : tr`${f.posts} posts`}</small></span>
+        ${c && html`<button type="button" class="btn quiet" onClick=${() => { closeModal(); go(c.guildId, c.id); }}>Open</button>`}${c && c.perms & P.MANAGE_ROLES ? html`<button type="button" class="btn quiet" onClick=${() => openModal(ChannelSettings, { id: c.id })}>Settings and roles</button>` : null}</div>
+      <${Toggle} label="Its own rules" hint="Off, it follows the rules for all forums." checked=${!!rules} onChange=${(on) => { const next = { ...own }; if (on) next[f.id] = all; else delete next[f.id]; put({ own: next }); }} />
+      ${rules && html`<${ForumRules} rules=${rules} onChange=${(r) => put({ own: { ...own, [f.id]: r } })} />`}</li>`; })}</ul>
+    <${AddForum} />
+    <h3>Who can read</h3><p class="muted">Posts are end-to-end encrypted, so the people who can see a forum are the ones who get its keys. That is set by role under “Settings and roles”. Even you only read forums that you can see. The server knows the names of boards, who posts and when, and what is pinned or locked.</p>`;
 }
 function Network() {
   const [s, save, setS] = useSettings();
@@ -415,4 +441,4 @@ function Address() {
 export const waitingCount = () => (state.staff ? state.staff.requests + state.staff.reports : 0);
 export const StaffDialog = ({ open: first }) => html`<${Tabs} title=${tr`Run ${state.config.name}`} huge first=${first} note=${tr`Server version ${state.staff?.version ?? tr('unknown')} · App version ${VERSION}`} tabs=${[
   ['Requests', Requests, state.staff?.requests], ['Reports', Reports, state.staff?.reports], level() >= 2 && ['People', People], ['Bans', Bans], level() >= 2 && ['Audit log', Log],
-  level() === 3 && ['Address', Address], level() === 3 && ['Server check', ServerCheck], level() === 3 && ['General', General], level() === 3 && ['Streaming', Streaming], level() === 3 && ['Network', Network], level() === 3 && ['Updates', ServerUpdate]]} />`;
+  level() === 3 && ['Address', Address], level() === 3 && ['Server check', ServerCheck], level() === 3 && ['General', General], level() === 3 && ['Forum', Forums], level() === 3 && ['Streaming', Streaming], level() === 3 && ['Network', Network], level() === 3 && ['Updates', ServerUpdate]]} />`;

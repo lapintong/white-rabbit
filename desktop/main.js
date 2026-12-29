@@ -1,6 +1,6 @@
 // The desktop app. It runs its own copy of the client and only exchanges data with the chosen servers,
 // so a server can't change the code that handles your keys. All servers stay connected, each in a view of its own.
-import { BaseWindow, BrowserWindow, Menu, WebContentsView, app, desktopCapturer, dialog, ipcMain, net, protocol, session, shell } from 'electron';
+import { BaseWindow, BrowserWindow, Menu, WebContentsView, app, desktopCapturer, dialog, ipcMain, net, protocol, screen, session, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import tls from 'node:tls';
@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { choose, heard, language, setLanguage, tr } from './client/js/i18n.js';
 import { forget, talkKey } from './talk-key.js';
 import { canUpdate, tidy, updateApp } from './updater.js';
+import { askWatch, closeWatch, isWatch, isWatchView, leaveWatch, placeWatch, watchFocused } from './watch.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const clientDir = path.join(here, 'client');
@@ -47,9 +48,12 @@ function load() {
 }
 const find = (address) => servers.find((s) => s.address === address);
 
+/** The room inside the window also changes without the window being resized: when the menu bar appears just after the start. */
 function fit() {
-  const [width, height] = win.getContentSize();
-  for (const view of win.contentView.children) view.setBounds({ x: 0, y: 0, width, height });
+  if (!win) return;
+  const { width, height } = win.contentView.getBounds();
+  for (const view of win.contentView.children) if (!isWatchView(view)) view.setBounds({ x: 0, y: 0, width, height });
+  placeWatch(shown());
 }
 function addView(url, server) {
   const view = new WebContentsView({ webPreferences: { preload: path.join(here, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false,
@@ -58,12 +62,13 @@ function addView(url, server) {
   view.setBackgroundColor('#11201f');
   win.contentView.addChildView(view);
   view.webContents.on('page-title-updated', () => title());
-  for (const gone of ['did-navigate', 'destroyed', 'render-process-gone']) view.webContents.on(gone, () => forget(view.webContents));
+  for (const gone of ['did-navigate', 'destroyed', 'render-process-gone']) view.webContents.on(gone, () => { forget(view.webContents); leaveWatch(view); });
   view.webContents.loadURL(url);
   return view;
 }
 function removeView(view) {
   if (!view) return;
+  leaveWatch(view);
   if (win) win.contentView.removeChildView(view);
   view.webContents.close();
 }
@@ -79,14 +84,18 @@ function show(address) {
   else setup ??= addView('app://setup/setup.html');
   fit();
   for (const s of servers) s.view.setVisible(!setup && s.address === active);
+  placeWatch(shown());
   shown().webContents.focus();
   title();
   tell();
 }
 function open() {
-  win = new BaseWindow({ width: 1280, height: 820, minWidth: 380, minHeight: 480, backgroundColor: '#11201f', title: 'White Rabbit', icon: path.join(here, 'icon.png') });
+  const room = screen.getPrimaryDisplay().workAreaSize; // a small screen gets a window that fits on it
+  win = new BaseWindow({ width: Math.min(1280, room.width), height: Math.min(820, room.height), minWidth: 380, minHeight: 480, backgroundColor: '#11201f', title: 'White Rabbit', icon: path.join(here, 'icon.png') });
   win.on('resize', fit);
-  win.on('focus', () => shown()?.webContents.focus());
+  win.contentView.on('bounds-changed', fit);
+  win.on('focus', () => { if (!watchFocused()) shown()?.webContents.focus(); });
+  win.on('close', closeWatch);
   win.on('closed', () => {
     win = null;
     for (const s of servers) { removeView(s.view); Object.assign(s, { view: null, report: null }); }
@@ -235,6 +244,7 @@ ipcMain.handle('update', (e, token) => {
   if (!s || typeof token !== 'string') return;
   updateApp(s.address, token, (state) => { for (const o of servers) o.view?.webContents.send('event', { type: 'update', state }); });
 });
+ipcMain.on('watch', (e, action, value) => { const s = from(e); if (s && win) askWatch(win, s.view, shown(), action, value); });
 ipcMain.on('look', (e, chosen) => {
   const s = from(e);
   if (!s || JSON.stringify(chosen)?.length > 200_000) return;
@@ -247,6 +257,7 @@ ipcMain.on('look', (e, chosen) => {
 /* ---------- start ---------- */
 
 app.on('web-contents-created', (_, contents) => {
+  if (isWatch(contents)) return; // watch.js has rules of its own
   contents.on('will-navigate', (e) => { if (!e.url.startsWith('app://')) e.preventDefault(); });
   contents.on('will-attach-webview', (e) => e.preventDefault());
   contents.setWindowOpenHandler(({ url }) => {
@@ -258,7 +269,8 @@ app.on('second-instance', () => { if (win?.isMinimized()) win.restore(); win?.fo
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 app.on('activate', () => { if (!win && app.isReady()) open(); });
 
-const zoom = (by) => { const c = shown()?.webContents; if (c) c.zoomLevel = by && c.zoomLevel + by; };
+const front = () => watchFocused() ?? shown()?.webContents;
+const zoom = (by) => { const c = front(); if (c) c.zoomLevel = by && c.zoomLevel + by; };
 
 const line = { type: 'separator' }, mac = process.platform === 'darwin';
 function menu() {
@@ -268,7 +280,7 @@ function menu() {
     { label: tr('Server'), submenu: [{ label: tr('Add a server…'), click: () => win && show(null) }, line, mac ? { role: 'close', label: tr('Close window') } : { role: 'quit', label: tr('Quit') }] },
     { role: 'editMenu', label: tr('Edit::menu'), submenu: [{ role: 'undo', label: tr('Undo') }, { role: 'redo', label: tr('Redo') }, line, { role: 'cut', label: tr('Cut') }, { role: 'copy', label: tr('Copy') }, { role: 'paste', label: tr('Paste') },
       { role: 'delete', label: tr('Delete') }, line, { role: 'selectAll', label: tr('Select all') }] },
-    { label: tr('View'), submenu: [{ label: tr('Reload'), accelerator: 'CmdOrCtrl+R', click: () => shown()?.webContents.reload() }, line,
+    { label: tr('View'), submenu: [{ label: tr('Reload'), accelerator: 'CmdOrCtrl+R', click: () => front()?.reload() }, line,
       { label: tr('Zoom in'), accelerator: 'CmdOrCtrl+Plus', click: () => zoom(0.5) }, { label: tr('Zoom out'), accelerator: 'CmdOrCtrl+-', click: () => zoom(-0.5) }, { label: tr('Actual size'), accelerator: 'CmdOrCtrl+0', click: () => zoom(0) }, line,
       { role: 'togglefullscreen', label: tr('Full screen') }] },
   ]));

@@ -372,7 +372,7 @@ async function openOne(m, isReply) {
     try {
       content = await unseal('message', m.channelId, m.author.id, m.id, m.created, m.sealed);
       // What the server says about a message has to agree with what its author sealed inside.
-      if ((content.edits ?? null) !== (m.edited ? m.id : null) || (!isReply && (content.replyTo ?? null) !== (m.replyTo?.id ?? null))) throw new Error('Mismatch');
+      if ((content.edits ?? null) !== (m.edited ? m.id : null) || (!isReply && ((content.replyTo ?? null) !== (m.replyTo?.id ?? null) || (content.topic ?? null) !== (m.topicId && m.topicId !== m.id ? m.topicId : null)))) throw new Error('Mismatch');
       opened.set(key, content);
     } catch (e) {
       const unknown = [mx.DecryptionErrorCode.UnknownSenderDevice, mx.DecryptionErrorCode.UnsignedSenderDevice].includes(e.code);
@@ -382,7 +382,7 @@ async function openOne(m, isReply) {
         : e.code === mx.DecryptionErrorCode.SenderIdentityVerificationViolation ? 'changed' : 'broken';
     }
   }
-  return { ...m, locked, content: typeof content?.body === 'string' ? content.body : '', attachments: Array.isArray(content?.files) ? content.files : [] };
+  return { ...m, locked, ...(typeof content?.title === 'string' && { title: content.title.slice(0, 120) }), content: typeof content?.body === 'string' ? content.body : '', attachments: Array.isArray(content?.files) ? content.files : [] };
 }
 export async function open(m) {
   const out = await openOne(m);

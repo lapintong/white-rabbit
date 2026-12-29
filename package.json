@@ -13,7 +13,7 @@
     "test": "node --disable-warning=ExperimentalWarning --test test/api.test.js test/gate.test.js test/language.test.js test/look.test.js test/manage.test.js test/steady.test.js test/update.test.js",
     "test:desktop": "node test/desktop.js",
     "package:server": "node scripts/package-server.js",
-    "test:e2e": "node --disable-warning=ExperimentalWarning test/e2e.js"
+    "test:e2e": "node --disable-warning=ExperimentalWarning test/e2e.js && node --disable-warning=ExperimentalWarning test/forum.js"
   },
   "dependencies": {
     "ws": "^8.23.4"

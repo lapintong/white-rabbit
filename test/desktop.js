@@ -4,6 +4,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,12 +18,21 @@ async function serve(name, more = {}) {
   servers.push(server);
   return new Promise((r) => { let out = ''; server.stdout.on('data', (d) => { out += d; const m = /https?:\/\/localhost:\d+\/owner\/\S+/.exec(out); if (m) r(m[0]); }); });
 }
+// A small stand-in for w2g.tv. It has a link of its own, one to elsewhere, a popup and a video that wants the whole screen.
+const site = http.createServer((q, r) => {
+  asked.push(q.headers['user-agent']);
+  if (q.url === '/away') return r.writeHead(302, { location: 'https://elsewhere.invalid/' }).end();
+  r.setHeader('content-type', 'text/html');
+  r.end(`<!doctype html><title>${q.url}</title><h1>${q.url}</h1><a href="/room/?r=abc">room</a><br><a id="out" href="https://elsewhere.invalid/x">out</a><br><a id="tab" href="/tab" target="_blank">tab</a><br><button onclick="document.body.requestFullscreen()">full</button>`);
+}), asked = [];
+await new Promise((r) => site.listen(0, '127.0.0.1', r));
+const watchUrl = `http://127.0.0.1:${site.address().port}/en/`;
 const [setup, second] = await Promise.all([serve('Burrow'), serve('Warren')]);
 const at = (link) => `app://localhost--${new URL(link).port}`;
 // Test machines have no graphics card, so WebGL has to run in software there.
 const launch = () => _electron.launch({
   executablePath: createRequire(path.join(desktop, 'package.json'))('electron'), args: [...(process.env.CI || process.getuid?.() === 0 ? ['--no-sandbox'] : []), '--use-fake-device-for-media-stream', '--enable-unsafe-swiftshader', desktop],
-  env: { ...process.env, WHITE_RABBIT_DATA: path.join(tmp, 'profile') }, timeout: 60_000,
+  env: { ...process.env, WHITE_RABBIT_DATA: path.join(tmp, 'profile'), WHITE_RABBIT_WATCH: watchUrl }, timeout: 60_000,
 });
 const errors = [];
 const windowAt = async (app, prefix) => {
@@ -37,6 +47,14 @@ let app;
 try {
   app = await launch();
   let page = await windowAt(app, 'app://setup');
+  /** The page reaches exactly to the lower edge of the window, also when nobody has resized it yet. */
+  const fits = async (p) => {
+    await p.waitForTimeout(1000);
+    const [room, view] = await app.evaluate(({ BaseWindow }) => { const c = BaseWindow.getAllWindows()[0].contentView; return [c.getBounds(), c.children.find((v) => v.getVisible()).getBounds()]; });
+    assert.deepEqual([view.width, view.height], [room.width, room.height], 'the bottom is not cut off');
+    assert.ok(await app.evaluate(({ BaseWindow, screen }) => { const b = BaseWindow.getAllWindows()[0].getBounds(), a = screen.getPrimaryDisplay().workAreaSize; return b.width <= a.width && b.height <= a.height; }), 'the window fits on the screen');
+  };
+  await fits(page);
   const connect = async (address) => { await page.getByLabel('Server address').fill(address); await page.getByRole('button', { name: 'Connect' }).click(); };
   await connect('http://example.com');
   await page.getByText('only connects to encrypted').waitFor();
@@ -81,6 +99,59 @@ try {
   await page.locator('.tile video').waitFor({ timeout: 30_000 });
   await page.waitForFunction(() => document.querySelector('.tile video').videoWidth > 0);
   if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'desktop.png') });
+
+  // Watch2Gether is a browser of its own over the middle of the page.
+  await page.evaluate(async () => { const { api, state } = await import('/js/store.js'); await api('POST', `/guilds/${state.guildId}/channels`, { type: 'watch', name: 'Watch2Gether' }); });
+  await page.locator('.chan button', { hasText: 'Watch2Gether' }).click();
+  await page.getByText("This website isn't part of White Rabbit").waitFor();
+  assert.equal(asked.length, 0, 'nothing is loaded before the warning is accepted');
+  if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'watch-warning.png') });
+  await page.getByRole('button', { name: 'Open Watch2Gether' }).click();
+  const film = await windowAt(app, watchUrl);
+  const until = async (what, fn) => { for (let i = 0; i < 50; i++) { if (await fn()) return; await new Promise((r) => setTimeout(r, 100)); } assert.fail(what); };
+  await app.evaluate(({ shell }) => { global.opened = []; shell.openExternal = async (u) => { global.opened.push(u); }; });
+  const frame = () => app.evaluate(({ BaseWindow }, u) => { const v = BaseWindow.getAllWindows()[0].contentView.children.find((x) => x.webContents.getURL().startsWith(u)); return v && { ...v.getBounds(), visible: v.getVisible() }; }, new URL(watchUrl).origin);
+  const place = () => page.locator('.watch-room').evaluate((el) => { const r = el.getBoundingClientRect(), n = Math.round; return { x: n(r.x), y: n(r.y), width: n(r.width), height: n(r.height), visible: true }; });
+  const inPlace = () => until('the site is in its place', async () => JSON.stringify(await frame()) === JSON.stringify(await place()));
+  await inPlace();
+  assert.doesNotMatch(asked[0], /electron|rabbit/i);
+  assert.equal(await film.evaluate(() => typeof window.whiteRabbit + typeof require), 'undefinedundefined');
+  assert.equal(await film.evaluate(() => navigator.mediaDevices.getUserMedia({ audio: true }).then(() => 'heard', (e) => e.name)), 'NotAllowedError');
+  await page.getByRole('button', { name: 'Members', exact: true }).click();
+  await inPlace();
+  await film.getByRole('link', { name: 'room' }).click();
+  await until('the address follows', async () => /room\/\?r=abc$/.test(await page.getByLabel('Address of the page or room').inputValue()));
+  await film.locator('#tab').click();
+  await film.waitForURL('**/tab');
+  await film.evaluate(() => { location.href = '/away'; });
+  await page.waitForTimeout(300);
+  await film.evaluate(() => { location.href = 'https://elsewhere.invalid/x'; });
+  await page.waitForTimeout(300);
+  assert.equal(new URL(film.url()).origin, new URL(watchUrl).origin, 'other websites stay out');
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await film.waitForURL('**/room/?r=abc');
+  await page.getByLabel('Address of the page or room').fill('https://elsewhere.invalid/');
+  await page.getByLabel('Address of the page or room').press('Enter');
+  await page.getByText('Only pages of w2g.tv open here').waitFor();
+  // The app's own menus and dialogs would be behind it, so it makes room for them.
+  await page.locator('.guild-name').click();
+  await until('hidden behind a menu', async () => !(await frame()).visible);
+  await page.keyboard.press('Escape');
+  await inPlace();
+  await film.getByRole('button', { name: 'full' }).click();
+  await until('a video fills the window', async () => { const f = await frame(), w = await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].contentView.getBounds()); return f.x === 0 && f.y === 0 && f.height === w.height; });
+  await film.evaluate(() => document.exitFullscreen());
+  await inPlace();
+  await page.locator('.chan button', { hasText: 'Welcome' }).first().click();
+  await until('hidden in other channels', async () => !(await frame()).visible);
+  await page.getByText('Watch2Gether is open').waitFor();
+  if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'watch-behind.png') });
+  await page.getByText('Watch2Gether is open').click();
+  await inPlace();
+  await page.locator('.watch-bar').getByRole('button', { name: 'Close Watch2Gether' }).click();
+  await until('closed', async () => !(await frame()));
+  await page.locator('.chan button', { hasText: 'Welcome' }).last().click();
+  await page.locator('.tile video').waitFor();
 
   // A second server, next to the first. Each page keeps running, and both show the whole list.
   await page.locator('.tile-btn.add').click();
@@ -235,6 +306,7 @@ try {
   process.exitCode = 1;
 } finally {
   await app?.close().catch(() => {});
+  site.close();
   await Promise.all(servers.map((s) => new Promise((r) => { s.on('exit', r); s.kill(); })));
   fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 });
 }
