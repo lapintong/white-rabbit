@@ -27,6 +27,8 @@ const site = http.createServer((q, r) => {
 }), asked = [];
 await new Promise((r) => site.listen(0, '127.0.0.1', r));
 const watchUrl = `http://127.0.0.1:${site.address().port}/en/`;
+// A call into the app has no time limit of its own, so a hanging app would hold this up for ever.
+const last = setTimeout(() => { console.error('the app hangs'); app?.process().kill('SIGKILL'); for (const s of servers) s.kill(); setTimeout(() => process.exit(1), 1000); }, 240_000);
 const [setup, second] = await Promise.all([serve('Burrow'), serve('Warren')]);
 const at = (link) => `app://localhost--${new URL(link).port}`;
 // Test machines have no graphics card, so WebGL has to run in software there.
@@ -143,7 +145,9 @@ try {
   await film.getByRole('button', { name: 'full' }).click();
   await until('a video fills the window', async () => { const f = await frame(), w = await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].contentView.getBounds()); return f.x === 0 && f.y === 0 && f.height === w.height; });
   console.log('- back from full screen');
-  await film.evaluate(() => document.exitFullscreen());
+  await film.evaluate(() => { document.exitFullscreen(); });
+  await film.waitForFunction(() => !document.fullscreenElement);
+  console.log('- out of full screen');
   await inPlace();
   await page.locator('.chan button', { hasText: 'Welcome' }).first().click();
   await until('hidden in other channels', async () => !(await frame()).visible);
@@ -313,6 +317,7 @@ try {
   await app?.close().catch(() => {});
   clearTimeout(stuck);
   site.close();
+  clearTimeout(last);
   await Promise.all(servers.map((s) => new Promise((r) => { s.on('exit', r); s.kill(); })));
   fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 });
 }

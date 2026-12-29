@@ -46,7 +46,7 @@ export function placeWatch(shown) {
 export const isWatchView = (v) => v === view;
 export const watchFocused = () => (view?.getVisible() && view.webContents.isFocused() ? view.webContents : null);
 
-/** The whole screen for a video. macOS would move the window to a space of its own, and ignores calls until that animation ends, so there it's the plain kind. */
+/** The whole screen for a video. Electron would do it by itself, which gets in the way of this (disableHtmlFullscreenWindowResize). macOS would move the window to a space of its own, and ignores calls until that animation ends, so there it's the plain kind. */
 function screen(on) {
   if (win.isDestroyed() || (on ? win.isFullScreen() : !wide)) return;
   wide = on;
@@ -56,7 +56,7 @@ function open(window, by, shown) {
   if (view) closeWatch();
   if (!prepared) { prepare(); prepared = true; }
   win = window; owner = by; failed = ''; frame = null; full = false;
-  view = new WebContentsView({ webPreferences: { session: store(), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false } });
+  view = new WebContentsView({ webPreferences: { session: store(), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false, disableHtmlFullscreenWindowResize: true } });
   const c = view.webContents, mine = view;
   view.setBackgroundColor('#ffffff');
   view.setVisible(false);
