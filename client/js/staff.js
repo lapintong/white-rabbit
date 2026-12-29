@@ -176,7 +176,7 @@ function Streaming() {
 }
 /* ---------- forums ---------- */
 
-const FORUM_RULES = { topics: 'Start topics', replies: 'Reply', files: 'Attach files', moderate: 'Pin, lock, move and delete posts of others', boards: 'Add, change and delete boards' };
+const FORUM_RULES = { topics: 'Start topics', replies: 'Reply', files: 'Attach files', moderate: 'Pin, lock, move and delete posts of others', boards: 'Set up the forum: banner, levels, titles and sections' };
 const RANKS_NEEDED = ['Everyone the roles allow', 'Moderators and above', 'Admins and above', 'Only the SuperAdmin'];
 const ForumRules = ({ rules, onChange }) => html`<div class="rules">${Object.entries(FORUM_RULES).map(([k, label]) => html`<label key=${k}><span>${tr(label)}</span>${pick(RANKS_NEEDED.map((r, i) => [i, tr(r)]), rules[k], (v) => onChange({ ...rules, [k]: Number(v) }))}</label>`)}</div>`;
 function AddForum() {
@@ -197,7 +197,7 @@ function Forums() {
       <${Toggle} label="Its own rules" hint="Off, it follows the rules for all forums." checked=${!!rules} onChange=${(on) => { const next = { ...own }; if (on) next[f.id] = all; else delete next[f.id]; put({ own: next }); }} />
       ${rules && html`<${ForumRules} rules=${rules} onChange=${(r) => put({ own: { ...own, [f.id]: r } })} />`}</li>`; })}</ul>
     <${AddForum} />
-    <h3>Who can read</h3><p class="muted">Posts are end-to-end encrypted, so the people who can see a forum are the ones who get its keys. That is set by role under “Settings and roles”. Even you only read forums that you can see. The server knows the names of boards, who posts and when, and what is pinned or locked.</p>`;
+    <h3>Who can read</h3><p class="muted">Posts are end-to-end encrypted, so the people who can see a forum are the ones who get its keys. That is set by role under “Settings and roles”. Even you only read forums that you can see. The server knows the banner, the names of sections and how titles look, who posts and when, and what is pinned or locked.</p>`;
 }
 function Network() {
   const [s, save, setS] = useSettings();

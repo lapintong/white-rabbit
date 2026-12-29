@@ -99,7 +99,7 @@ export function ChannelDialog({ g, parentId = null, category, kind: first = 'tex
     closeModal();
     if (type !== 'category' && type !== 'voice') go(g.id, r.id);
   }}>${!category && html`<fieldset class="choice kinds"><legend>Type</legend>${kinds.map(([k, icon, say]) => html`<label><input type="radio" name="type" value=${k} checked=${k === kind} onChange=${() => choose(k)} /><${Icon} name=${icon} /> ${say()}</label>`)}</fieldset>
-      ${kind === 'forum' && html`<p class="muted">Boards with topics and replies, end-to-end encrypted like messages.</p>`}${kind === 'watch' && html`<p class="muted">Shows the website w2g.tv, where people watch videos together. It isn't part of White Rabbit, so everyone is warned before it opens.</p>`}`}
+      ${kind === 'forum' && html`<p class="muted">Categories with topics and replies, end-to-end encrypted like messages.</p>`}${kind === 'watch' && html`<p class="muted">Shows the website w2g.tv, where people watch videos together. It isn't part of White Rabbit, so everyone is warned before it opens.</p>`}`}
     <${Field} label="Name"><input ref=${name} name="name" required maxlength="60" autofocus defaultValue=${given(first)} /><//>
     ${!category && kind === 'forum' && html`<label class="toggle"><span>New members can read earlier posts<small>Covers posts written while this is on. Someone who has them must be online to pass on the keys. You can change it later.</small></span><input type="checkbox" role="switch" name="history" /></label>`}
     <label class="toggle"><span>Private<small>Only roles you add in its permissions can see it.</small></span><input type="checkbox" role="switch" name="private" /></label><//><//>`;
@@ -330,7 +330,7 @@ function ChannelOverview({ c }) {
     <${Field} label="Slow mode" hint=${forum ? tr('How long each person waits between posts.') : tr('How long each person waits between messages.')}><select name="slowmode">${[[0, tr('Off')], [5, tr('5 seconds')], [10, tr('10 seconds')], [30, tr('30 seconds')], [60, tr('1 minute')], [300, tr('5 minutes')], [3600, tr('1 hour')]].map(([v, l]) => html`<option value=${v} selected=${v === c.slowmode}>${l}</option>`)}</select><//>
     <label class="toggle"><span>${forum ? tr('New members can read earlier posts') : tr('New members can read earlier messages')}<small>${forum ? tr('Covers posts written while this is on. Someone who has them must be online to pass on the keys.') : tr('Covers messages sent while this is on. Someone who has them must be online to pass on the keys.')}</small></span><input type="checkbox" role="switch" name="history" defaultChecked=${c.openHistory} /></label>`}<//>`;
 }
-const FORUM_LABELS = { VIEW: 'See the forum and read it', SEND: 'Reply', THREADS: 'Start topics', MANAGE_MESSAGES: 'Moderate: pin, lock, move and delete', MANAGE_CHANNELS: 'Manage boards and this forum' };
+const FORUM_LABELS = { VIEW: 'See the forum and read it', SEND: 'Reply', THREADS: 'Start topics', MANAGE_MESSAGES: 'Moderate: pin, lock, move and delete', MANAGE_CHANNELS: 'Manage sections and this forum' };
 function ChannelPermissions({ c }) {
   const g = state.guilds.get(c.guildId), [roleId, setRole] = useState(g.id);
   const o = c.overwrites.find((x) => x.roleId === roleId) ?? { allow: 0, deny: 0 }, role = g.roles.find((r) => r.id === roleId);

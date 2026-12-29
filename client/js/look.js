@@ -99,6 +99,13 @@ export function shades({ ground, panel, accent }, layout) {
   };
 }
 
+/** A color that an admin chose for a title in everyone's app. It is moved toward black or white until it can be read on `on`,
+ *  or on the panels of this person's look. */
+export function titleColor(color, on, look, mode, layout = look.layout) {
+  const backs = on ? [on] : [shades(look[mode], layout)['--side']];
+  return readable(color ?? clearer(backs[0], '#000000', '#ffffff'), clearer(backs[0], '#000000', '#ffffff'), backs, 3);
+}
+
 /* ---------- background patterns ---------- */
 
 const picture = (svg) => `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;

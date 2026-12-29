@@ -71,23 +71,24 @@ try {
   assert.equal(await ada.getByLabel('Name', { exact: true }).inputValue(), 'Forum');
   await shot(ada, 'forum-create');
   await ada.getByRole('button', { name: 'Create', exact: true }).click();
-  await ada.getByRole('button', { name: 'General', exact: true }).waitFor();
-  await ada.getByRole('button', { name: 'Add a board' }).click();
+  await ada.locator('.forum-group').getByRole('button', { name: 'General', exact: true }).waitFor();
+  await ada.locator('.forum-list .topic', { hasText: 'Discussion' }).waitFor();
+  await ada.getByRole('button', { name: 'Add category' }).click();
   await ada.locator('dialog input[name=name]').fill('Announcements');
   await ada.getByLabel('Description').fill('News from the people who run this place');
-  await ada.getByLabel(/Only moderators start topics/).check();
+  await ada.getByLabel('Who starts topics here').selectOption('staff');
   await ada.getByRole('button', { name: 'Save', exact: true }).click();
   await ada.getByRole('button', { name: 'Actions for Announcements' }).click();
   await ada.getByRole('menuitem', { name: 'Move up' }).click();
-  await ada.waitForFunction(() => document.querySelector('.forum-list .topic').textContent === 'Announcements');
+  await ada.waitForFunction(() => document.querySelector('.forum-in .topic').textContent === 'Announcements');
 
   say('a topic with formatting, a file and replies');
   await chan(ben, 'Forum').click();
   await ben.locator('.topic', { hasText: 'Announcements' }).click();
-  await ben.getByText('Nobody has started a topic on this board.').waitFor();
+  await ben.getByText('Nobody has started a topic in this section.').waitFor();
   assert.equal(await ben.getByRole('button', { name: 'New topic' }).count(), 0);
   await ben.locator('.crumbs button').first().click();
-  await ben.locator('.topic', { hasText: 'General' }).click();
+  await ben.locator('.topic', { hasText: 'Discussion' }).click();
   await ben.getByRole('button', { name: 'New topic' }).click();
   await ben.getByLabel('Title').fill('Moonlight picnic plans');
   await text(ben).fill('Who brings the lantern?');
@@ -131,7 +132,7 @@ try {
   say('newcomers cannot read what was written before them');
   const dee = await join('Dee Laurent');
   await chan(dee, 'Forum').click();
-  await dee.locator('.topic', { hasText: 'General' }).click();
+  await dee.locator('.topic', { hasText: 'Discussion' }).click();
   await dee.locator('.topic', { hasText: 'A topic you can’t open' }).waitFor();
 
   say('moderation');
@@ -140,14 +141,14 @@ try {
   await ben.getByText('The topic is locked, so nobody can reply.').waitFor();
   assert.equal(await ben.getByRole('button', { name: 'Quote' }).count(), 0);
   await ada.getByRole('button', { name: 'Move', exact: true }).click();
-  await ada.getByLabel('Board').selectOption({ label: 'Announcements' });
+  await ada.getByLabel('Section').selectOption({ label: 'Announcements' });
   await ada.getByRole('dialog').getByRole('button', { name: 'Move', exact: true }).click();
   await ada.locator('.crumbs button', { hasText: 'Announcements' }).waitFor();
   await ada.getByRole('button', { name: 'Unlock', exact: true }).click();
   await text(ben).waitFor();
   await chi.evaluate(async () => {
     const { api, state, guild } = await import('/js/store.js'), { seal } = await import('/js/crypto.js'), c = guild().channels.find((x) => x.type === 'forum');
-    const { boards } = await api('GET', `/channels/${c.id}/forum`), board = boards.find((b) => b.name === 'General').id, post = (path, content, more) => seal(c, 'message', content).then((sealed) => api('POST', `/channels/${c.id}/${path}`, { sealed, attachments: [], mentions: {}, ...more }));
+    const { boards } = await api('GET', `/channels/${c.id}/forum`), board = boards.find((b) => b.name === 'Discussion').id, post = (path, content, more) => seal(c, 'message', content).then((sealed) => api('POST', `/channels/${c.id}/${path}`, { sealed, attachments: [], mentions: {}, ...more }));
     let last;
     for (let i = 1; i <= 27; i++) last = await post('topics', { title: `Carrot number ${i}`, body: 'Crunch' }, { board });
     for (let i = 1; i <= 24; i++) await post('messages', { topic: last.id, body: `Bite ${i}` }, { topic: last.id });
@@ -155,19 +156,19 @@ try {
 
   say('pages, unread marks and search');
   await ben.locator('.crumbs button').first().click();
-  await ben.locator('.forum-list .fresh .topic', { hasText: 'General' }).click();
+  await ben.locator('.forum-list .fresh .topic', { hasText: 'Discussion' }).click();
   await ben.locator('.topics li', { hasText: 'Carrot number 27' }).waitFor();
   assert.equal(await ben.locator('.topics li').count(), 25);
   await shot(ben, 'forum-topics');
   await ben.getByRole('button', { name: 'Page 2' }).first().click();
   await ben.locator('.topics li', { hasText: 'Carrot number 1' }).last().waitFor();
-  await ben.locator('.crumbs button').nth(1).click();
+  await ben.locator('.crumbs button').last().click();
   await ben.locator('.topic', { hasText: 'Carrot number 27' }).click();
   await post(ben, 'Bite 1').waitFor();
   await ben.getByRole('button', { name: 'Page 2' }).last().click();
   await post(ben, 'Bite 24').waitFor();
   assert.equal(await ben.locator('.post').count(), 5);
-  await ben.locator('.crumbs button').nth(1).click();
+  await ben.locator('.crumbs button').last().click();
   await ben.locator('.topics li:not(.fresh)', { hasText: 'Carrot number 27' }).waitFor();
   await ben.getByLabel('Search messages').fill('lantern');
   await ben.getByLabel('Search messages').press('Enter');
@@ -185,9 +186,78 @@ try {
   await ada.locator('.forums .rules label', { hasText: 'Start topics' }).locator('select').selectOption({ label: 'Moderators and above' });
   await shot(ada, 'forum-rules');
   await ada.keyboard.press('Escape');
-  await ben.locator('.topic', { hasText: 'General' }).click();
+  await ben.locator('.topic', { hasText: 'Discussion' }).click();
   await ben.locator('.topics').waitFor();
   assert.equal(await ben.getByRole('button', { name: 'New topic' }).count(), 0);
+
+  say('admins shape the forum: banner, levels and titles');
+  assert.equal(await ben.getByRole('button', { name: 'Customise forum' }).count(), 0);
+  await ada.locator('.crumbs button').first().click();
+  await ada.getByRole('button', { name: 'Customise forum' }).click();
+  await ada.getByText('This forum has no banner.').waitFor();
+  const picture = Buffer.from(await ada.evaluate(async () => {
+    const c = Object.assign(document.createElement('canvas'), { width: 3000, height: 900 }), p = c.getContext('2d'), sky = p.createLinearGradient(0, 0, 0, 900);
+    sky.addColorStop(0, '#1b1440'); sky.addColorStop(0.6, '#a8406b'); sky.addColorStop(1, '#ffb36b');
+    p.fillStyle = sky; p.fillRect(0, 0, 3000, 900); p.fillStyle = '#ffe9b8'; p.beginPath(); p.arc(2100, 420, 130, 0, 7); p.fill();
+    for (const [color, base, high] of [['#5a2a5c', 620, 190], ['#331a45', 730, 130], ['#170d29', 830, 90]]) { p.fillStyle = color; p.beginPath(); p.moveTo(0, 900); for (let x = 0; x <= 3000; x += 10) p.lineTo(x, base - high * (Math.sin(x / 310 + high) * 0.6 + Math.sin(x / 130) * 0.3)); p.lineTo(3000, 900); p.fill(); }
+    return [...new Uint8Array(await (await new Promise((r) => c.toBlob(r))).arrayBuffer())];
+  }));
+  const chooser = ada.waitForEvent('filechooser');
+  await ada.getByRole('button', { name: 'Choose a picture' }).click();
+  await (await chooser).setFiles({ name: 'holiday.png', mimeType: 'image/png', buffer: picture });
+  await ada.locator('canvas.banner-now').waitFor();
+  await ada.getByRole('button', { name: 'Slim' }).click();
+  await ada.getByLabel('Up or down').fill('0.8');
+  await shot(ada, 'forum-setup-banner');
+  await ada.getByRole('tab', { name: 'Levels' }).click();
+  await ada.getByLabel(/Levels above the topics/).selectOption('3');
+  await ada.getByLabel('Level 1: name', { exact: true }).fill('World');
+  await ada.getByLabel('Level 1: name for several').fill('Worlds');
+  await ada.getByLabel('topic: name', { exact: true }).fill('Quest');
+  await ada.getByLabel('topic: name for several').fill('Quests');
+  await shot(ada, 'forum-setup-levels');
+  await ada.getByRole('tab', { name: 'Titles' }).click();
+  await ada.getByLabel('Text size').selectOption('40');
+  await ada.getByLabel('Font', { exact: true }).selectOption('Texturina');
+  await ada.getByRole('button', { name: 'Center' }).click();
+  await ada.getByLabel('Titles to change').selectOption({ label: 'World' });
+  await ada.getByRole('button', { name: 'Capital letters' }).click();
+  await ada.getByLabel('Background').fill('#7a1f4b');
+  await shot(ada, 'forum-setup-titles');
+  await ada.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  await ben.locator('.crumbs button').first().click();
+  await ben.locator('.forum-banner').waitFor();
+  assert.deepEqual(await ben.locator('.forum-banner').evaluate((i) => i.decode().then(() => [i.naturalWidth, i.naturalHeight, i.clientWidth < 1200])), [1920, 320, true]);
+  assert.deepEqual(await ben.locator('.forum-head h2').evaluate((h) => { const s = getComputedStyle(h); return [s.fontSize, s.textAlign, s.fontFamily.includes('Texturina')]; }), ['40px', 'center', true]);
+  assert.equal(await ben.locator('.forum-group > header').last().evaluate((h) => getComputedStyle(h).backgroundColor), 'rgb(122, 31, 75)');
+  await ben.locator('.count small', { hasText: 'Quests' }).first().waitFor();
+
+  say('sections inside sections');
+  await ada.locator('.count small', { hasText: 'Quests' }).first().waitFor();
+  await ada.getByRole('button', { name: 'Actions for Discussion' }).click();
+  await ada.getByRole('menuitem', { name: 'Add section' }).click();
+  await ada.locator('dialog input[name=name]').fill('Recipes');
+  await ada.getByLabel(/A title style of its own/).check();
+  await ada.getByRole('button', { name: 'Italic' }).click();
+  await shot(ada, 'forum-section');
+  await ada.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  await ben.locator('.kids button', { hasText: 'Recipes' }).click();
+  await ben.locator('.crumbs button', { hasText: 'Discussion' }).waitFor();
+  assert.equal(await ben.locator('.forum-head h2').evaluate((h) => getComputedStyle(h).fontStyle), 'italic');
+  await ada.getByRole('button', { name: 'Actions for Announcements' }).click();
+  await ada.getByRole('menuitem', { name: 'Move into…' }).click();
+  await ada.getByLabel('Into').selectOption({ label: 'General' });
+  await ada.getByRole('dialog').getByRole('button', { name: 'Move' }).click();
+  await ada.locator('.forum-group .topic', { hasText: 'Announcements' }).waitFor();
+  await shot(ada, 'forum-levels');
+  await ada.getByRole('button', { name: 'Customise forum' }).click();
+  await ada.getByRole('tab', { name: 'Levels' }).click();
+  await ada.getByLabel(/Levels above the topics/).selectOption('2');
+  await ada.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  await ada.getByText('Some sections are deeper than that.').waitFor();
+  await ada.keyboard.press('Escape');
+  await ada.locator('.topic', { hasText: 'Announcements' }).click();
+  await ada.locator('.topic', { hasText: 'Moonlight picnic on Friday' }).click();
 
   say('a look of its own');
   await ada.getByRole('button', { name: 'Look of the forum' }).click();
@@ -228,7 +298,7 @@ try {
   say('French');
   await ada.evaluate(async () => (await import('/js/store.js')).setPrefs({ lang: 'fr' }));
   await chan(ada, 'Forum').click();
-  await ada.getByRole('button', { name: 'Ajouter une section' }).waitFor();
+  await ada.getByRole('button', { name: 'Personnaliser le forum' }).waitFor();
   await shot(ada, 'forum-french');
 
   say('nothing readable reaches the server');
