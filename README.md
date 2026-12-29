@@ -2,6 +2,8 @@
 
 Group chat you host yourself, with end-to-end encryption. Communities, channels, roles, threads, direct messages, voice, video and screen sharing, in the browser or in a desktop app.
 
+Website: [mylinuxbox.eu](https://mylinuxbox.eu/white-rabbit.html)
+
 ## Try it on your own computer
 
 Get a server download for your system, unpack it and start `start-server.cmd` (Windows) or `./start-server.sh` (Linux, Mac). Or, from this repository, with [Node.js](https://nodejs.org) 22.13 or newer:
