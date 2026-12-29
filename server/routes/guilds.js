@@ -70,7 +70,8 @@ route('PUT /api/guilds/:g/owner', ({ userId, params, body }) => {
 route('DELETE /api/guilds/:g', ({ userId, params }) => {
   if (!need(params.g, userId).owner) fail(403, 'Only the owner can delete the community.');
   const members = all('SELECT user_id FROM members WHERE guild_id = ?', params.g).map((m) => m.user_id);
-  const images = [get('SELECT icon FROM guilds WHERE id = ?', params.g).icon, ...all('SELECT id FROM emojis WHERE guild_id = ?', params.g).map((e) => e.id)];
+  const images = [get('SELECT icon FROM guilds WHERE id = ?', params.g).icon, ...all('SELECT id FROM emojis WHERE guild_id = ?', params.g).map((e) => e.id),
+    ...all('SELECT f.banner FROM forums f JOIN channels c ON c.id = f.channel_id WHERE c.guild_id = ?', params.g).map((f) => f.banner)];
   for (const c of all("SELECT id FROM channels WHERE guild_id = ? AND type = 'voice'", params.g)) for (const v of voiceIn(c.id)) leaveVoice(v.userId);
   tx(() => {
     run('DELETE FROM channels WHERE guild_id = ?', params.g);

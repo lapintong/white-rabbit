@@ -165,7 +165,7 @@ Whoever runs the server **can't** read messages or files. They **can** see:
 - the pseudonym and username of each account, who is in which community and channel, who writes when, and who is mentioned
 - the internet address each person connects from (White Rabbit doesn't store it)
 - who invited and who approved each account, which admins see too
-- names and topics of communities, channels and threads, names and descriptions of forum boards, profiles, avatars, logos and custom emoji
+- names and topics of communities, channels and threads, names and descriptions of forum sections, the banner of a forum and the names and style of its levels, profiles, avatars, logos and custom emoji
 - which forum topic a post belongs to, and which topics are pinned or locked, but not their titles
 - sounds that people add to the soundboard, with their names and who added them, but not who plays which sound in a call
 - which emoji people react with, which messages are pinned or replied to, and the size of files
@@ -250,15 +250,19 @@ Added sounds are **not end-to-end encrypted**: whoever runs the server can liste
 
 ## Forum
 
-A forum is a channel with boards, topics and replies, shown in the middle of the window. The SuperAdmin adds one under **Run (server) > Forum > Add a forum**, and people who may manage channels can also choose **Forum** when they create a channel. It can have any name, and a community can have several.
+A forum is a channel with sections, topics and posts, shown in the middle of the window. The SuperAdmin adds one under **Run (server) > Forum > Add a forum**, and people who may manage channels can also choose **Forum** when they create a channel. It can have any name, and a community can have several.
 
+- **Sections and levels.** A new forum has two levels above its topics: Category > Sub category > Topic > Post. Those who manage the forum can have 1 to 5 levels and give each of them, topics and posts another name, under **Customise forum > Levels**. The menu (three dots) beside a section adds one inside it, changes it, moves it up, down or into another one, and deletes it. For every section you choose who starts topics there: everyone, only moderators, or nobody, for one that only holds other sections. Topics are never deleted along with a section, they move to another one.
+- **Banner.** **Customise forum > Banner** puts a picture at the top of the forum. Choose a shape, zoom, and drag the picture to the part you want. It is cut and made smaller on your device, and fits every window.
+- **Titles.** **Customise forum > Titles** sets the font, size, bold, italic, underline, strikethrough, capital letters, alignment, letter spacing, text color and background for the name of the forum, for each level and for topics. A single section can have a style of its own: choose **Change** in its menu. Everyone sees these, and colors are adjusted where someone's own look would make them hard to read.
+- **Forums from 0.8.0.** Boards keep their names, topics and order, and stand at the top level. To group them, add a category and choose **Move into…** in the menu of each board.
 - **Writing.** Topics and replies can have formatting, files, quotes, mentions and reactions. Posts have a preview and can be edited.
-- **Reading.** Boards and topics with new posts are marked. Long topics are split into pages, and every post has a number that links to it.
+- **Reading.** Sections and topics with new posts are marked. Long topics are split into pages, and every post has a number that links to it.
 - **Moderation.** Moderators can pin, lock, move and delete topics, and delete posts.
-- **Permissions.** Under **Run (server) > Forum**, the SuperAdmin chooses which rank is needed to start topics, reply, attach files, moderate and manage boards: once for all forums, or separately for one. People also need the permission from their roles in the community.
-- **Look.** Forums follow the look of the app. The palette button in a forum gives them a look of their own, with another template, colors and background. It is only for you and stays on your device.
+- **Permissions.** Under **Run (server) > Forum**, the SuperAdmin chooses which rank is needed to start topics, reply, attach files, moderate and set up the forum (banner, levels, titles and sections): once for all forums, or separately for one. People also need the permission from their roles in the community.
+- **Look.** Forums follow the look of the app. The palette button in a forum gives it a look of its own, with another template, colors and background. It is only for you and stays on your device.
 
-Titles, posts and files are **end-to-end encrypted** like messages. The server can read the names and descriptions of boards. It also sees who writes when and in which topic, and which topics are pinned or locked. New members can't read what was written before they joined, unless "New members can read earlier posts" is on for that forum. That covers posts written while it is on, and someone who has the keys must be online to pass them on.
+Titles, posts and files are **end-to-end encrypted** like messages. The server can read the names and descriptions of sections, the banner, the names of levels and the style of titles, so don't put anything private in them. It also sees who writes when and in which topic, and which topics are pinned or locked. New members can't read what was written before they joined, unless "New members can read earlier posts" is on for that forum. That covers posts written while it is on, and someone who has the keys must be online to pass them on.
 
 ## Watch2Gether
 

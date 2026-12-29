@@ -182,7 +182,17 @@ CREATE TABLE IF NOT EXISTS topic_reads (
   user_id TEXT NOT NULL REFERENCES users ON DELETE CASCADE, channel_id TEXT NOT NULL REFERENCES channels ON DELETE CASCADE,
   topic_id TEXT NOT NULL, last_read TEXT NOT NULL, PRIMARY KEY (user_id, channel_id, topic_id)
 );
+-- What admins chose for a forum: its banner, and as JSON the names of its levels and the style of its titles.
+CREATE TABLE IF NOT EXISTS forums (
+  channel_id TEXT PRIMARY KEY REFERENCES channels ON DELETE CASCADE, banner TEXT, setup TEXT NOT NULL DEFAULT '{}'
+);
 `);
+// Since 0.9.0 boards can stand inside each other. The ones from before stay where they are, at the top, with their topics.
+if (!db.prepare("SELECT 1 FROM pragma_table_info('boards') WHERE name = 'parent_id'").get()) {
+  db.exec(`BEGIN IMMEDIATE; ALTER TABLE boards ADD COLUMN parent_id TEXT REFERENCES boards; ALTER TABLE boards ADD COLUMN holds_topics INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE boards ADD COLUMN style TEXT NOT NULL DEFAULT ''; COMMIT;`);
+}
+db.exec('CREATE INDEX IF NOT EXISTS boards_parent ON boards (parent_id)');
 
 const cache = new Map();
 function stmt(sql) {

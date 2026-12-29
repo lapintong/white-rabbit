@@ -858,12 +858,13 @@ test('forum: boards, topics and replies, each read by itself, and moderation', a
   const seen = (await latest(ann, g.id)).channels.find((c) => c.id === f);
   assert.deepEqual([seen.type, seen.name, seen.openHistory, seen.rules.topics], ['forum', 'Town Square', true, 0]);
   const look = async (u) => (await u.get(`/channels/${f}/forum`)).boards;
-  const [general] = await look(ann);
-  assert.equal(general.name, 'General');
+  const [top, general] = await look(ann);
+  assert.deepEqual([top.name, top.topicsHere, top.parent, general.name, general.topicsHere, general.parent], ['General', false, null, 'Discussion', true, top.id]);
+  await ann.post(`/channels/${f}/topics`, { board: top.id, sealed: seal('x') }, 400);
   await ann.post(`/channels/${f}/boards`, { name: 'Mine' }, 403);
   const { id: news } = await boss.post(`/channels/${f}/boards`, { name: 'News', about: 'From the team', staffOnly: true });
   await boss.patch(`/channels/${f}/boards/${news}`, { place: 0 });
-  assert.deepEqual((await look(ann)).map((b) => b.name), ['News', 'General']);
+  assert.deepEqual((await look(ann)).map((b) => b.name), ['Discussion', 'News', 'General']);
 
   await ann.post(`/channels/${f}/topics`, { board: news, sealed: seal('x') }, 403);
   await ann.post(`/channels/${f}/topics`, { board: general.id, sealed: 'plain' }, 400);
@@ -883,7 +884,7 @@ test('forum: boards, topics and replies, each read by itself, and moderation', a
   await ann.post(`/channels/${f}/forum/read`, { topic: t.id, post: r.id });
   assert.equal((await list(ann))[0].topic.fresh, false);
   await boss.post(`/channels/${f}/forum/read`);
-  assert.deepEqual((await look(boss)).map((b) => b.fresh), [false, false]);
+  assert.deepEqual((await look(boss)).map((b) => b.fresh), [false, false, false]);
 
   for (let i = 0; i < 22; i++) await bob.post(`/channels/${f}/messages`, { topic: t.id, sealed: seal(`r${i}`) });
   page = await ann.get(`/channels/${f}/topics/${t.id}?page=9`);
@@ -903,6 +904,9 @@ test('forum: boards, topics and replies, each read by itself, and moderation', a
   assert.deepEqual([row.topic.pinned, row.topic.locked, row.topic.board], [true, false, news]);
   await boss.post(`/channels/${f}/boards/${news}/remove`, {}, 400);
   await boss.post(`/channels/${f}/boards/${news}/remove`, { to: general.id });
+  await boss.post(`/channels/${f}/boards/${general.id}/remove`, { to: top.id }, 400);
+  await boss.post(`/channels/${f}/boards/${top.id}/remove`);
+  assert.deepEqual((await look(ann)).map((b) => [b.name, b.parent]), [['Discussion', null]], 'what was inside moves up');
   await boss.post(`/channels/${f}/boards/${general.id}/remove`, {}, 400);
   await ann.del(`/channels/${f}/messages/${t.id}`, 400);
   await ann.del(`/channels/${f}/topics/${t.id}`, 403); // others have replied
@@ -928,6 +932,48 @@ test('forum: boards, topics and replies, each read by itself, and moderation', a
   await ann.get(`/channels/${f}/forum`, 404);
 });
 
+test('forum: levels, banner and titles that admins choose', async () => {
+  const boss = await user('levelboss'), ann = await user('levelann'), g = await guild(boss, ann), { id: f } = await boss.post(`/guilds/${g.id}/channels`, { type: 'forum', name: 'Deep' });
+  const url = `/channels/${f}`, look = () => ann.get(`${url}/forum`), add = async (name, parent, code) => (await boss.post(`${url}/boards`, { name, parent, topicsHere: true }, code))?.id;
+  let now = await look();
+  assert.deepEqual([now.banner, now.levels, now.words, now.styles], [null, [null, null], {}, {}]);
+  const [general, talk] = now.boards.map((b) => b.id);
+  await add('Too deep', talk, 400);
+  const setup = { levels: [{ one: 'World', many: 'Worlds' }, null, { one: 'Room' }], words: { topic: { one: 'Quest', many: 'Quests' } }, styles: { forum: { font: 'Oxanium', size: 40, color: '#FF0000', bold: true, evil: 'url(x)' }, 1: {}, 9: { size: 20 } } };
+  await ann.patch(`${url}/forum`, setup, 403);
+  await boss.patch(`${url}/forum`, setup);
+  await ann.wait('forum', (d) => d.channelId === f);
+  now = await look();
+  assert.deepEqual([now.levels, now.words, now.styles], [[{ one: 'World', many: 'Worlds' }, null, { one: 'Room', many: 'Room' }], { topic: { one: 'Quest', many: 'Quests' }, post: null }, { forum: { font: 'Oxanium', size: 40, color: '#ff0000', bold: true } }], 'only what is known is kept');
+  for (const bad of [{ levels: [] }, { levels: Array(6).fill(null) }, { levels: 'x' }, { words: null, levels: [{ one: '' }] }, { styles: { forum: { font: 'x; background: url(//evil)' } } }, { styles: { forum: { color: 'red' } } }, { styles: { topic: { size: 900 } } }, { styles: { topic: { align: 'x' } } }, { banner: { id: 'nope', width: 6, height: 1 } }]) await boss.patch(`${url}/forum`, bad, 400);
+
+  const room = await add('Room 1', talk);
+  await add('Room 2', room, 400);
+  await boss.patch(`${url}/forum`, { levels: [null, null] }, 400);
+  await boss.patch(`${url}/boards/${general}`, { parent: room }, 400);
+  await boss.patch(`${url}/boards/${general}`, { parent: general }, 400);
+  const other = await add('Other', null);
+  await boss.patch(`${url}/boards/${general}`, { parent: other }, 400); // it brings two more levels along
+  await boss.patch(`${url}/boards/${talk}`, { parent: other, place: 0, style: { italic: true } });
+  const b = (await look()).boards.find((x) => x.id === talk);
+  assert.deepEqual([b.parent, b.style, b.name], [other, { italic: true }, 'Discussion']);
+  await boss.patch(`${url}/boards/${talk}`, { style: null });
+  assert.equal((await look()).boards.find((x) => x.id === talk).style, null);
+  await boss.post(`${url}/boards/${talk}/remove`);
+  assert.equal((await look()).boards.find((x) => x.id === room).parent, other);
+  await boss.patch(`${url}/forum`, { levels: [null, null] });
+
+  const picture = async () => (await (await fetch(`${base}/api/uploads?name=banner`, { method: 'POST', headers: { authorization: `Bearer ${boss.token}`, 'content-type': 'image/png' }, body: Buffer.alloc(9, 1) })).json()).id, one = await picture(), exists = async (id) => (await fetch(`${base}/files/${id}`)).status;
+  await boss.patch(`${url}/forum`, { banner: { id: one, width: 1200, height: 300 } });
+  await boss.patch(`${url}/forum`, { styles: {} });
+  assert.deepEqual((await look()).banner, { id: one, width: 1200, height: 300 }, 'it stays when something else changes');
+  const two = await picture();
+  await boss.patch(`${url}/forum`, { banner: { id: two, width: 1200, height: 200 } });
+  assert.deepEqual([await exists(one), await exists(two)], [404, 200]);
+  await boss.del(url);
+  assert.equal(await exists(two), 404, 'the banner goes with the forum');
+});
+
 test('forum: the SuperAdmin decides which rank each thing needs', async () => {
   const boss = await user('rulesboss'), ann = await user('rulesann'), g = await guild(boss, ann);
   const make = async (name) => (await boss.post(`/guilds/${g.id}/channels`, { type: 'forum', name })).id;
@@ -939,7 +985,7 @@ test('forum: the SuperAdmin decides which rank each thing needs', async () => {
   assert.deepEqual(Object.keys(settings.forum.own), [two]);
   assert.ok(forums.some((x) => x.id === one && x.community === 'Test' && x.name === 'One'));
   assert.equal((await latest(ann, g.id)).channels.find((c) => c.id === one).rules.topics, 1);
-  const board = async (f) => (await ann.get(`/channels/${f}/forum`)).boards[0].id, [b1, b2] = [await board(one), await board(two)];
+  const board = async (f) => (await ann.get(`/channels/${f}/forum`)).boards.find((b) => b.topicsHere).id, [b1, b2] = [await board(one), await board(two)];
   await ann.post(`/channels/${one}/topics`, { board: b1, sealed: seal('x') }, 403);
   const t = await ann.post(`/channels/${two}/topics`, { board: b2, sealed: seal('x') });
   await ann.post(`/channels/${two}/messages`, { topic: t.id, sealed: seal('x') }, 403);
@@ -983,6 +1029,18 @@ test('data from 0.7.3 opens in this version with everything in it', async () => 
   assert.equal(now.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'index' AND tbl_name = 'channels' AND name LIKE 'channels_%'").get().n, 3);
   now.exec("PRAGMA foreign_keys = ON; INSERT INTO channels (id, guild_id, type, name) VALUES ('9', '2', 'forum', 'F'); DELETE FROM channels WHERE id = '4'");
   assert.equal(now.prepare('SELECT COUNT(*) AS n FROM messages').get().n, 0, 'messages still belong to their channel');
+  // A forum the way 0.8.0 kept it.
+  now.exec(`PRAGMA foreign_keys = OFF; DROP TABLE forums; DROP TABLE boards; CREATE TABLE boards (id TEXT PRIMARY KEY, channel_id TEXT NOT NULL REFERENCES channels ON DELETE CASCADE, name TEXT NOT NULL, about TEXT NOT NULL DEFAULT '', position INTEGER NOT NULL DEFAULT 0, staff_only INTEGER NOT NULL DEFAULT 0);
+    INSERT INTO boards VALUES ('10', '9', 'News', 'All of it', 0, 1), ('11', '9', 'General', '', 1, 0); INSERT INTO messages (id, channel_id, author_id, content, created, topic_id) VALUES ('12', '9', '1', '{}', 1, '12'); INSERT INTO topics VALUES ('12', '9', '11', 1, 0, '12');`);
   now.close();
+  [p] = await start();
+  await stop(p);
+  const next = new DatabaseSync(path.join(old, 'white-rabbit.db'));
+  assert.deepEqual(next.prepare('SELECT name, about, staff_only, parent_id, holds_topics, style FROM boards ORDER BY position').all().map((r) => Object.values(r)), [['News', 'All of it', 1, null, 1, ''], ['General', '', 0, null, 1, '']]);
+  assert.equal(next.prepare("SELECT t.pinned FROM topics t JOIN boards b ON b.id = t.board_id JOIN messages m ON m.id = t.id WHERE b.name = 'General'").get().pinned, 1);
+  assert.deepEqual(next.prepare('PRAGMA foreign_key_check').all(), []);
+  next.exec("PRAGMA foreign_keys = ON; DELETE FROM channels WHERE id = '9'");
+  assert.equal(next.prepare('SELECT COUNT(*) AS n FROM boards').get().n, 0);
+  next.close();
   fs.rmSync(old, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
