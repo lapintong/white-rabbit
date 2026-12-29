@@ -1,11 +1,37 @@
 name: Test
 on:
   workflow_dispatch:
+    inputs: { desktop: { description: 'Only the desktop app, on Windows and Mac', type: boolean, default: false } }
   push: { branches: [main] }
   pull_request:
 permissions: { contents: read }
 jobs:
+  # Before a release that changes the desktop app. "Build downloads" runs the same tests again.
+  desktop:
+    if: inputs.desktop
+    strategy:
+      fail-fast: false
+      matrix: { os: [windows-latest, macos-latest] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - name: Get the code # actions/checkout can't read repositories that use SHA-256
+        shell: bash
+        env: { TOKEN: '${{ github.token }}' }
+        run: |
+          git init -q --object-format=sha256 .
+          git fetch -q --depth 1 "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v6
+        with: { node-version: 24 }
+      - run: npm ci
+      - run: npm ci
+        working-directory: desktop
+      - run: npm run prepare-client
+        working-directory: desktop
+      - run: npm run test:desktop
   server:
+    if: ${{ !inputs.desktop }}
     strategy:
       fail-fast: false
       matrix: { os: [ubuntu-latest, windows-latest, macos-latest] }
@@ -33,6 +59,7 @@ jobs:
       - run: curl -4 -sS -m 20 -A 'White Rabbit' -H 'accept:application/json' https://ifconfig.co/port/443 # the site that tests the address
         continue-on-error: true
   browser:
+    if: ${{ !inputs.desktop }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

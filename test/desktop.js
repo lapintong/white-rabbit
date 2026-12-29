@@ -27,6 +27,8 @@ const site = http.createServer((q, r) => {
 }), asked = [];
 await new Promise((r) => site.listen(0, '127.0.0.1', r));
 const watchUrl = `http://127.0.0.1:${site.address().port}/en/`;
+// A call into the app has no time limit of its own, so a hanging app would hold this up for ever.
+const last = setTimeout(() => { console.error('the app hangs'); app?.process().kill('SIGKILL'); for (const s of servers) s.kill(); setTimeout(() => process.exit(1), 1000); }, 240_000);
 const [setup, second] = await Promise.all([serve('Burrow'), serve('Warren')]);
 const at = (link) => `app://localhost--${new URL(link).port}`;
 // Test machines have no graphics card, so WebGL has to run in software there.
@@ -100,6 +102,7 @@ try {
   await page.waitForFunction(() => document.querySelector('.tile video').videoWidth > 0);
   if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'desktop.png') });
 
+  console.log('- Watch2Gether');
   // Watch2Gether is a browser of its own over the middle of the page.
   await page.evaluate(async () => { const { api, state } = await import('/js/store.js'); await api('POST', `/guilds/${state.guildId}/channels`, { type: 'watch', name: 'Watch2Gether' }); });
   await page.locator('.chan button', { hasText: 'Watch2Gether' }).click();
@@ -138,9 +141,13 @@ try {
   await until('hidden behind a menu', async () => !(await frame()).visible);
   await page.keyboard.press('Escape');
   await inPlace();
+  console.log('- a video in full screen');
   await film.getByRole('button', { name: 'full' }).click();
   await until('a video fills the window', async () => { const f = await frame(), w = await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].contentView.getBounds()); return f.x === 0 && f.y === 0 && f.height === w.height; });
-  await film.evaluate(() => document.exitFullscreen());
+  console.log('- back from full screen');
+  await film.evaluate(() => { document.exitFullscreen(); });
+  await film.waitForFunction(() => !document.fullscreenElement);
+  console.log('- out of full screen');
   await inPlace();
   await page.locator('.chan button', { hasText: 'Welcome' }).first().click();
   await until('hidden in other channels', async () => !(await frame()).visible);
@@ -153,6 +160,7 @@ try {
   await page.locator('.chan button', { hasText: 'Welcome' }).last().click();
   await page.locator('.tile video').waitFor();
 
+  console.log('- several servers');
   // A second server, next to the first. Each page keeps running, and both show the whole list.
   await page.locator('.tile-btn.add').click();
   await page.getByLabel(/address of another White Rabbit server/).fill(second);
@@ -305,8 +313,11 @@ try {
   console.error(e, errors);
   process.exitCode = 1;
 } finally {
+  const child = app?.process(), stuck = setTimeout(() => { console.error('the app did not close by itself'); process.exitCode = 1; child?.kill('SIGKILL'); }, 20_000);
   await app?.close().catch(() => {});
+  clearTimeout(stuck);
   site.close();
+  clearTimeout(last);
   await Promise.all(servers.map((s) => new Promise((r) => { s.on('exit', r); s.kill(); })));
   fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 });
 }
