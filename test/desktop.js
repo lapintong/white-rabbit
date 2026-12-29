@@ -100,6 +100,7 @@ try {
   await page.waitForFunction(() => document.querySelector('.tile video').videoWidth > 0);
   if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'desktop.png') });
 
+  console.log('- Watch2Gether');
   // Watch2Gether is a browser of its own over the middle of the page.
   await page.evaluate(async () => { const { api, state } = await import('/js/store.js'); await api('POST', `/guilds/${state.guildId}/channels`, { type: 'watch', name: 'Watch2Gether' }); });
   await page.locator('.chan button', { hasText: 'Watch2Gether' }).click();
@@ -138,8 +139,10 @@ try {
   await until('hidden behind a menu', async () => !(await frame()).visible);
   await page.keyboard.press('Escape');
   await inPlace();
+  console.log('- a video in full screen');
   await film.getByRole('button', { name: 'full' }).click();
   await until('a video fills the window', async () => { const f = await frame(), w = await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].contentView.getBounds()); return f.x === 0 && f.y === 0 && f.height === w.height; });
+  console.log('- back from full screen');
   await film.evaluate(() => document.exitFullscreen());
   await inPlace();
   await page.locator('.chan button', { hasText: 'Welcome' }).first().click();
@@ -153,6 +156,7 @@ try {
   await page.locator('.chan button', { hasText: 'Welcome' }).last().click();
   await page.locator('.tile video').waitFor();
 
+  console.log('- several servers');
   // A second server, next to the first. Each page keeps running, and both show the whole list.
   await page.locator('.tile-btn.add').click();
   await page.getByLabel(/address of another White Rabbit server/).fill(second);
@@ -304,8 +308,13 @@ try {
 } catch (e) {
   console.error(e, errors);
   process.exitCode = 1;
+} catch (e) {
+  console.error(e); // before closing, in case that hangs
+  process.exitCode = 1;
 } finally {
+  const child = app?.process(), stuck = setTimeout(() => { console.error('the app did not close by itself'); process.exitCode = 1; child?.kill('SIGKILL'); }, 20_000);
   await app?.close().catch(() => {});
+  clearTimeout(stuck);
   site.close();
   await Promise.all(servers.map((s) => new Promise((r) => { s.on('exit', r); s.kill(); })));
   fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 });

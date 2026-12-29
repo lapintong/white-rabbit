@@ -5,6 +5,7 @@ import { WebContentsView, app, session, shell } from 'electron';
 const HOME = new URL((!app.isPackaged && process.env.WHITE_RABBIT_WATCH) || 'https://w2g.tv/en/'); // the tests bring a page of their own
 const ALLOWED = ['fullscreen', 'clipboard-sanitized-write']; // no camera, microphone, screen, location or notifications
 
+let wide = false; // whether a video, and not the person, put the window in full screen
 let win = null, view = null, owner = null, frame = null, full = false, touched = 0, failed = '';
 const store = () => session.fromPartition('persist:watch');
 export const isWatch = (contents) => contents.session === store();
@@ -45,6 +46,12 @@ export function placeWatch(shown) {
 export const isWatchView = (v) => v === view;
 export const watchFocused = () => (view?.getVisible() && view.webContents.isFocused() ? view.webContents : null);
 
+/** The whole screen for a video. macOS would move the window to a space of its own, and ignores calls until that animation ends, so there it's the plain kind. */
+function screen(on) {
+  if (win.isDestroyed() || (on ? win.isFullScreen() : !wide)) return;
+  wide = on;
+  if (process.platform === 'darwin') win.setSimpleFullScreen(on); else win.setFullScreen(on);
+}
 function open(window, by, shown) {
   if (view) closeWatch();
   if (!prepared) { prepare(); prepared = true; }
@@ -67,7 +74,7 @@ function open(window, by, shown) {
   c.on('did-fail-load', (_, code, text, url, main) => { if (main && code !== -3) { failed = text || String(code); tell(); } });
   for (const change of ['did-start-loading', 'did-stop-loading', 'did-navigate', 'did-navigate-in-page', 'page-title-updated']) c.on(change, () => mine === view && tell());
   c.on('render-process-gone', () => mine === view && closeWatch());
-  const fill = (on) => () => { if (mine !== view) return; full = on; win.setFullScreen(on); placeWatch(owner); };
+  const fill = (on) => () => { if (mine !== view) return; full = on; screen(on); placeWatch(owner); };
   c.on('enter-html-full-screen', fill(true));
   c.on('leave-html-full-screen', fill(false));
   win.contentView.addChildView(view);
@@ -78,7 +85,7 @@ function open(window, by, shown) {
 export function closeWatch() {
   if (!view) return;
   const old = view, by = owner;
-  if (full && !win.isDestroyed()) win.setFullScreen(false);
+  screen(false);
   view = owner = frame = null; full = false;
   if (!win.isDestroyed()) win.contentView.removeChildView(old);
   old.webContents.close();
