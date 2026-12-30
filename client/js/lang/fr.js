@@ -1707,7 +1707,7 @@ export const words = {
   'Change logo': 'Changer le logo',
   'Change name and logo': 'Changer le nom et le logo',
   "The logo is on the server's button at the top left, and on the sign-in page. Anyone who opens this server's address can see it.": "Le logo apparaît sur le bouton du serveur, en haut à gauche, et sur la page de connexion. Toute personne qui ouvre l'adresse de ce serveur peut le voir.",
-  // polls, separators and the templates of 0.10.0
+  // polls, separators and the templates of 0.9.1
   'Create a poll': 'Créer un sondage',
   'Old School': 'Old School',
   'Inspired by TeamSpeak 2': 'Inspiré de TeamSpeak 2',

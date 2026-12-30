@@ -150,7 +150,7 @@ CREATE TABLE IF NOT EXISTS audit (
 CREATE INDEX IF NOT EXISTS audit_guild ON audit (guild_id, id);
 `);
 
-/* Data from older versions: before 0.8.0 there were no forums and messages had no topic, before 0.10.0 there were no separators. */
+/* Data from older versions: before 0.8.0 there were no forums and messages had no topic, before 0.9.1 there were no separators. */
 const channelsTable = db.prepare("SELECT sql FROM sqlite_master WHERE name = 'channels'").get().sql;
 if (!channelsTable.includes("'separator'")) {
   db.exec('PRAGMA foreign_keys = OFF'); // the table is replaced by one that holds the same rows

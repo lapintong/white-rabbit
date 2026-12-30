@@ -109,7 +109,7 @@ The poll button next to the message box adds a poll to a message, in text channe
 - With few voters, the totals can give away what someone chose. If all three people chose the same answer, everyone knows.
 - Only the device you voted with remembers your vote. On another device you see that you voted, but you can't see or change your choice there. Signing out forgets it too.
 
-People need version 0.10.0 or later of the app to see polls and separators properly.
+People need version 0.9.1 or later of the app to see polls and separators properly.
 
 ## Direct messages
 
