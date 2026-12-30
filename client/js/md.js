@@ -1,4 +1,5 @@
 // Message formatting. Builds elements directly and never passes message text through innerHTML.
+import { isPlace } from './perms.js';
 import { tr } from './i18n.js';
 import { h, useState } from '../vendor/preact.js';
 import { findChannel, go, nameIn, state } from './store.js';
@@ -87,6 +88,9 @@ export const plain = (text, guild) => (lookIn(text) ? tr`Look: ${lookIn(text).na
   .replace(/<#(\d+)>/g, (_, id) => `#${findChannel(id)?.name ?? tr('unknown')}`)
   .replace(/<:(\w+):[\w-]+>/g, ':$1:').replace(/\|\|.+?\|\|/gs, '▒▒▒').replace(/```(\w*\n)?|\*\*|__|~~|`/g, '').replace(/\s+/g, ' ');
 
+/** A message in one line, where it is only mentioned. */
+export const said = (m, guild) => plain(m.content, guild) || m.ask?.question || '';
+
 /* ---------- between what people type and what is stored ---------- */
 
 export function encode(text, guild, emojiBySlug) {
@@ -101,7 +105,7 @@ export function encode(text, guild, emojiBySlug) {
         const id = people.get(base.toLowerCase());
         return id ? `<@${id}>${name.slice(base.length)}` : all;
       })
-      .replace(/(?<![\w&<])#([\p{L}\p{N}_-]+)/gu, (all, name) => { const c = guild?.channels.find((x) => x.type !== 'category' && x.name === name); return c ? `<#${c.id}>` : all; })
+      .replace(/(?<![\w&<])#([\p{L}\p{N}_-]+)/gu, (all, name) => { const c = guild?.channels.find((x) => isPlace(x) && x.name === name); return c ? `<#${c.id}>` : all; })
       .replace(/(?<![\w<]):(\w{2,}):/g, (all, name) => {
         for (const g of [guild, ...state.guilds.values()]) { const e = g?.emojis.find((x) => x.name === name); if (e) return `<:${e.name}:${e.id}>`; }
         return emojiBySlug?.get(name) ?? all;

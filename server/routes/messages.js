@@ -7,10 +7,11 @@ import { needChannel } from './channels.js';
 import { audit } from './guilds.js';
 import { needSettled } from '../ranks.js';
 import { reply as forumReply, topicOf } from './forum.js';
+import { pollFrom, storePoll } from './polls.js';
 import { forumAllows } from '../settings.js';
 import * as view from '../views.js';
 
-const canRead = (c) => (['category', 'watch'].includes(c.type) ? fail(400, 'There are no messages in this channel.') : c);
+const canRead = (c) => (['category', 'watch', 'separator'].includes(c.type) ? fail(400, 'There are no messages in this channel.') : c);
 const row = (c, id) => get('SELECT * FROM messages WHERE id = ? AND channel_id = ?', id, c.id) ?? fail(404, 'That message is gone.');
 const markRead = (userId, channelId, id) =>
   run('INSERT INTO reads VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET last_read = MAX(last_read, excluded.last_read)', userId, channelId, id);
@@ -20,7 +21,7 @@ export function messageChanged(id) {
   toChannel(view.channelRow(m.channelId), 'message.update', m);
 }
 /** In a forum, `topic` is the topic that this replies to, or `board` is where a new one starts. */
-export function insert(c, authorId, { type = 'default', content = '', replyTo = null, files = [], everyone = false, mentioned = [], topic = null, board = null }) {
+export function insert(c, authorId, { type = 'default', content = '', replyTo = null, files = [], everyone = false, mentioned = [], topic = null, board = null, poll = null }) {
   const id = newId();
   tx(() => {
     run('INSERT INTO messages (id, channel_id, author_id, type, content, reply_to, created, everyone, topic_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -31,6 +32,7 @@ export function insert(c, authorId, { type = 'default', content = '', replyTo = 
       if (!run('UPDATE files SET message_id = ? WHERE id = ? AND owner_id = ? AND used = 0 AND message_id IS NULL', id, f, authorId).changes) fail(400, 'An attachment is missing. Upload it again.');
     }
     for (const u of mentioned) run('INSERT INTO mentions VALUES (?, ?, ?)', u, c.id, id);
+    if (poll) storePoll(id, poll);
     markRead(authorId, c.id, id);
   });
   const message = view.message(id);
@@ -106,7 +108,7 @@ route('POST /api/channels/:c/messages', ({ userId, params, body }) => {
   const files = idList(body.attachments ?? [], 'Attachments', 10);
   if (files.length) needSettled(userId);
   if (files.length && !(perms & P.ATTACH)) fail(403, "You can't attach files here.");
-  const content = sealedText(body.sealed);
+  const content = sealedText(body.sealed), poll = pollFrom(body, perms);
   const reply = body.replyTo ? row(c, String(body.replyTo)) : null;
   limit(`message:${userId}`, 10, 8000);
   needPace(c, userId, perms);
@@ -114,7 +116,7 @@ route('POST /api/channels/:c/messages', ({ userId, params, body }) => {
     run('UPDATE recipients SET closed = 0 WHERE channel_id = ?', c.id);
     syncDm(c.id);
   }
-  return insert(c, userId, { content, replyTo: reply?.id, files, ...findMentions(c, userId, body.mentions, reply ? [reply.author_id] : [], perms) });
+  return insert(c, userId, { content, replyTo: reply?.id, files, poll, ...findMentions(c, userId, body.mentions, reply ? [reply.author_id] : [], perms) });
 });
 
 route('PATCH /api/channels/:c/messages/:m', ({ userId, params, body }) => {

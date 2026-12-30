@@ -363,6 +363,11 @@ async function unseal(type, channelId, senderId, eventId, time, sealed) {
   return content;
 }
 
+/** The question and the answers of a poll, as its author sealed them. */
+function cleanPoll({ question, options, multiple }) {
+  const text = (v, most) => (typeof v === 'string' ? v.trim().slice(0, most) : '');
+  return { question: text(question, 200), multiple: multiple === true, options: (Array.isArray(options) ? options : []).slice(0, 10).map((o) => ({ id: String(o?.id), text: text(o?.text, 100) })) };
+}
 const opened = new Map();
 async function openOne(m, isReply) {
   if (!m?.sealed) return m;
@@ -382,7 +387,7 @@ async function openOne(m, isReply) {
         : e.code === mx.DecryptionErrorCode.SenderIdentityVerificationViolation ? 'changed' : 'broken';
     }
   }
-  return { ...m, locked, ...(typeof content?.title === 'string' && { title: content.title.slice(0, 120) }), content: typeof content?.body === 'string' ? content.body : '', attachments: Array.isArray(content?.files) ? content.files : [] };
+  return { ...m, locked, ...(typeof content?.title === 'string' && { title: content.title.slice(0, 120) }), ...(content?.poll && { ask: cleanPoll(content.poll) }), content: typeof content?.body === 'string' ? content.body : '', attachments: Array.isArray(content?.files) ? content.files : [] };
 }
 export async function open(m) {
   const out = await openOne(m);

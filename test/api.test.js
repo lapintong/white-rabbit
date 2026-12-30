@@ -13,7 +13,7 @@ import { clean, cleanSound } from '../client/js/clean.js';
 import { VERSION as APP, tooOld } from '../client/js/version.js';
 import { judge } from '../server/judge.js';
 import { isPublic } from '../server/lan.js';
-import { viewersOf } from '../client/js/perms.js';
+import { P, topOrder, viewersOf } from '../client/js/perms.js';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'white-rabbit-'));
 let server, base, owner;
@@ -1030,7 +1030,7 @@ test('data from 0.7.3 opens in this version with everything in it', async () => 
   const db = new DatabaseSync(path.join(old, 'white-rabbit.db'));
   db.exec('PRAGMA foreign_keys = OFF; DROP TABLE topics; DROP TABLE boards; DROP TABLE topic_reads; DROP INDEX messages_topic; ALTER TABLE messages DROP COLUMN topic_id;');
   const { sql } = db.prepare("SELECT sql FROM sqlite_master WHERE name = 'channels'").get();
-  db.exec('DROP TABLE channels'); db.exec(sql.replace(",'forum','watch'", ''));
+  db.exec('DROP TABLE channels'); db.exec(sql.replace(",'forum','watch','separator'", ''));
   db.exec(`INSERT INTO users (id, username, display_name, login_hash) VALUES ('1', 'a', 'A', 'x'); INSERT INTO guilds VALUES ('2', 'G', NULL, '1');
     INSERT INTO channels (id, guild_id, type, name, position) VALUES ('3', '2', 'category', 'Cat', 0); INSERT INTO channels (id, guild_id, type, name, parent_id, position, open_history) VALUES ('4', '2', 'text', 'talk', '3', 1, 1);
     INSERT INTO messages (id, channel_id, author_id, content, created) VALUES ('5', '4', '1', '{}', 1);`);
@@ -1059,4 +1059,84 @@ test('data from 0.7.3 opens in this version with everything in it', async () => 
   assert.equal(next.prepare('SELECT COUNT(*) AS n FROM boards').get().n, 0);
   next.close();
   fs.rmSync(old, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+});
+
+test('channel list: separators and categories keep their place, and loose channels stay on top', async () => {
+  const [a, b] = [await user(), await user()], g = await guild(a, b), add = async (type, name, more = {}) => (await a.post(`/guilds/${g.id}/channels`, { type, name, ...more })).id;
+  const top = async (u = a) => topOrder((await latest(u, g.id)).channels).map((c) => c.name || '-');
+  assert.deepEqual(await top(), ['Text channels', 'Voice channels']);
+  const line = await add('separator', '');
+  await add('category', 'Games');
+  const rules = await add('text', 'rules');
+  assert.deepEqual(await top(), ['rules', 'Text channels', 'Voice channels', '-', 'Games'], 'a new channel does not lift the line above the categories');
+  await add('separator', 'Play', { after: rules });
+  assert.deepEqual(await top(b), ['rules', 'Play', 'Text channels', 'Voice channels', '-', 'Games'], 'everyone sees the same');
+  const text = (await latest(a, g.id)).channels.find((c) => c.name === 'Text channels').id;
+  await add('separator', 'inside', { parentId: text, after: g.text });
+  assert.deepEqual((await latest(b, g.id)).channels.filter((c) => c.parentId === text).map((c) => c.type), ['text', 'separator']);
+  await a.del(`/channels/${text}`);
+  assert.deepEqual(await top(), ['rules', 'Welcome', 'inside', 'Play', 'Voice channels', '-', 'Games']);
+  await a.patch(`/channels/${line}`, { name: 'More' });
+  await a.patch(`/channels/${rules}`, { name: '' }, 400);
+  await b.post(`/guilds/${g.id}/channels`, { type: 'separator' }, 403);
+  await b.patch(`/channels/${line}`, { name: 'x' }, 403);
+  await a.post(`/channels/${line}/messages`, { sealed: seal('x') }, 400);
+  await a.get(`/channels/${line}/messages`, 400);
+});
+
+test('polls: only with permission, one vote each, totals for everyone and nothing about who', async () => {
+  const [a, b, c, d] = [await user(), await user(), await user(), await user()], g = await guild(a, b, c), url = `/channels/${g.text}/messages`, options = ['answer-00', 'answer-01', 'answer-02'];
+  const receipt = () => crypto.randomBytes(32).toString('base64url'), send = (u, poll, status) => u.post(url, { sealed: seal('q'), poll }, status);
+  await send(b, { options }, 403);
+  for (const bad of [{}, { options: ['answer-00'] }, { options: ['answer-00', 'answer-00'] }, { options: ['answer-00', 'x y'] }, { options, hours: -1 }, 'x']) await send(a, bad, 400);
+  const m = await send(a, { options });
+  assert.deepEqual(m.poll, { multiple: false, ends: null, closed: false, totals: { 'answer-00': 0, 'answer-01': 0, 'answer-02': 0 }, people: 0 });
+  const vote = (u, choices, r, status) => u.put(`${url}/${m.id}/vote`, { choices, receipt: r }, status), mine = receipt(), hers = receipt();
+  await vote(b, ['answer-01'], mine);
+  const seen = await c.wait('poll');
+  assert.deepEqual(seen, { channelId: g.text, messageId: m.id, poll: { multiple: false, ends: null, closed: false, totals: { 'answer-00': 0, 'answer-01': 1, 'answer-02': 0 }, people: 1 } }, 'others learn the totals and nothing else');
+  await vote(b, ['answer-02'], receipt(), 409);
+  await vote(c, ['answer-02'], mine, 409);
+  await vote(c, ['answer-00', 'answer-01'], hers, 400);
+  await vote(c, ['answer-09'], hers, 400);
+  await vote(c, ['answer-01'], 'short', 400);
+  await vote(d, ['answer-01'], receipt(), 404);
+  await vote(c, ['answer-01'], hers);
+  await vote(b, ['answer-02'], mine);
+  const now = async (u) => (await u.get(url)).messages.find((x) => x.id === m.id);
+  assert.deepEqual((await now(a)).poll.totals, { 'answer-00': 0, 'answer-01': 1, 'answer-02': 1 });
+  assert.ok(!JSON.stringify((await now(a)).poll).includes(b.id));
+  assert.deepEqual([await b.get(`${url}/${m.id}/poll`), await a.get(`${url}/${m.id}/poll`)], [{ voted: true }, { voted: false }]);
+  await vote(b, [], mine);
+  assert.equal((await now(a)).poll.people, 1);
+  assert.deepEqual(await b.get(`${url}/${m.id}/poll`), { voted: false });
+  // What is stored: who voted, and the votes, with nothing that joins the two.
+  const { DatabaseSync } = await import('node:sqlite'), db = new DatabaseSync(path.join(dir, 'white-rabbit.db'), { readOnly: true });
+  assert.deepEqual(db.prepare('SELECT * FROM poll_voters WHERE message_id = ?').all(m.id).map((r) => ({ ...r })), [{ message_id: m.id, user_id: c.id }]);
+  const ballot = db.prepare('SELECT * FROM ballots WHERE message_id = ?').get(m.id);
+  assert.deepEqual(Object.keys(ballot), ['message_id', 'receipt_hash', 'choices']);
+  assert.ok(!JSON.stringify(ballot).includes(c.id) && !JSON.stringify(ballot).includes(hers));
+  db.close();
+  // Closing: the author or a moderator.
+  await b.post(`${url}/${m.id}/poll/close`, {}, 403);
+  await a.post(`${url}/${m.id}/poll/close`);
+  await vote(b, ['answer-00'], mine, 403);
+  // Several answers, and a role that may create polls.
+  await a.patch(`/guilds/${g.id}/roles/${g.id}`, { perms: P.VIEW | P.SEND | P.POLLS });
+  const many = await send(b, { options, multiple: true, hours: 1 });
+  assert.ok(many.poll.ends > Date.now() + 3500_000 && many.poll.multiple);
+  await c.put(`${url}/${many.id}/vote`, { choices: ['answer-00', 'answer-02'], receipt: receipt() });
+  assert.deepEqual((await a.get(url)).messages.at(-1).poll, { ...many.poll, totals: { 'answer-00': 1, 'answer-01': 0, 'answer-02': 1 }, people: 1 });
+  await a.put(`/channels/${g.text}/overwrites/${g.id}`, { allow: 0, deny: P.POLLS });
+  await send(b, { options }, 403);
+  // In a forum, and never in a direct message.
+  const { id: forum } = await a.post(`/guilds/${g.id}/channels`, { type: 'forum', name: 'F' }), board = (await a.get(`/channels/${forum}/forum`)).boards.find((x) => x.topicsHere).id;
+  const topic = await b.post(`/channels/${forum}/topics`, { board, sealed: seal('t'), poll: { options } }, 403).then(() => a.post(`/channels/${forum}/topics`, { board, sealed: seal('t'), poll: { options } }));
+  await b.put(`/channels/${forum}/messages/${topic.id}/vote`, { choices: ['answer-00'], receipt: receipt() });
+  assert.equal((await a.get(`/channels/${forum}/topics/${topic.id}?page=1`)).posts[0].poll.people, 1);
+  await befriend(a, b);
+  const { id: dm } = await a.post('/dms', { userIds: [b.id] });
+  await a.post(`/channels/${dm}/messages`, { sealed: seal('x'), poll: { options } }, 403);
+  await a.del(`${url}/${m.id}`);
+  await a.get(`${url}/${m.id}/poll`, 404);
 });

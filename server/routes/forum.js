@@ -13,6 +13,7 @@ import { cleanSetup, cleanStyle } from '../titles.js';
 import { audit } from './guilds.js';
 import { needChannel } from './channels.js';
 import { findMentions, insert, needPace, removeMessage, sealedText } from './messages.js';
+import { pollFrom } from './polls.js';
 import * as view from '../views.js';
 
 const TOPICS = 25, POSTS = 20;
@@ -102,10 +103,10 @@ route('POST /api/channels/:c/topics', ({ userId, params, body }) => {
   const c = needForum(params.c, userId, 'topics'), b = boardOf(c, body.board), perms = channelPerms(c, userId);
   if (!b.holds_topics) fail(400, 'This section only holds other sections.');
   if (b.staff_only && !forumAllows(c, userId, 'moderate', perms)) fail(403, 'Only moderators can start topics in this section.');
-  const content = sealedText(body.sealed), attached = files(c, userId, body);
+  const content = sealedText(body.sealed), attached = files(c, userId, body), poll = pollFrom(body, perms);
   limit(`topic:${userId}`, 10, 60_000);
   needPace(c, userId, perms);
-  const m = insert(c, userId, { content, files: attached, board: b.id, ...findMentions(c, userId, body.mentions, [], perms) });
+  const m = insert(c, userId, { content, files: attached, poll, board: b.id, ...findMentions(c, userId, body.mentions, [], perms) });
   markTopic(userId, c.id, m.id, m.id);
   return m;
 });
@@ -116,11 +117,11 @@ export function reply(c, userId, body, quoted) {
   const t = topicOf(c, body.topic), perms = channelPerms(c, userId);
   if (t.locked && !forumAllows(c, userId, 'moderate', perms)) fail(403, 'This topic is locked.');
   if (quoted && quoted.topic_id !== t.id) fail(400, 'That post is in another topic.');
-  const content = sealedText(body.sealed), attached = files(c, userId, body);
+  const content = sealedText(body.sealed), attached = files(c, userId, body), poll = pollFrom(body, perms);
   limit(`message:${userId}`, 10, 8000);
   needPace(c, userId, perms);
   const starter = get('SELECT author_id FROM messages WHERE id = ?', t.id).author_id;
-  const m = insert(c, userId, { content, replyTo: quoted?.id, files: attached, topic: t.id, ...findMentions(c, userId, body.mentions, [starter, quoted?.author_id], perms) });
+  const m = insert(c, userId, { content, replyTo: quoted?.id, files: attached, poll, topic: t.id, ...findMentions(c, userId, body.mentions, [starter, quoted?.author_id], perms) });
   markTopic(userId, c.id, t.id, m.id);
   return m;
 }

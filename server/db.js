@@ -56,7 +56,7 @@ CREATE TABLE IF NOT EXISTS member_roles (
 CREATE INDEX IF NOT EXISTS member_roles_role ON member_roles (role_id);
 CREATE TABLE IF NOT EXISTS channels (
   id TEXT PRIMARY KEY, guild_id TEXT REFERENCES guilds ON DELETE CASCADE,
-  type TEXT NOT NULL CHECK (type IN ('text','voice','category','thread','dm','group','forum','watch')),
+  type TEXT NOT NULL CHECK (type IN ('text','voice','category','thread','dm','group','forum','watch','separator')),
   name TEXT NOT NULL DEFAULT '', topic TEXT NOT NULL DEFAULT '',
   parent_id TEXT REFERENCES channels ON DELETE SET NULL, position INTEGER NOT NULL DEFAULT 0,
   slowmode INTEGER NOT NULL DEFAULT 0, open_history INTEGER NOT NULL DEFAULT 0, owner_id TEXT, source_message_id TEXT
@@ -150,13 +150,13 @@ CREATE TABLE IF NOT EXISTS audit (
 CREATE INDEX IF NOT EXISTS audit_guild ON audit (guild_id, id);
 `);
 
-/* Data from versions before 0.8.0: channels could only be of the older kinds, and messages had no topic. */
+/* Data from older versions: before 0.8.0 there were no forums and messages had no topic, before 0.9.1 there were no separators. */
 const channelsTable = db.prepare("SELECT sql FROM sqlite_master WHERE name = 'channels'").get().sql;
-if (!channelsTable.includes("'forum'")) {
+if (!channelsTable.includes("'separator'")) {
   db.exec('PRAGMA foreign_keys = OFF'); // the table is replaced by one that holds the same rows
   db.exec('BEGIN IMMEDIATE');
   try {
-    db.exec(channelsTable.replace(/^CREATE TABLE (IF NOT EXISTS )?"?channels"?/i, 'CREATE TABLE channels_new').replace("'group')", "'group','forum','watch')"));
+    db.exec(channelsTable.replace(/^CREATE TABLE (IF NOT EXISTS )?"?channels"?/i, 'CREATE TABLE channels_new').replace(/CHECK \(type IN \([^)]*\)\)/, "CHECK (type IN ('text','voice','category','thread','dm','group','forum','watch','separator'))"));
     db.exec('INSERT INTO channels_new SELECT * FROM channels; DROP TABLE channels; ALTER TABLE channels_new RENAME TO channels;');
     db.exec('CREATE INDEX channels_guild ON channels (guild_id); CREATE INDEX channels_parent ON channels (parent_id); CREATE INDEX channels_source ON channels (source_message_id);');
     db.exec('COMMIT');
@@ -186,6 +186,18 @@ CREATE TABLE IF NOT EXISTS topic_reads (
 CREATE TABLE IF NOT EXISTS forums (
   channel_id TEXT PRIMARY KEY REFERENCES channels ON DELETE CASCADE, banner TEXT, setup TEXT NOT NULL DEFAULT '{}'
 );
+-- Polls. The question and the answers are sealed inside the message, so an answer is only a random code here. Who has voted and what was
+-- voted for are kept apart on purpose, without times, and in an order that says nothing: nothing in here connects a person with an answer.
+-- Only the device that voted knows the receipt of its ballot. With it, that device can change its vote.
+CREATE TABLE IF NOT EXISTS polls (
+  message_id TEXT PRIMARY KEY REFERENCES messages (id) ON DELETE CASCADE, options TEXT NOT NULL, multiple INTEGER NOT NULL, ends INTEGER
+);
+CREATE TABLE IF NOT EXISTS poll_voters (
+  message_id TEXT NOT NULL REFERENCES polls ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users ON DELETE CASCADE, PRIMARY KEY (message_id, user_id)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS ballots (
+  message_id TEXT NOT NULL REFERENCES polls ON DELETE CASCADE, receipt_hash TEXT NOT NULL, choices TEXT NOT NULL, PRIMARY KEY (message_id, receipt_hash)
+) WITHOUT ROWID;
 `);
 // Since 0.9.0 boards can stand inside each other. The ones from before stay where they are, at the top, with their topics.
 if (!db.prepare("SELECT 1 FROM pragma_table_info('boards') WHERE name = 'parent_id'").get()) {

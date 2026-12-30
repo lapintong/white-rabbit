@@ -88,7 +88,7 @@ test('Caddy: it is only installed after a yes, and then serves the server with h
     assert.match(r.caddy.certificate.fingerprint, /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/);
     const away = await fetch(`http://127.0.0.1:${plain}/invite/x`, { redirect: 'manual', headers: { host: 'chat.example.com' } });
     assert.ok([308, 200, 404].includes(away.status));
-    fs.rmSync(path.join(at, 'caddy', 'data', 'certificates'), { recursive: true }); // in tests both kinds are kept in the same place
+    fs.rmSync(path.join(at, 'caddy', 'data', 'certificates'), { recursive: true, maxRetries: 20, retryDelay: 200 }); // Caddy is running, and Windows doesn't delete a file while a program has it open. In tests both kinds are kept in the same place
     r = await ask('POST', '/staff/caddy', { agreed: true, certificate: 'self' });
     for (let i = 0; i < 40 && !(r.caddy.certificate?.until > Date.now() + 700 * 86400_000); i++) { await new Promise((x) => setTimeout(x, 250)); r = await ask('GET', '/staff/address'); }
     assert.ok(r.caddy.kind === 'self' && r.caddy.certificate.until > Date.now() + 700 * 86400_000, JSON.stringify(r.caddy));

@@ -91,6 +91,26 @@ Members have the same file limit as moderators. Staff find all of this behind th
 
 Everyone sees the new name and logo right away. PNG, JPEG and WebP pictures are cut to a square that you can move and resize first. GIFs are used as they are, up to 1 MB for the server and 8 MB for a community.
 
+## Channel list and button order
+
+**Categories and separators.** People who may manage channels press **Add to this list** below the channels, and add a channel, a named category or a separator. A separator is a line, with or without words. Drag channels, categories and separators to where you want them, or right-click one for **Move up**, **Move down** and more. Everyone in the community sees the same list. Names of categories and separators can be read by whoever runs the server, like channel names. Deleting a category keeps its channels.
+
+**Your buttons on the far left.** Drag the buttons of your communities into the order you like, or right-click one and choose **Move up** or **Move down**. In the desktop app, the top button of each server moves that whole server. The order is your own: it stays on this device, and nobody else sees it.
+
+## Polls
+
+The poll button next to the message box adds a poll to a message, in text channels and in forum topics and posts. A poll has 2 to 10 answers, allows one or several choices, and can close by itself. Everyone who can read the channel can vote, change their vote or take it back until the poll closes. The person who asked and moderators can close it early. There are no polls in direct messages.
+
+**Who can create polls.** Admins and the community's owner can, and everyone whose role has the permission **Create polls**. Tick it for a role in the community's settings, or for one channel or forum in the channel's permissions. To allow one person, give them a role that has it.
+
+**What stays private.** Everyone sees only the totals, never who chose what. The question and the answers are end-to-end encrypted, so the server counts votes for codes that it can't read. It stores who has voted, so that nobody votes twice, and the votes, but not which vote is whose. This has limits:
+
+- Someone who changes the server's software, or watches it while votes come in, could link a vote to a person. They would still see only a code, unless they can also read the channel.
+- With few voters, the totals can give away what someone chose. If all three people chose the same answer, everyone knows.
+- Only the device you voted with remembers your vote. On another device you see that you voted, but you can't see or change your choice there. Signing out forgets it too.
+
+People need version 0.9.1 or later of the app to see polls and separators properly.
+
 ## Direct messages
 
 The top button on the left opens your direct messages and friends. Your conversations are listed with the newest first. When someone writes to you, their picture also appears under the top button with the number of unread messages, wherever you are in the app, and one press opens the conversation.
@@ -165,9 +185,10 @@ Whoever runs the server **can't** read messages or files. They **can** see:
 - the pseudonym and username of each account, who is in which community and channel, who writes when, and who is mentioned
 - the internet address each person connects from (White Rabbit doesn't store it)
 - who invited and who approved each account, which admins see too
-- names and topics of communities, channels and threads, names and descriptions of forum sections, the banner of a forum and the names and style of its levels, profiles, avatars, logos and custom emoji
+- names and topics of communities, channels and threads, names of categories and separators, names and descriptions of forum sections, the banner of a forum and the names and style of its levels, profiles, avatars, logos and custom emoji
 - which forum topic a post belongs to, and which topics are pinned or locked, but not their titles
 - sounds that people add to the soundboard, with their names and who added them, but not who plays which sound in a call
+- which messages hold a poll, how many answers it has, who has voted and the totals per answer, but not the question, the words of the answers or who chose what
 - which emoji people react with, which messages are pinned or replied to, and the size of files
 
 Also good to know:
@@ -274,7 +295,9 @@ In a web browser, a button opens the site in a new tab, because it doesn't allow
 
 ## Your own look
 
-Everyone chooses how their own app looks: click your name, then **Change the look**. Start from a template (Classic, Wonder, Lagoon, Citrus, Ink, thirteen inspired by well-known games such as Diablo IV, Elite Dangerous and DCS World, or six video game styles, each in light and dark) and change colors, shapes, message style, font, text size and background while you see the result. Save it as your own template, and change or rename it whenever you like.
+Everyone chooses how their own app looks: click your name, then **Change the look**. Start from a template (Classic, Wonder, Lagoon, Citrus, Ink, Old School, Lucky, Tibz, Zeltragh, thirteen inspired by well-known games such as Diablo IV, Elite Dangerous and DCS World, or six video game styles, each in light and dark) and change colors, shapes, message style, font, text size and background while you see the result. Save it as your own template, and change or rename it whenever you like.
+
+**Four with a theme.** Old School looks like the voice chat programs of the early 2000s and is inspired by TeamSpeak 2. Lucky is a caravan and a hedgehog at a campfire, Tibz an old camper van with curtains and red candles at the windows, and Zeltragh green domes and minarets. The drawings are our own. White Rabbit has nothing to do with TeamSpeak, and the name belongs to its owner.
 
 **Games.** The templates inspired by real games use our own drawings, colors and free fonts, and hold no artwork, logos or fan art. The studios' fan rules cover things like fan sites and videos, not files handed out inside an app. White Rabbit isn't made or approved by those studios, and the names belong to their owners. To see official artwork or fan art, use a picture you have as your own background: it stays on your device.
 

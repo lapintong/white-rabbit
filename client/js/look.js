@@ -15,6 +15,10 @@ export const TEMPLATES = [
   template('lagoon', 'Lagoon', 'Cool water, coral', ['#a5e0e6', '#ffffff', '#ff6b4a'], ['#06303a', '#0e4753', '#ff8f73'], { font: 'Rubik', round: 15, avatars: 'soft', background: 'waves' }),
   template('citrus', 'Citrus', 'Sunny, very round', ['#ffd94f', '#fffdf3', '#1d6b43'], ['#2b2507', '#40380f', '#ffd94f'], { font: 'Nunito', round: 30, background: 'dots' }),
   template('ink', 'Ink', 'Plain and compact', ['#ffffff', '#f3f3f1', '#111111'], ['#000000', '#171717', '#ffffff'], { font: 'Onest', round: 4, size: 14, layout: 'flat', messages: 'lines', avatars: 'square', spacing: 'compact', faces: 'letters', banner: 'off' }),
+  template('old-school', 'Old School', 'Inspired by TeamSpeak 2', ['#3a6ea5', '#ffffff', '#1f4e9c'], ['#0d1622', '#1d232b', '#6ea8e6'], { font: 'Tahoma', round: 0, size: 14, layout: 'retro', messages: 'lines', avatars: 'square', spacing: 'compact', faces: 'letters', banner: 'off' }),
+  template('lucky', 'Lucky', 'Marshmallows by the campfire', ['#e8b27a', '#fff6e6', '#b5431a'], ['#101626', '#20283c', '#ff9a3c'], { font: 'Shantell Sans', round: 18, background: 'hedgehogs', banner: 'campfire' }),
+  template('tibz', 'Tibz', 'Old van, red candles', ['#8fc1b5', '#fdf3dc', '#b3261e'], ['#2a1414', '#3d1f1c', '#ff6a55'], { font: 'Nunito', round: 24, background: 'daisies', banner: 'van' }),
+  template('zeltragh', 'Zeltragh', 'Minarets in green', ['#9cc9ae', '#fbfaf0', '#0b6b3f'], ['#062117', '#0e3526', '#58cf8e'], { font: 'Figtree', round: 14, background: 'girih', banner: 'minarets' }),
   template('hellfire', 'Hellfire', 'Inspired by Diablo IV', ['#b8a68e', '#efe6d6', '#8e1414'], ['#0d0909', '#1c1413', '#c8322b'], { ...TITLE, font: 'Texturina', round: 3, avatars: 'square', background: 'flames', banner: 'crypt' }),
   template('deep-space', 'Deep Space', 'Inspired by Elite Dangerous', ['#cfc8c0', '#f8f5f1', '#b84700'], ['#060505', '#15110e', '#ff7a1a'], { ...TITLE, font: 'Oxanium', round: 4, messages: 'lines', avatars: 'square', background: 'scanner', banner: 'cockpit' }),
   template('flight-deck', 'Flight Deck', 'Inspired by DCS World', ['#a9b9c4', '#eef2f3', '#2c5f36'], ['#1d2424', '#2a3333', '#67e07a'], { ...TITLE, font: 'Sofia Sans Condensed', round: 4, size: 17, messages: 'lines', avatars: 'soft', background: 'ladder', banner: 'jets' }),
@@ -35,9 +39,9 @@ export const TEMPLATES = [
   template('blocks', 'Blocks', 'Dig and build', ['#8ccbf2', '#fdfbf4', '#3f7d2a'], ['#3b2a1e', '#523c2c', '#86c45a'], { ...GAME, font: 'VT323', round: 2, size: 19, avatars: 'square', background: 'bricks', banner: 'hills' }),
   template('racer', 'Racer', 'Red line', ['#d8d8d8', '#ffffff', '#d4111b'], ['#111111', '#222222', '#ff3b3b'], { ...GAME, font: 'Oxanium', round: 12, layout: 'float', messages: 'lines', background: 'checkers', banner: 'space' }),
 ];
-export const FONT_NOTE = { VT323: 'pixels', Oxanium: 'spaceship', Texturina: 'fantasy', 'Sofia Sans Condensed': 'narrow', 'Shantell Sans': 'comic' };
-export const FONTS = ['Onest', 'Figtree', 'Rubik', 'Nunito', 'Atkinson Hyperlegible Next', 'VT323', 'Oxanium', 'Texturina', 'Sofia Sans Condensed', 'Shantell Sans'];
-export const CHOICES = { layout: ['float', 'flat'], messages: ['bubbles', 'lines'], avatars: ['circle', 'soft', 'square'], spacing: ['roomy', 'compact'], background: ['plain', 'dots', 'rabbits', 'waves', 'critters', 'swords', 'hexagons', 'bricks', 'checkers', 'flames', 'scanner', 'ladder', 'palms', 'camo', 'balls', 'halftone', 'germs', 'claws', 'leaves', 'contours', 'yards', 'diamonds'], faces: ['rabbits', 'letters'], banner: ['hills', 'arcade', 'castle', 'space', 'crypt', 'cockpit', 'jets', 'beach', 'ruins', 'court', 'mesas', 'mansion', 'bones', 'forest', 'patrol', 'stadium', 'riviera', 'off'] };
+export const FONT_NOTE = { VT323: 'pixels', Oxanium: 'spaceship', Texturina: 'fantasy', 'Sofia Sans Condensed': 'narrow', 'Shantell Sans': 'comic', Tahoma: 'old Windows' };
+export const FONTS = ['Onest', 'Figtree', 'Rubik', 'Nunito', 'Atkinson Hyperlegible Next', 'VT323', 'Oxanium', 'Texturina', 'Sofia Sans Condensed', 'Shantell Sans', 'Tahoma'];
+export const CHOICES = { layout: ['float', 'flat', 'retro'], messages: ['bubbles', 'lines'], avatars: ['circle', 'soft', 'square'], spacing: ['roomy', 'compact'], background: ['plain', 'dots', 'rabbits', 'waves', 'critters', 'swords', 'hexagons', 'bricks', 'checkers', 'flames', 'scanner', 'ladder', 'palms', 'camo', 'balls', 'halftone', 'germs', 'claws', 'leaves', 'contours', 'yards', 'diamonds', 'hedgehogs', 'daisies', 'girih'], faces: ['rabbits', 'letters'], banner: ['hills', 'arcade', 'castle', 'space', 'crypt', 'cockpit', 'jets', 'beach', 'ruins', 'court', 'mesas', 'mansion', 'bones', 'forest', 'patrol', 'stadium', 'riviera', 'campfire', 'van', 'minarets', 'off'] };
 export const RANGES = { round: [0, 32], size: [13, 20] };
 const COLORS = ['ground', 'panel', 'accent'], MODES = ['light', 'dark'];
 
@@ -135,6 +139,9 @@ const PATTERNS = {
   contours: (c) => tile(180, `<g fill="none" stroke="${c}" stroke-width="2"><path d="M20 60c-8-30 30-54 62-46s74 4 78 40-30 34-40 62-40 52-70 40-6-40-14-58-12-24-16-38z"/><path d="M36 60c-4-22 24-36 48-30s56 6 58 28-26 28-34 50-26 34-46 26-2-32-10-46-14-16-16-28z"/><path d="M54 60c0-14 18-20 34-14s34 4 34 16-20 20-26 36-14 18-22 14 0-24-6-32-14-12-14-20z"/><path d="M72 62c4-8 16-6 22-2s4 12-4 20-10 4-12-4-8-8-6-14z"/></g>`),
   yards: (c) => tile(120, `<path fill="${c}" d="M0 0h120v4H0zM0 60h120v4H0zM20 14h3v10h-3zM20 38h3v10h-3zM96 14h3v10h-3zM96 38h3v10h-3zM20 74h3v10h-3zM20 98h3v10h-3zM96 74h3v10h-3zM96 98h3v10h-3z"/>`),
   diamonds: (c) => tile(56, `<path fill="none" stroke="${c}" stroke-width="1.5" d="M28 0l28 28-28 28L0 28z"/><path fill="${c}" d="M28 21l7 7-7 7-7-7zM0-7l7 7-7 7-7-7zM56-7l7 7-7 7-7-7zM0 49l7 7-7 7-7-7zM56 49l7 7-7 7-7-7z"/>`),
+  hedgehogs: (c) => tile(150, `<g fill="${c}">${['translate(12 18)', 'translate(150 92) scale(-1 1)'].map((t) => `<g transform="${t}"><path d="M4 34q4-10 12-12l-1-9 7 5 1-10 7 7 4-10 5 9 7-8 2 10 9-5-1 10 9-1-4 8 8 3-6 5H14Q4 37 4 34z"/><path d="M22 38h7v5h-7zM48 38h7v5h-7z"/></g>`).join('')}<circle cx="110" cy="36" r="4"/><circle cx="32" cy="112" r="4"/></g>`),
+  daisies: (c) => tile(130, `<g fill="none" stroke="${c}" stroke-width="12" stroke-linecap="round">${['translate(34 34)', 'translate(98 96) rotate(20)'].map((t) => `<g transform="${t}">${[0, 60, 120, 180, 240, 300].map((a) => `<path transform="rotate(${a})" d="M0-12v-7"/>`).join('')}</g>`).join('')}</g><g fill="${c}"><circle cx="34" cy="34" r="5"/><circle cx="98" cy="96" r="5"/><circle cx="98" cy="30" r="4"/><circle cx="32" cy="98" r="4"/></g>`),
+  girih: (c) => tile(100, `<g fill="none" stroke="${c}" stroke-width="2.5" stroke-linejoin="round"><path d="M28 28h44v44H28z"/><path d="M50 18.9L81.1 50 50 81.1 18.9 50z"/><circle cx="50" cy="50" r="10"/><path d="M50 18.9V0M50 81.1V100M18.9 50H0M81.1 50H100M28 28L0 0M72 28L100 0M28 72L0 100M72 72l28 28"/><path d="M0 16L16 0M84 0l16 16M0 84l16 16M100 84l-16 16"/></g>`),
 };
 /** Whether anything of the background can be seen: around panels, or behind bubbles. */
 export const showsBackground = (look) => look.layout === 'float' || look.messages === 'bubbles';
@@ -163,7 +170,7 @@ function behind(look, c, own) {
 }
 function form(look) {
   const n = look.round, r = n <= 8 ? n : Math.round(8 + (n - 8) * 0.35), r2 = n <= 8 ? n * 1.5 : Math.round(12 + (n - 8) * 0.6);
-  return { '--r': `${r}px`, '--r2': `${r2}px`, '--r3': `${r2 + Math.min(2, n)}px`, '--panel': `${n}px`, '--u': `${look.size / 15}px`, '--d': look.spacing === 'compact' ? 0.6 : 1, '--av': { circle: '50%', soft: '32%', square: '8%' }[look.avatars], '--font': `'${look.font}'` };
+  return { '--r': `${r}px`, '--r2': `${r2}px`, '--r3': `${r2 + Math.min(2, n)}px`, '--panel': `${n}px`, '--u': `${look.size / 15}px`, '--d': look.spacing === 'compact' ? 0.6 : 1, '--av': { circle: '50%', soft: '32%', square: '8%' }[look.avatars], '--font': look.font === 'Tahoma' ? "Tahoma, Verdana, 'DejaVu Sans'" : `'${look.font}'` };
 }
 const isLight = (look, shade) => light(look[shade].panel) > 0.35;
 /** A forum can have a look of its own. It is the same set of colors and choices, for that part of the page only. */
