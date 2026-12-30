@@ -8,7 +8,7 @@ import { applyInput, canListen, chooseKey, isPreparing, stopChoosing, watchLevel
 import { applyOutput, call, currentTake, deleteTake, finishTake, isTesting, listening, playTake, recordTake, recorded, restartMic, stopTest, testMic } from './voice.js';
 import { changeNumber, deleteAccount, replaceKeys } from './crypto.js';
 import { LONGEST, SOUNDS, setOwn, setWanted, tryOut } from './sounds.js';
-import { CHANNEL_PERMS, P, PERM_GROUPS, permLabel } from './perms.js';
+import { CHANNEL_PERMS, P, PERM_GROUPS, isPlace, permLabel, topOrder } from './perms.js';
 import { level } from './staff.js';
 import { AppUpdate } from './updates.js';
 import { pickLogo } from './logo.js';
@@ -104,6 +104,16 @@ export function ChannelDialog({ g, parentId = null, category, kind: first = 'tex
     <${Field} label="Name"><input ref=${name} name="name" required maxlength="60" autofocus defaultValue=${given(first)} /><//>
     ${!category && kind === 'forum' && html`<label class="toggle"><span>New members can read earlier posts<small>Covers posts written while this is on. Someone who has them must be online to pass on the keys. You can change it later.</small></span><input type="checkbox" role="switch" name="history" /></label>`}
     <label class="toggle"><span>Private<small>Only roles you add in its permissions can see it.</small></span><input type="checkbox" role="switch" name="private" /></label><//><//>`;
+}
+/** A line in the channel list, with or without words on it. */
+export function SeparatorDialog({ g, parentId = null, after }) {
+  return html`<${Dialog} title="Add a separator"><${Form} action="Add" onSubmit=${async (f) => { await api('POST', `/guilds/${g.id}/channels`, { type: 'separator', name: f.get('name'), parentId, after }); closeModal(); }}>
+    <${Field} label="Text on the line (optional)" name="name" maxlength="60" autofocus autocomplete="off" hint="Everyone who sees the channels around it sees the line. Drag it to move it." /><//><//>`;
+}
+/** Another way to move things than dragging, which needs a mouse. */
+export function MoveChannel({ g, c }) {
+  return html`<${Dialog} title=${tr`Move ${c.name || tr('Separator')}`}><${Form} action="Move" onSubmit=${async (f) => { const parentId = f.get('parent') || null, list = (parentId ? g.channels.filter((x) => x.parentId === parentId) : topOrder(g.channels)).filter((x) => x !== c); list.splice(parentId || !isPlace(c) ? list.length : list.findLastIndex(isPlace) + 1, 0, c); await api('PUT', `/guilds/${g.id}/channel-order`, { groups: [{ parentId, ids: list.map((x) => x.id) }] }); closeModal(); }}>
+    <${Field} label="Category" hint="A channel without permissions of its own takes over those of the category."><select name="parent"><option value="" selected=${!c.parentId}>${tr('No category')}</option>${g.channels.filter((x) => x.type === 'category').map((x) => html`<option value=${x.id} selected=${x.id === c.parentId}>${x.name}</option>`)}</select><//><//><//>`;
 }
 function PeoplePicker({ people }) {
   return people.length ? html`<ul class="pick-list">${people.map((u) => html`<li><label><${Avatar} user=${u} size=${28} /><span>${u.displayName} <small>@${u.username}</small></span><input type="checkbox" name="who" value=${u.id} /></label></li>`)}</ul>` : html`<p class="muted">Add friends first, then you can start a conversation here.</p>`;
@@ -251,8 +261,10 @@ export const UserSettings = () => html`<${Tabs} title="Settings" note=${tr`App v
 
 /* ---------- community settings ---------- */
 
+/** Older servers refuse permissions that came after them. */
+const knows = (k) => k !== 'POLLS' || state.info?.api >= 5;
 function Permissions({ value, onChange, holder, keys }) {
-  return PERM_GROUPS.map(([name, list]) => html`<h3>${tr(name)}</h3>${list.filter(([k]) => !keys || keys.includes(k)).map(([k, label]) => html`<${Toggle} label=${tr(label)} checked=${!!(value & P[k])} disabled=${!(holder & P[k])} onChange=${(on) => onChange(on ? value | P[k] : value & ~P[k])} />`)}`);
+  return PERM_GROUPS.map(([name, list]) => html`<h3>${tr(name)}</h3>${list.filter(([k]) => (!keys || keys.includes(k)) && knows(k)).map(([k, label]) => html`<${Toggle} label=${tr(label)} checked=${!!(value & P[k])} disabled=${!(holder & P[k])} onChange=${(on) => onChange(on ? value | P[k] : value & ~P[k])} />`)}`);
 }
 function RolesTab({ g }) {
   const [id, setId] = useState(null), role = g.roles.find((r) => r.id === id), url = `/guilds/${g.id}/roles`;
@@ -327,9 +339,9 @@ export function GuildSettings({ id }) {
 /* ---------- channel settings ---------- */
 
 function ChannelOverview({ c }) {
-  const forum = c.type === 'forum', written = c.type === 'text' || forum;
+  const forum = c.type === 'forum', line = c.type === 'separator', written = c.type === 'text' || forum;
   return html`<${Form} save onSubmit=${(f) => api('PATCH', `/channels/${c.id}`, { name: f.get('name'), ...(written && { topic: f.get('topic'), slowmode: Number(f.get('slowmode')), openHistory: !!f.get('history') }) })}>
-    <${Field} label="Name" name="name" required maxlength="60" defaultValue=${c.name} />
+    <${Field} label=${line ? tr('Text on the line (optional)') : tr('Name')} name="name" required=${!line} maxlength="60" defaultValue=${c.name} />
     ${written && html`<${Field} label=${forum ? tr('Description') : tr('Topic')}><textarea name="topic" rows="2" maxlength="500">${c.topic}</textarea><//>
     <${Field} label="Slow mode" hint=${forum ? tr('How long each person waits between posts.') : tr('How long each person waits between messages.')}><select name="slowmode">${[[0, tr('Off')], [5, tr('5 seconds')], [10, tr('10 seconds')], [30, tr('30 seconds')], [60, tr('1 minute')], [300, tr('5 minutes')], [3600, tr('1 hour')]].map(([v, l]) => html`<option value=${v} selected=${v === c.slowmode}>${l}</option>`)}</select><//>
     <label class="toggle"><span>${forum ? tr('New members can read earlier posts') : tr('New members can read earlier messages')}<small>${forum ? tr('Covers posts written while this is on. Someone who has them must be online to pass on the keys.') : tr('Covers messages sent while this is on. Someone who has them must be online to pass on the keys.')}</small></span><input type="checkbox" role="switch" name="history" defaultChecked=${c.openHistory} /></label>`}<//>`;
@@ -340,13 +352,13 @@ function ChannelPermissions({ c }) {
   const o = c.overwrites.find((x) => x.roleId === roleId) ?? { allow: 0, deny: 0 }, role = g.roles.find((r) => r.id === roleId);
   const locked = role.id !== g.id && role.position >= g.top;
   const save = (bit, v) => attempt(api('PUT', `/channels/${c.id}/overwrites/${roleId}`, { allow: v === 'allow' ? o.allow | bit : o.allow & ~bit, deny: v === 'deny' ? o.deny | bit : o.deny & ~bit }));
-  const writing = ['SEND', 'ATTACH', 'REACT', 'THREADS', 'MENTION_EVERYONE', 'MANAGE_MESSAGES'], calling = ['CONNECT', 'SPEAK', 'VIDEO'];
+  const writing = ['SEND', 'ATTACH', 'REACT', 'THREADS', 'POLLS', 'MENTION_EVERYONE', 'MANAGE_MESSAGES'], calling = ['CONNECT', 'SPEAK', 'VIDEO'];
   const hide = { voice: writing, text: calling, forum: calling, watch: [...writing, ...calling] }[c.type] ?? [];
   // In a forum the same permissions are about topics and posts.
   const label = (k) => tr((c.type === 'forum' && FORUM_LABELS[k]) || permLabel(k));
   return html`<p>${c.parentId && !c.overwrites.length ? tr('This channel follows its category until you change something here.') : tr('Settings here win over what roles allow in the rest of the community.')}</p>
     <${Field} label="For role"><select value=${roleId} onChange=${(e) => setRole(e.target.value)}>${g.roles.map((r) => html`<option value=${r.id}>${r.id === g.id ? tr('everyone') : r.name}${c.overwrites.some((x) => x.roleId === r.id) ? ' •' : ''}</option>`)}</select><//>
-    ${CHANNEL_PERMS.filter((k) => !hide.includes(k)).map((k) => { const v = o.allow & P[k] ? 'allow' : o.deny & P[k] ? 'deny' : 'inherit'; return html`<div class="perm-row" key=${k}><span>${label(k)}</span><div class="tri" role="radiogroup" aria-label=${label(k)}>
+    ${CHANNEL_PERMS.filter((k) => !hide.includes(k) && knows(k)).map((k) => { const v = o.allow & P[k] ? 'allow' : o.deny & P[k] ? 'deny' : 'inherit'; return html`<div class="perm-row" key=${k}><span>${label(k)}</span><div class="tri" role="radiogroup" aria-label=${label(k)}>
       ${[['deny', 'x', tr('Deny')], ['inherit', null, tr('Role default')], ['allow', 'check', tr('Allow')]].map(([val, icon, label]) => html`<button type="button" role="radio" aria-checked=${v === val} class=${val} title=${label} aria-label=${label} disabled=${locked || !(c.perms & P[k])} onClick=${() => save(P[k], val)}>${icon ? html`<${Icon} name=${icon} size=${15} />` : '–'}</button>`)}</div></div>`; })}`;
 }
 export function ChannelSettings({ id }) {
@@ -354,6 +366,6 @@ export function ChannelSettings({ id }) {
   useEffect(() => { if (gone) closeModal(); }, [gone]);
   if (gone) return null;
   const tab = (T) => () => html`<${T} c=${findChannel(id)} />`;
-  const [tabs] = useState(() => [(c.perms & P.MANAGE_CHANNELS || c.ownerId === state.me.id) && ['Overview', tab(ChannelOverview)], c.type !== 'thread' && c.perms & P.MANAGE_ROLES && ['Permissions', tab(ChannelPermissions)]]);
-  return html`<${Tabs} title=${channelName(c)} tabs=${tabs} />`;
+  const [tabs] = useState(() => [(c.perms & P.MANAGE_CHANNELS || c.ownerId === state.me.id) && ['Overview', tab(ChannelOverview)], c.type !== 'thread' && c.type !== 'separator' && c.perms & P.MANAGE_ROLES && ['Permissions', tab(ChannelPermissions)]]);
+  return html`<${Tabs} title=${channelName(c) || tr('Separator')} tabs=${tabs} />`;
 }

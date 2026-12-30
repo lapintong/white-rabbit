@@ -14,6 +14,7 @@ import './routes/guilds.js';
 import './routes/channels.js';
 import './routes/messages.js';
 import './routes/forum.js';
+import './routes/polls.js';
 import './routes/keys.js';
 import './routes/staff.js';
 import './routes/sounds.js';

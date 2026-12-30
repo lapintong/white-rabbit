@@ -28,7 +28,7 @@ export const set = (patch) => { Object.assign(state, patch); update(); };
 
 /* ---------- saved preferences ---------- */
 
-const PREFS = { theme: 'dark', look: TEMPLATES[0], looks: [], wallpaper: false, forumLook: null, forumWallpaper: false, forumAuthor: 'side', people: true, watchAgreed: false, compact: false, sounds: true, muted: [], lastChannel: {}, mic: '', speaker: '', camera: '', noise: true, denoise: true, noiseCut: 0.5, nearOnly: false, echo: true, agc: true, micVolume: 1, output: 1, inputMode: 'voice', autoSense: true, sense: -50, talkKey: { code: 'ControlLeft', name: 'Left Ctrl' }, talkDelay: 200, talkAnywhere: true,
+const PREFS = { theme: 'dark', look: TEMPLATES[0], looks: [], wallpaper: false, forumLook: null, forumWallpaper: false, forumAuthor: 'side', people: true, watchAgreed: false, compact: false, sounds: true, muted: [], lastChannel: {}, railOrder: [], mic: '', speaker: '', camera: '', noise: true, denoise: true, noiseCut: 0.5, nearOnly: false, echo: true, agc: true, micVolume: 1, output: 1, inputMode: 'voice', autoSense: true, sense: -50, talkKey: { code: 'ControlLeft', name: 'Left Ctrl' }, talkDelay: 200, talkAnywhere: true,
   lang: 'auto', volumes: {}, streams: {}, board: 0.6, soundVolumes: {}, ownSounds: {}, silent: [],
   cam: { height: 720, fps: 30, background: 'none', mirror: true, preview: true }, camOwn: [],
   share: { mic: true, sound: true, height: 1080, fps: 60, style: 'motion', hardware: true } };
@@ -190,6 +190,12 @@ export const relation = (userId) => state.relationships.find((r) => r.user.id ==
 export const inVoice = (channelId) => [...state.voice.values()].filter((v) => v.channelId === channelId);
 export const unread = (c) => !!c.lastMessageId && c.lastMessageId > (c.lastRead ?? '') && !isMuted(c);
 
+/** The communities in the order this person gave them. New ones come last. It stays on the device. */
+export function orderedGuilds() {
+  const place = (g) => { const i = prefs.railOrder.indexOf(g.id); return i < 0 ? Infinity : i; };
+  return [...state.guilds.values()].sort((a, b) => (place(a) === place(b) ? 0 : place(a) - place(b)));
+}
+
 /* ---------- navigation ---------- */
 
 /** `at` is the place inside a forum: a board or a topic. */
@@ -316,6 +322,7 @@ export function signedOut() {
   if (!token) return;
   token = null;
   localStorage.removeItem('token');
+  localStorage.removeItem('ballots');
   const old = ws;
   ws = null;
   old?.close();
@@ -430,6 +437,10 @@ const handlers = {
   'message.delete'({ id, channelId }) {
     const c = state.chats.get(channelId);
     if (c) setChat(channelId, { list: c.list.filter((m) => m.id !== id).map((m) => (m.replyTo?.id === id ? { ...m, replyTo: { id, deleted: true } } : m)) });
+  },
+  poll({ channelId, messageId, poll }) {
+    const c = state.chats.get(channelId);
+    if (c?.list.some((m) => m.id === messageId)) setChat(channelId, { list: c.list.map((m) => (m.id === messageId ? { ...m, poll } : m)) });
   },
   read({ channelId, lastRead }) {
     const c = findChannel(channelId);

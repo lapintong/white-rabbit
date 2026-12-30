@@ -7,6 +7,22 @@ import { audit, need } from './guilds.js';
 import { messageChanged } from './messages.js';
 import * as view from '../views.js';
 
+/** The top of the channel list in the order in which people see it: channels without a category first, then categories. A separator
+ *  stays where it was put. Keep in step with client/js/perms.js. */
+export function topOrder(list) {
+  const plain = (c) => !['category', 'separator'].includes(c.type), last = list.findLastIndex(plain);
+  const first = list.filter((c, i) => c.type !== 'category' && i <= last);
+  return [...first, ...list.filter((c) => !first.includes(c))];
+}
+/** Puts channels into a category, or at the top without one: behind `after`, or else where their kind goes. */
+function place(g, parent, ids, after) {
+  const here = all("SELECT id, type FROM channels WHERE guild_id = ? AND parent_id IS ? AND type != 'thread' ORDER BY position, id", g, parent), moving = here.filter((c) => ids.includes(c.id));
+  const rest = here.filter((c) => !ids.includes(c.id)), list = parent ? rest : topOrder(rest), behind = list.findIndex((c) => c.id === after);
+  const loose = !parent && moving.some((c) => !['category', 'separator'].includes(c.type)), at = behind >= 0 ? behind + 1 : loose ? list.findLastIndex((c) => !['category', 'separator'].includes(c.type)) + 1 : list.length;
+  list.splice(at, 0, ...moving);
+  list.forEach((c, i) => run('UPDATE channels SET position = ? WHERE id = ?', i, c.id));
+}
+
 /** Fetch a channel and check the caller's permissions in it. */
 export function needChannel(id, userId, perm = P.VIEW) {
   const c = view.channelRow(id);
@@ -17,6 +33,7 @@ export function needChannel(id, userId, perm = P.VIEW) {
 }
 
 const cleanName = (type, v) => {
+  if (type === 'separator') return str(v ?? '', 'Separator name', { max: 60 }); // a plain line has none
   const name = str(v, 'Channel name', { min: 1, max: 60 });
   return type === 'text' ? name.toLowerCase().replace(/\s+/g, '-') : name;
 };
@@ -24,22 +41,22 @@ const category = (g, id) => (id ? get("SELECT id FROM channels WHERE id = ? AND 
 
 route('POST /api/guilds/:g/channels', ({ userId, params: { g }, body }) => {
   need(g, userId, P.MANAGE_CHANNELS);
-  if (!['text', 'voice', 'category', 'forum', 'watch'].includes(body.type)) fail(400, 'Unknown channel type.');
+  if (!['text', 'voice', 'category', 'forum', 'watch', 'separator'].includes(body.type)) fail(400, 'Unknown channel type.');
   if (get("SELECT COUNT(*) AS n FROM channels WHERE guild_id = ? AND type != 'thread'", g).n >= 500) fail(400, 'This community has the most channels it can have.');
   const id = newId();
   const name = cleanName(body.type, body.name);
   const parent = body.type === 'category' ? null : category(g, body.parentId);
-  const { n } = get('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM channels WHERE guild_id = ? AND parent_id IS ?', g, parent);
   tx(() => {
-    run('INSERT INTO channels (id, guild_id, type, name, parent_id, position, open_history) VALUES (?, ?, ?, ?, ?, ?, ?)', id, g, body.type, name, parent, n, body.type === 'forum' && body.openHistory === true);
+    run('INSERT INTO channels (id, guild_id, type, name, parent_id, open_history) VALUES (?, ?, ?, ?, ?, ?)', id, g, body.type, name, parent, body.type === 'forum' && body.openHistory === true);
     if (body.type === 'forum') {
       const top = newId();
       run('INSERT INTO boards (id, channel_id, name, holds_topics) VALUES (?, ?, ?, 0)', top, id, 'General');
       run('INSERT INTO boards (id, channel_id, name, parent_id) VALUES (?, ?, ?, ?)', newId(), id, 'Discussion', top);
     }
-    if (body.private) run('INSERT INTO overwrites VALUES (?, ?, 0, ?)', id, g, P.VIEW);
+    place(g, parent, [id], body.after);
+    if (body.private && body.type !== 'separator') run('INSERT INTO overwrites VALUES (?, ?, 0, ?)', id, g, P.VIEW);
   });
-  audit(g, userId, 'created the channel', name);
+  audit(g, userId, body.type === 'separator' ? 'added a separator' : 'created the channel', name);
   syncGuild(g);
   return { id };
 });
@@ -69,10 +86,12 @@ route('DELETE /api/channels/:c', ({ userId, params }) => {
   const banner = get('SELECT banner FROM forums WHERE channel_id = ?', c.id)?.banner;
   tx(() => {
     run("DELETE FROM channels WHERE parent_id = ? AND type = 'thread'", c.id);
+    const inside = c.type === 'category' ? all('SELECT id FROM channels WHERE parent_id = ? ORDER BY position, id', c.id).map((x) => x.id) : [];
     run('DELETE FROM channels WHERE id = ?', c.id);
+    if (inside.length) place(c.guild_id, null, inside); // they stay, without a category
   });
   deleteFile(banner);
-  audit(c.guild_id, userId, 'deleted the channel', c.name);
+  audit(c.guild_id, userId, c.type === 'separator' ? 'deleted a separator' : 'deleted the channel', c.name);
   syncGuild(c.guild_id);
 });
 

@@ -5,12 +5,13 @@ export const P = {
   VIEW: 1, SEND: 2, ATTACH: 4, REACT: 8, INVITE: 16, CONNECT: 32, SPEAK: 64, VIDEO: 128, THREADS: 256,
   MENTION_EVERYONE: 512, MANAGE_MESSAGES: 1024, MANAGE_CHANNELS: 2048, MANAGE_ROLES: 4096, MANAGE_EMOJI: 8192,
   MANAGE_GUILD: 16384, KICK: 32768, BAN: 65536, TIMEOUT: 131072, ADMIN: 262144,
+  POLLS: 524288,
 };
 export const ALL = Object.values(P).reduce((a, b) => a | b, 0);
 export const DEFAULT = P.VIEW | P.SEND | P.ATTACH | P.REACT | P.INVITE | P.CONNECT | P.SPEAK | P.VIDEO | P.THREADS;
 // Moderators and admins of the whole server, in the communities they belong to. They never see a private channel because of
 // their rank: that would hand them its encryption keys.
-const MODERATOR = P.MANAGE_MESSAGES | P.KICK | P.BAN | P.TIMEOUT, ADMIN = MODERATOR | P.MANAGE_CHANNELS | P.INVITE;
+const MODERATOR = P.MANAGE_MESSAGES | P.KICK | P.BAN | P.TIMEOUT, ADMIN = MODERATOR | P.MANAGE_CHANNELS | P.INVITE | P.POLLS;
 const RANKS = { moderator: { perms: MODERATOR, weight: 1e6 }, admin: { perms: ADMIN, weight: 2e6 }, superadmin: { perms: ADMIN, weight: 3e6 } };
 const DM = P.VIEW | P.SEND | P.ATTACH | P.REACT | P.CONNECT | P.SPEAK | P.VIDEO;
 

@@ -254,6 +254,18 @@ ipcMain.on('look', (e, chosen) => {
   for (const o of servers) if (o !== s) o.view?.webContents.send('event', { type: 'look', look });
 });
 
+/** Another order for the servers in the column, or for the communities of one server, which that server's own page keeps. */
+ipcMain.on('order', (e, change) => {
+  if (!from(e)) return;
+  const { servers: wanted, address, guilds } = change ?? {};
+  if (Array.isArray(wanted)) {
+    const place = (s) => { const i = wanted.indexOf(s.address); return i < 0 ? Infinity : i; };
+    servers.sort((a, b) => (place(a) === place(b) ? 0 : place(a) - place(b)));
+    save();
+    tell();
+  } else if (Array.isArray(guilds) && guilds.length <= 1000 && guilds.every((g) => typeof g === 'string')) find(address)?.view?.webContents.send('event', { type: 'order', guilds });
+});
+
 /* ---------- start ---------- */
 
 app.on('web-contents-created', (_, contents) => {

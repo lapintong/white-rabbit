@@ -2,7 +2,7 @@ import { tr } from './i18n.js';
 import { render } from '../vendor/preact.js';
 import { api, applyTheme, attempt, begin, channel, findChannel, followLanguage, getToken, go, guild, isMuted, nameIn, on, onUpdate, prefs, relation, route, server, desktop, sendLive, set, signIn, signOut, signedOut, state, takeLook, unlocked, unread, channelName } from './store.js';
 import { Avatar, Field, Form, Icon, IconButton, Menu, Modals, STATUS_LABEL, Toasts, confirm, copy, html, openMenu, openModal, useEffect, useRef, useState } from './ui.js';
-import { Rail, Sidebar, guildMentions, homeCount, summary } from './sidebar.js';
+import { Rail, Sidebar, guildMentions, homeCount, summary, takeOrder } from './sidebar.js';
 import { MembersButton, SideMembers, memberItems, message, openProfile } from './members.js';
 import { P } from './perms.js';
 import { AddPeople, GuildDialog, InviteDialog, JoinInvite } from './settings.js';
@@ -12,7 +12,7 @@ import { WatchPane, placeWatch, takeWatch } from './watch.js';
 import { Stage } from './stage.js';
 import { join, leave } from './voice.js';
 import { listenToCall, ringing, sound } from './sounds.js';
-import { plain } from './md.js';
+import { said } from './md.js';
 import { login, numberSaved, register, unlock, vault, wire } from './crypto.js';
 import { StaffDialog, level, Trouble } from './staff.js';
 import { AppUpdate, UpdateBar, offerUpdate } from './updates.js';
@@ -150,6 +150,7 @@ desktop?.listen((d) => {
   else if (d.type === 'go') { if (state.phase === 'ready') { go(d.guildId); set({ drawer: !!d.guildId }); } }
   else if (d.type === 'hangup') leave();
   else if (d.type === 'look') takeLook(d.look);
+  else if (d.type === 'order') takeOrder(d.guilds);
   else if (d.type === 'update') set({ updating: d.state });
   else if (d.type === 'watch') takeWatch(d.state);
   if (d.type === 'servers' && d.shown) dispatchEvent(new Event('focus')); // marks what is now on screen as read
@@ -181,7 +182,7 @@ on('message.create', (m) => {
   if (state.me.chosenStatus === 'dnd' || (focused() && state.channelId === c.id && (!m.topicId || placeIn(state.at).topic === m.topicId))) return;
   const g = state.guilds.get(c.guildId);
   sound('message');
-  notify(`${nameIn(g, m.author)}${g ? tr` in #${c.name}` : ''}`, m.locked ? tr('New message') : plain(m.content, g).slice(0, 200) || tr('Sent an attachment'), m.topicId ?? c.id, () => go(c.guildId, c.id, { at: m.topicId ? `t${m.topicId}-p${m.id}` : '' }));
+  notify(`${nameIn(g, m.author)}${g ? tr` in #${c.name}` : ''}`, m.locked ? tr('New message') : said(m, g).slice(0, 200) || tr('Sent an attachment'), m.topicId ?? c.id, () => go(c.guildId, c.id, { at: m.topicId ? `t${m.topicId}-p${m.id}` : '' }));
 });
 on('call.ring', (d) => { if (state.ring === d) notify(tr('Incoming call'), state.users.get(d.userId).displayName, d.channelId, () => {}); });
 

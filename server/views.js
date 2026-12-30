@@ -108,6 +108,13 @@ export function staffCounts(userId) {
   } : null;
 }
 
+/** What everyone may know about a poll: how often each answer was chosen, and by how many people altogether. */
+export function poll(p) {
+  const totals = Object.fromEntries(JSON.parse(p.options).map((o) => [o, 0]));
+  for (const { choice, n } of all('SELECT j.value AS choice, COUNT(*) AS n FROM ballots b, json_each(b.choices) j WHERE b.message_id = ? GROUP BY j.value', p.message_id)) totals[choice] = n;
+  return { multiple: !!p.multiple, ends: p.ends, closed: p.ends !== null && p.ends <= Date.now(), totals, people: get('SELECT COUNT(*) AS n FROM ballots WHERE message_id = ?', p.message_id).n };
+}
+
 const sealed = (r) => (r.content ? JSON.parse(r.content) : null);
 export function messages(rows) {
   if (!rows.length) return [];
@@ -123,6 +130,7 @@ export function messages(rows) {
   const threads = group(all('SELECT source_message_id AS mid, id, name FROM channels WHERE source_message_id IN (SELECT value FROM json_each(?))', ids));
   const replies = new Map(all('SELECT * FROM messages WHERE id IN (SELECT value FROM json_each(?))',
     JSON.stringify(rows.map((r) => r.reply_to).filter(Boolean))).map((r) => [r.id, { id: r.id, channelId: r.channel_id, author: user(r.author_id), sealed: sealed(r), created: r.created, edited: r.edited }]));
+  const polls = new Map(all('SELECT * FROM polls WHERE message_id IN (SELECT value FROM json_each(?))', ids).map((p) => [p.message_id, poll(p)]));
   const authors = new Map();
   const author = (id) => authors.get(id) ?? (authors.set(id, user(id)), authors.get(id));
   return rows.map((r) => {
@@ -133,7 +141,7 @@ export function messages(rows) {
       created: r.created, edited: r.edited, pinned: !!r.pinned, everyone: !!r.everyone,
       replyTo: r.reply_to ? replies.get(r.reply_to) ?? { id: r.reply_to, deleted: true } : null,
       attachments: files.get(r.id) ?? [], reactions: [...byEmoji].map(([emoji, users]) => ({ emoji, users })),
-      mentions: (mentions.get(r.id) ?? []).map((m) => m.userId), thread: threads.get(r.id)?.[0] ?? null,
+      mentions: (mentions.get(r.id) ?? []).map((m) => m.userId), thread: threads.get(r.id)?.[0] ?? null, ...(polls.has(r.id) && { poll: polls.get(r.id) }),
     };
   });
 }

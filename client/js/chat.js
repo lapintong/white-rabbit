@@ -4,7 +4,7 @@ import { api, attempt, channelName, chat, closePanel, colorIn, findChannel, go, 
 import { Avatar, Dialog, Field, Form, Icon, IconButton, closeModal, confirm, dayOf, fileSize, fullTime, h, html, openMenu, openModal, pickFile, timeOf, useEffect, useLayoutEffect, useRef, useState, when } from './ui.js';
 import { Component } from '../vendor/preact.js';
 import { acceptKeys, openAll, openFile, seal } from './crypto.js';
-import { Markdown, customEmoji, decode, encode, plain } from './md.js';
+import { Markdown, customEmoji, decode, encode, said } from './md.js';
 import { MembersButton, SideMembers, memberMenu, openProfile } from './members.js';
 import { call, join } from './voice.js';
 import { Stage } from './stage.js';
@@ -13,6 +13,7 @@ import { ReportDialog } from './staff.js';
 import { DmFace } from './dms.js';
 import { lookIn } from './look.js';
 import { LookCard } from './lookpanel.js';
+import { PendingPoll, PollCard, canPoll, draftPoll, dropPoll, forServer, inMessage, writePoll } from './poll.js';
 
 const base = (m) => `/channels/${m.channelId}/messages/${m.id}`;
 const can = (c, p) => (c.perms & p) === p;
@@ -117,8 +118,8 @@ function Editor({ m, g }) {
   const save = async () => {
     const content = encode(ref.current.value, g, emojiBySlug).trim();
     if (content === m.content) return set({ editing: null });
-    if (!content && !m.attachments.length) return askRemove(null, m);
-    try { await api('PATCH', base(m), { sealed: await seal(findChannel(m.channelId), 'message', { body: content, edits: m.id, ...(m.attachments.length && { files: m.attachments }), ...(m.replyTo && { replyTo: m.replyTo.id }) }) }); set({ editing: null }); } catch (e) { report(e); }
+    if (!content && !m.attachments.length && !m.ask) return askRemove(null, m);
+    try { await api('PATCH', base(m), { sealed: await seal(findChannel(m.channelId), 'message', { body: content, edits: m.id, ...(m.ask && { poll: m.ask }), ...(m.attachments.length && { files: m.attachments }), ...(m.replyTo && { replyTo: m.replyTo.id }) }) }); set({ editing: null }); } catch (e) { report(e); }
   };
   return html`<div class="editor"><textarea ref=${ref} aria-label="Edit message" maxlength="4000" defaultValue=${decode(m.content, g)} onInput=${(e) => grow(e.target)}
     onKeyDown=${(e) => { if (e.key === 'Escape') { e.stopPropagation(); set({ editing: null }); } else if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); save(); } }}></textarea>
@@ -146,12 +147,13 @@ export class Message extends Component {
     const menu = (e) => { if (!readonly && !e.target.closest('a, img, textarea') && !String(getSelection())) openMenu(e, actions(m, c)); };
     return html`<li class=${`msg ${first ? 'first' : ''} ${compact ? 'compact' : ''} ${pinged ? 'pinged' : ''} ${target ? 'target' : ''} ${m.author.id === state.me.id ? 'own' : ''}`} data-id=${m.id} onContextMenu=${menu}>
       ${m.replyTo && html`<button type="button" class="reply-line" disabled=${m.replyTo.deleted} onClick=${() => jumpTo(m.channelId, m.replyTo.id, m.topicId)}>
-        ${m.replyTo.deleted ? html`<i>Original message was deleted</i>` : html`<b>${nameIn(g, m.replyTo.author)}</b> ${plain(m.replyTo.content, g).slice(0, 140) || (m.replyTo.locked ? tr('Message you can’t open') : tr('Attachment'))}`}</button>`}
+        ${m.replyTo.deleted ? html`<i>Original message was deleted</i>` : html`<b>${nameIn(g, m.replyTo.author)}</b> ${said(m.replyTo, g).slice(0, 140) || (m.replyTo.locked ? tr('Message you can’t open') : tr('Attachment'))}`}</button>`}
       <div class="gutter">${first ? !compact && html`<button type="button" tabindex="-1" aria-hidden="true" onClick=${(e) => openProfile(e, m.author, g)}><${Avatar} user=${m.author} /></button>` : html`<time title=${fullTime(m.created)}>${timeOf(m.created)}</time>`}</div>
       <div class="body">
         ${first && html`<div class="byline">${author}<time title=${fullTime(m.created)}>${when(m.created)}</time>${m.pinned && html`<${Icon} name="pin" size=${12} />`}</div>`}
         ${m.title && html`<b class="post-title">${m.title}</b>`}
         ${m.locked ? html`<p class="locked"><${Icon} name="lock" size=${14} /> ${tr(LOCKED[m.locked])}</p>` : editing ? html`<${Editor} m=${m} g=${g} />` : m.content && lookIn(m.content) ? html`<${LookCard} look=${lookIn(m.content)} />` : m.content && html`<${Markdown} text=${m.content} guild=${g} everyone=${m.everyone} />`}
+        ${m.ask && !m.locked && html`<${PollCard} m=${m} c=${c} readonly=${readonly} />`}
         ${m.edited && !editing && html`<small class="edited" title=${fullTime(m.edited)}>edited</small>`}
         ${m.attachments.length > 0 && html`<div class="attachments">${m.attachments.map((f) => html`<${Attachment} key=${f.id} file=${f} />`)}</div>`}
         ${m.thread && html`<button type="button" class="thread-link" onClick=${() => go(c.guildId, m.thread.id)}><${Icon} name="thread" size=${16} /> ${m.thread.name}</button>`}
@@ -268,13 +270,14 @@ function Composer({ c, g }) {
   });
 
   const send = async () => {
-    const text = ref.current.value;
-    if (busy || (!text.trim() && !files.length)) return;
+    const text = ref.current.value, poll = draftPoll(c.id);
+    if (busy || (!text.trim() && !files.length && !poll)) return;
     setBusy(true);
     try {
       const sent = await Promise.all(files.map((f) => f.done)), replyTo = state.replies.get(c.id)?.id, body = encode(text, g, emojiBySlug).trim();
-      const sealed = await seal(c, 'message', { body, ...(sent.length && { files: sent }), ...(replyTo && { replyTo }) });
-      await api('POST', `/channels/${c.id}/messages`, { sealed, attachments: sent.map((f) => f.id), replyTo, mentions: mentionsIn(body) });
+      const sealed = await seal(c, 'message', { body, ...inMessage(poll), ...(sent.length && { files: sent }), ...(replyTo && { replyTo }) });
+      await api('POST', `/channels/${c.id}/messages`, { sealed, attachments: sent.map((f) => f.id), replyTo, mentions: mentionsIn(body), ...forServer(poll) });
+      if (poll) dropPoll(c.id);
       // Keep anything typed while the message was on its way.
       const box = ref.current, rest = box && box.value !== text && box.value.startsWith(text) ? box.value.slice(text.length) : '';
       state.drafts.set(c.id, rest);
@@ -340,10 +343,11 @@ function Composer({ c, g }) {
   const label = blocked ? tr('You blocked this person') : timedOut ? tr`You're timed out until ${when(memberOf(g, state.me.id).timeoutUntil)}` : !allowed ? tr("You can't send messages here") : tr`Message ${c.recipients || c.type === 'thread' ? channelName(c) : `#${c.name}`}`;
   return html`<div class="composer">
     ${hint && html`<ul class="hints" role="listbox">${hint.options.map((o, i) => html`<li role="option" aria-selected=${i === hint.at} class=${i === hint.at ? 'on' : ''} onMouseDown=${(e) => { e.preventDefault(); accept(o); }}>${o.icon}<span>${o.label}</span><small>${o.side}</small></li>`)}</ul>`}
-    ${reply && html`<div class="replying">Replying to <b>${nameIn(g, reply.author)}</b><span>${plain(reply.content, g).slice(0, 100)}</span><${IconButton} icon="x" size=${16} label="Cancel reply" onClick=${() => { state.replies.delete(c.id); update(); }} /></div>`}
-    <${PendingFiles} files=${files} setFiles=${setFiles} />
+    ${reply && html`<div class="replying">Replying to <b>${nameIn(g, reply.author)}</b><span>${said(reply, g).slice(0, 100)}</span><${IconButton} icon="x" size=${16} label="Cancel reply" onClick=${() => { state.replies.delete(c.id); update(); }} /></div>`}
+    <${PendingFiles} files=${files} setFiles=${setFiles} />${allowed && html`<${PendingPoll} at=${c.id} />`}
     <div class="compose-row">
       ${can(c, P.ATTACH) && allowed && html`<${IconButton} icon="clip" label="Attach files" onClick=${async () => addFiles(await pickFile('', true))} />`}
+      ${canPoll(c) && allowed && html`<${IconButton} icon="poll" label="Create a poll" onClick=${() => writePoll(c.id)} />`}
       <textarea ref=${ref} rows="1" maxlength="4000" disabled=${!allowed} placeholder=${label} aria-label=${label} onInput=${input} onKeyDown=${key} onClick=${suggest} onBlur=${() => setHint(null)}
         onPaste=${(e) => { if (e.clipboardData.files.length) { e.preventDefault(); addFiles(e.clipboardData.files); } }}></textarea>
       ${allowed && html`<${IconButton} icon="emoji" label="Insert emoji" onClick=${() => pickEmoji((e) => insert(e.replace(/^<:(\w+):.+>$/, ':$1:') + ' '))} />
@@ -384,7 +388,7 @@ export function SearchPanel({ c, g }) {
       next.done = !r.before;
       if (r.messages.length) next.before = r.messages[0].id;
       const hits = (await openAll(r.messages)).filter((m) => {
-        const text = `${m.title ?? ''} ${plain(m.content, g)} ${m.attachments.map((x) => x.name).join(' ')}`.toLowerCase();
+        const text = `${m.title ?? ''} ${m.ask ? [m.ask.question, ...m.ask.options.map((o) => o.text)].join(' ') : ''} ${said(m, g)} ${m.attachments.map((x) => x.name).join(' ')}`.toLowerCase();
         return m.type === 'default' && !m.locked && job.f.words.every((w) => text.includes(w)) && (!job.f.from || m.author.username === job.f.from) && (!job.f.file || m.attachments.length);
       });
       if (job.live && hits.length) setFound((old) => [...old, ...hits].sort((a, b) => (b.id > a.id ? 1 : -1)));

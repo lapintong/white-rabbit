@@ -15,7 +15,7 @@ const MORE = ['Profile', 'Voice', 'Video', 'Sounds', 'App', 'Account', 'Overview
   'Pseudonym', 'Username', 'Rank', 'State', 'Invited by', 'Approved by', 'Account created', 'Approved', 'People invited', 'Communities', 'Ban reason', 'When', 'By', 'Action', 'Person', 'Detail', 'Community',
   'All', 'Online', 'Blocked', 'light', 'dark', 'Made by you', 'Your microphone and sound', 'Streams', 'Space', 'Left Ctrl', 'Right Ctrl', 'Left Alt', 'Right Alt', 'Left Shift', 'Right Shift', 'Left Win', 'Right Win', 'Left Cmd', 'Right Cmd',
   ...JSON.parse(read('client/vendor/emoji.json')).map(([group]) => group)];
-const SAME = /^[A-Z_]+$|^(480|720|1080)p$|^git |^docker |^[a-z-]+$|^#|^var\(|Mono$|Next$|^(Figtree|Rubik|Nunito|Onest|Oxanium|Texturina|VT323|Sofia Sans Condensed|Shantell Sans|Diablo IV|Elite Dangerous|DCS World|Grand Theft Auto VI)$/;
+const SAME = /^[A-Z_]+$|^(480|720|1080)p$|^git |^docker |^[a-z-]+$|^#|^var\(|Mono$|Next$|^(Figtree|Rubik|Nunito|Onest|Oxanium|Texturina|VT323|Sofia Sans Condensed|Shantell Sans|Tahoma|Diablo IV|Elite Dangerous|DCS World|Grand Theft Auto VI)$/;
 
 function* walk(node) {
   if (Array.isArray(node)) { for (const n of node) yield* walk(n); return; }

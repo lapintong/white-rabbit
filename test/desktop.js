@@ -186,6 +186,23 @@ try {
   console.log('  camera behind the other server:', frames.join(', '), 'frames in 3 s');
   assert.ok(frames[1] > 5, 'the background keeps moving while another server is in front');
   if (process.env.SHOTS) await other.screenshot({ path: path.join(process.env.SHOTS, 'desktop2.png') });
+  // The buttons in another order: whole servers, and the communities of a server from another server's page.
+  const labels = (p) => p.locator('.rail .tile-btn').evaluateAll((all) => all.map((x) => x.getAttribute('aria-label')));
+  const settled = async (p, check, what) => { for (let i = 0; i < 50; i++) { if (check(await labels(p))) return; await p.waitForTimeout(100); } assert.fail(`${what}: ${await labels(p)}`); };
+  const homes = (all) => all.filter((x) => x.startsWith('Friends and messages')).map((x) => /Burrow|Warren/.exec(x)?.[0]).join();
+  const pick = async (target, item) => { await target.click({ button: 'right' }); await other.locator('.menu').getByText(item, { exact: true }).click(); };
+  const before = homes(await labels(other));
+  assert.match(before, /^(Burrow,Warren|Warren,Burrow)$/);
+  await pick(other.locator('.tile-btn.home').last(), 'Move up');
+  for (const p of [page, other]) await settled(p, (l) => homes(l) === before.split(',').reverse().join(), 'the servers changed places on both pages');
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(await app.evaluate(({ app: a }) => a.getPath('userData')), 'settings.json'), 'utf8')).servers.map((x) => new URL(x).port), [second, setup].map((x) => new URL(x).port));
+  await pick(other.locator('.tile-btn.home').last(), 'Move up');
+  await settled(other, (l) => homes(l) === before, 'and back');
+  const carrots = (l) => l.indexOf('Carrot fans'), own = (l) => l.findIndex((x, i) => i && x !== 'Carrot fans' && /community$/.test(x) && Math.abs(i - carrots(l)) === 1);
+  const last = carrots(await labels(page)) > own(await labels(page));
+  await page.locator('.tile-btn[aria-label="Carrot fans"]').click({ button: 'right' });
+  await page.locator('.menu').getByText(last ? 'Move up' : 'Move down', { exact: true }).click();
+  for (const p of [page, other]) await settled(p, (l) => (carrots(l) > own(l)) !== last, 'the communities changed places on both pages');
   // Push to talk is heard while the page isn't in front, and nothing listens unless it is needed.
   const talk = (code, down) => app.evaluate(({ app: a }, [k, d]) => { const { UiohookKey, uIOhook } = process.getBuiltinModule('module').createRequire(`${a.getAppPath()}/`)('uiohook-napi'); uIOhook.keyToggle(UiohookKey[k], d ? 'down' : 'up'); }, [code, down]);
   const talking = (want) => page.waitForFunction(async (w) => (await import('/js/mic.js')).talking() === w, want, { timeout: 5000 });
