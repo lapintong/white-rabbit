@@ -197,7 +197,7 @@ try {
   for (const p of [page, other]) await settled(p, (l) => homes(l) === before.split(',').reverse().join(), 'the servers changed places on both pages');
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(await app.evaluate(({ app: a }) => a.getPath('userData')), 'settings.json'), 'utf8')).servers.map((x) => new URL(x).port), [second, setup].map((x) => new URL(x).port));
   await pick(other.locator('.tile-btn.home').last(), 'Move up');
-  await settled(other, (l) => homes(l) === before, 'and back');
+  for (const p of [page, other]) await settled(p, (l) => homes(l) === before, 'and back on both pages');
   const carrots = (l) => l.indexOf('Carrot fans'), own = (l) => l.findIndex((x, i) => i && x !== 'Carrot fans' && /community$/.test(x) && Math.abs(i - carrots(l)) === 1);
   const last = carrots(await labels(page)) > own(await labels(page));
   await page.locator('.tile-btn[aria-label="Carrot fans"]').click({ button: 'right' });
