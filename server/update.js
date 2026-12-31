@@ -5,9 +5,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { VERSION as APP } from '../client/js/version.js';
 import { config } from './config.js';
+import { get } from './db.js';
 import { fail } from './http.js';
+import { log } from './ranks.js';
+import { cancelRestart, planRestart } from './restart.js';
+import { changeSettings, settings } from './settings.js';
 import { KEYS, appFile, checksum, keep, newer, readRelease, serverFile } from './release.js';
-import { askManager, managed } from './reach.js';
+import { askManager, contained, managed } from './reach.js';
 import { packaged, system } from './swap.js';
 import { VERSION } from './version.js';
 
@@ -30,6 +34,7 @@ export function allowUpdates() {
 export function forbidUpdates() {
   fs.rmSync(chosenFile, { force: true });
   fs.rmSync(dir, { recursive: true, force: true });
+  changeSettings({ autoUpdate: false });
   latest = null; problem = null;
 }
 
@@ -105,11 +110,12 @@ export async function appDownload(kind) {
 /* ---------- this server ---------- */
 
 let latest = null, checked = null, problem = null, installing = null;
-const how = () => (config.networkLocked ? 'docker' : !managed || !packaged(root) ? 'source' : 'self');
-function lastResult() { try { return JSON.parse(fs.readFileSync(path.join(root, 'update', 'result.json'), 'utf8')); } catch { return null; } }
+const how = () => (contained ? 'self' : config.networkLocked ? 'docker' : !managed || !packaged(root) ? 'source' : 'self');
+function lastResult() { try { return JSON.parse(fs.readFileSync(path.join(process.env.WHITE_RABBIT_PROGRAM ?? path.join(root, 'update'), 'result.json'), 'utf8')); } catch { return null; } }
 export const updateReport = () => ({
   version: VERSION, app: APP, agreed: !!chosen().agreed, how: how(), latest: latest && { server: latest.server, app: latest.app }, checked, problem, last: lastResult(),
-  installing: installing && { ...installing, part: installing.job?.part ?? 0, job: undefined },
+  docker: config.networkLocked, auto: settings.autoUpdate, admins: settings.adminUpdates,
+  installing: installing && { version: installing.version, step: installing.step, error: installing.error, part: installing.job?.part ?? 0, ...(installing.at && { in: Math.max(0, installing.at - Date.now()) }) },
 });
 /** Looks for a newer version. Unless `now` is set, what was found in the last hour counts. */
 export async function lookForUpdate(now) {
@@ -118,17 +124,62 @@ export async function lookForUpdate(now) {
   try { latest = await release('latest'); } catch (e) { latest = null; problem = e.message; }
   checked = Date.now();
 }
-/** Fetches the new version and hands it to the program that started this server, which installs it and starts everything again. */
-export function installUpdate() {
+/** SuperAdmins always may. They decide whether admins may as well. */
+export const mayUpdate = (rank) => rank === 'superadmin' || (rank === 'admin' && settings.adminUpdates);
+
+// How long people are warned before the restart.
+const WAIT = Number(process.env.UPDATE_TEST_WAIT ?? 300_000), SHORT = Math.min(WAIT, 10_000), EVERY = Number(process.env.UPDATE_TEST_EVERY ?? 600_000);
+/** Fetches the new version, warns everyone, and then hands it to the program that started this server. That one makes the copy to go
+ *  back to, replaces the files and starts everything again. */
+export function installUpdate({ now = false } = {}) {
   if (how() !== 'self') fail(400, 'This server has to be updated by hand.');
   if (installing && !installing.error) fail(409, 'The update is already being installed.');
   const r = latest ?? fail(409, 'There is no newer version.');
-  const name = serverFile(r.server, system()), now = installing = { version: r.server, step: 'fetch', error: null, job: null };
+  const name = serverFile(r.server, system()), job = installing = { version: r.server, step: 'fetch', error: null, job: null, at: null };
   (async () => {
-    now.job = fetchFile(r, name);
-    const file = await settled(name, now.job.done);
-    now.step = 'install';
+    job.job = fetchFile(r, name);
+    const file = await settled(name, job.job.done);
+    if (installing !== job) return; // called off
+    await new Promise((go) => { const ms = now ? SHORT : WAIT; Object.assign(job, { step: 'wait', at: Date.now() + ms, go }); planRestart(r.server, ms, go); });
+    Object.assign(job, { step: 'install', at: null });
     const { error } = await askManager({ update: { file, release: r.text } });
-    if (error) throw new Error(error);
-  })().catch((e) => { now.error = e.message; console.error(`The update to ${r.server} failed: ${e.message}`); });
+    if (error) { refused.add(r.server); throw new Error(error); }
+  })().catch((e) => { job.error = e.message; cancelRestart(); console.error(`The update to ${r.server} failed: ${e.message}`); });
 }
+/** Until the last moment, an update can be called off, or started without waiting for the full five minutes. */
+export function hurryUpdate() {
+  if (installing?.step !== 'wait') fail(409, 'No update is waiting.');
+  const job = installing;
+  if (job.at - Date.now() <= SHORT) return;
+  job.at = Date.now() + SHORT;
+  planRestart(job.version, SHORT, job.go);
+}
+export function callOffUpdate() {
+  if (!installing || installing.error || installing.step === 'install') fail(409, 'No update is waiting.');
+  const { version } = installing;
+  installing = null;
+  refused.add(version); // automatic updates leave it alone until the next start or the next version
+  cancelRestart();
+  return version;
+}
+
+/* ---------- by itself ---------- */
+
+const refused = new Set();
+/** With automatic updates on, a new version is installed as soon as it is out. One that didn't work isn't tried again. */
+async function updateAlone() {
+  if (!settings.autoUpdate || !chosen().agreed || how() !== 'self' || (installing && !installing.error)) return;
+  await lookForUpdate(true);
+  const last = lastResult();
+  if (!latest || !settings.autoUpdate || (installing && !installing.error) || refused.has(latest.server) || (last && !last.ok && last.version === latest.server)) return;
+  const owner = get("SELECT id FROM users WHERE rank = 'superadmin'")?.id;
+  if (owner) log(owner, 'started an automatic update of the server', null, `to ${latest.server}`);
+  installUpdate();
+}
+const alone = () => updateAlone().catch((e) => console.error(`Automatic update: ${e.message}`));
+/** Called when the server is up. */
+export function keepUpdated() {
+  const first = setTimeout(alone, Math.min(EVERY, 60_000)), again = setInterval(alone, EVERY);
+  return () => { clearTimeout(first); clearInterval(again); };
+}
+export const autoUpdateNow = () => { setTimeout(alone, 1000).unref(); };

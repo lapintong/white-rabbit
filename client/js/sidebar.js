@@ -6,7 +6,7 @@ import { Avatar, Icon, IconButton, STATUS_LABEL, confirm, copy, html, initials, 
 import { ChannelDialog, ChannelSettings, GuildDialog, GuildSettings, InviteDialog, LeaveServer, MoveChannel, SeparatorDialog, UserSettings, canName } from './settings.js';
 import { DmFace, FindDm, HomeList, dmItems, freshDms } from './dms.js';
 import { memberMenu, openProfile } from './members.js';
-import { call, join, leave, toggleDeaf, toggleMute } from './voice.js';
+import { call, isHushed, join, leave, toggleDeaf, toggleMute } from './voice.js';
 import { P, isPlace, topOrder } from './perms.js';
 import { StaffDialog, level, waitingCount } from './staff.js';
 import { Scene } from './art.js';
@@ -154,11 +154,11 @@ function GuildList({ g }) {
     const locked = c.overwrites.some((o) => o.roleId === g.id && o.deny & P.VIEW);
     return html`<li key=${c.id}><div class=${`chan ${on ? 'on' : ''} ${unread(c) ? 'fresh' : ''} ${isMuted(c) ? 'muted' : ''}`} ...${drag(c)}>
       <button type="button" aria-current=${on} onClick=${() => { go(g.id, c.id); if (voice && c.perms & P.CONNECT) join(c.id); }} onContextMenu=${(e) => openMenu(e, channelItems(c, g))}>
-        <${Icon} name=${{ voice: 'volume', thread: 'thread', forum: 'forum', watch: 'tv' }[c.type] ?? (locked ? 'lock' : 'hash')} size=${17} /><span>${c.name}</span></button>
+        <${Icon} name=${{ voice: 'volume', thread: 'thread', forum: 'forum', watch: 'tv', calendar: 'calendar' }[c.type] ?? (locked ? 'lock' : 'hash')} size=${17} /><span>${c.name}</span></button>
       <${Badge} n=${c.mentions} />
       ${(c.perms & P.MANAGE_CHANNELS) !== 0 && html`<${IconButton} icon="gear" size=${15} label=${tr`Settings for ${c.name}`} onClick=${() => openModal(ChannelSettings, { id: c.id })} />`}</div>
       ${people.length > 0 && html`<ul class="in-voice">${people.map((v) => { const u = state.users.get(v.userId); return u && html`<li><button type="button" class=${call.speaking.has(u.id) ? 'speaking' : ''} onClick=${(e) => openProfile(e, u, g)} onContextMenu=${(e) => memberMenu(e, u, g)}>
-        <${Avatar} user=${u} size=${22} /><span>${nameIn(g, u)}</span>${v.screen && html`<em>Live</em>`}${v.cam && html`<${Icon} name="cam" size=${14} />`}${v.mute && html`<${Icon} name="micoff" size=${14} />`}${v.deaf && html`<${Icon} name="deaf" size=${14} />`}</button></li>`; })}</ul>`}
+        <${Avatar} user=${u} size=${22} /><span>${nameIn(g, u)}</span>${v.screen && html`<em>Live</em>`}${v.cam && html`<${Icon} name="cam" size=${14} />`}${(v.mute || v.silenced) && html`<${Icon} name="micoff" size=${14} />`}${isHushed(u.id) && html`<${Icon} name="volumeoff" size=${14} />`}${v.deaf && html`<${Icon} name="deaf" size=${14} />`}</button></li>`; })}</ul>`}
       ${threads.length > 0 && html`<ul class="threads">${threads.map(row)}</ul>`}</li>`;
   };
   const category = (cat) => {

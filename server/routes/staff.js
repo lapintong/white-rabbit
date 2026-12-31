@@ -13,7 +13,8 @@ import { eraseAccount, resetProfile } from './users.js';
 import { removeMessage } from './messages.js';
 import { allForums } from './forum.js';
 import * as view from '../views.js';
-import { allowUpdates, appDownload, appUpdate, forbidUpdates, installUpdate, lookForUpdate, updateReport } from '../update.js';
+import { allowUpdates, appDownload, appUpdate, autoUpdateNow, callOffUpdate, forbidUpdates, hurryUpdate, installUpdate, lookForUpdate, mayUpdate, updateReport } from '../update.js';
+import { autostart } from '../reach.js';
 import { config, publicAddress } from '../config.js';
 import { advise, runCheck } from '../check.js';
 
@@ -172,8 +173,11 @@ const current = () => ({ settings, network: network(), forums: allForums() });
 route('GET /api/staff/settings', ({ userId }) => { needLevel(userId, SUPERADMIN); return current(); });
 route('PATCH /api/staff/settings', ({ userId, body }) => {
   needLevel(userId, SUPERADMIN);
+  if (body.autoUpdate === true && !updateReport().agreed) fail(400, 'Looking for updates needs your approval first.');
   const changed = changeSettings(body);
   if (changed.length) { log(userId, 'set', null, changed.map(describe).join(', ')); broadcast('config', publicSettings()); }
+  if (changed.includes('adminUpdates')) staffChanged();
+  if (changed.includes('autoUpdate') && settings.autoUpdate) autoUpdateNow();
   if (changed.includes('forum')) for (const { guild_id: g } of all("SELECT DISTINCT guild_id FROM channels WHERE type = 'forum'")) syncGuild(g);
   return current();
 });
@@ -257,17 +261,36 @@ for (const [where, open] of [['firewall', openFirewall], ['router', openRouter]]
 route('DELETE /api/staff/ports/router', async ({ userId }) => { needLevel(userId, SUPERADMIN); await closeRouter(); log(userId, 'closed the ports in the router'); return portReport(); });
 route('POST /api/staff/address/private', ({ userId }) => { needLevel(userId, SUPERADMIN); setReach('private'); return addressReport(); });
 /* Updates. Looking for them needs a yes once, because GitHub then sees this server's internet address. */
-route('GET /api/staff/update', async ({ userId }) => { needLevel(userId, SUPERADMIN); await lookForUpdate(); return updateReport(); });
+const needUpdater = (userId) => { if (!mayUpdate(get('SELECT rank FROM users WHERE id = ?', userId).rank)) fail(403, "You don't have permission to do that."); };
+route('GET /api/staff/update', async ({ userId }) => { needUpdater(userId); await lookForUpdate(); return updateReport(); });
 route('POST /api/staff/update/check', async ({ userId, body }) => {
-  needLevel(userId, SUPERADMIN);
+  needUpdater(userId);
   limit(`update:${userId}`, 10, 60_000);
-  if (body.agreed === true) { const before = updateReport().agreed; allowUpdates(); if (!before) log(userId, 'allowed updates from GitHub'); }
+  if (body.agreed === true) {
+    needLevel(userId, SUPERADMIN);
+    const before = updateReport().agreed; allowUpdates(); if (!before) log(userId, 'allowed updates from GitHub');
+  }
   if (!updateReport().agreed) fail(400, 'Looking for updates needs your approval first.');
   await lookForUpdate(true);
   return updateReport();
 });
-route('POST /api/staff/update/install', ({ userId }) => { needLevel(userId, SUPERADMIN); installUpdate(); log(userId, 'updated the server', null, `to ${updateReport().latest.server}`); return updateReport(); });
-route('GET /api/staff/update/progress', ({ userId }) => { needLevel(userId, SUPERADMIN); return updateReport(); });
+/** Everyone is warned for five minutes first, or for ten seconds with `now`. */
+route('POST /api/staff/update/install', ({ userId, body }) => {
+  needUpdater(userId);
+  if (body.now === true && updateReport().installing?.step === 'wait') hurryUpdate();
+  else { installUpdate({ now: body.now === true }); log(userId, 'updated the server', null, `to ${updateReport().latest.server}`); }
+  return updateReport();
+});
+route('DELETE /api/staff/update/install', ({ userId }) => { needUpdater(userId); log(userId, 'called off the update of the server', null, `to ${callOffUpdate()}`); return updateReport(); });
+/* Whether this server starts together with the computer it runs on. */
+route('GET /api/staff/autostart', ({ userId }) => { needLevel(userId, SUPERADMIN); return autostart(); });
+route('PUT /api/staff/autostart', async ({ userId, body }) => {
+  needLevel(userId, SUPERADMIN);
+  const r = await autostart(body.on === true);
+  log(userId, body.on === true ? 'let the server start with the computer' : 'stopped the server from starting with the computer');
+  return r;
+});
+route('GET /api/staff/update/progress', ({ userId }) => { needUpdater(userId); return updateReport(); });
 route('DELETE /api/staff/update', ({ userId }) => { needLevel(userId, SUPERADMIN); forbidUpdates(); log(userId, 'stopped updates from GitHub'); return updateReport(); });
 /* The desktop app that belongs to this server, for people who are signed in. The app checks the signature itself. */
 route('GET /api/update', () => appUpdate());

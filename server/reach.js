@@ -31,16 +31,34 @@ export function setReach(state, problem = null) {
 /* The program that started this server also looks after Caddy. Without it, or in Docker, there is nothing to ask. */
 const waiting = new Map();
 export const managed = !!process.send && !config.networkLocked;
-if (managed) {
-  process.on('message', ({ id, ...answer }) => { waiting.get(id)?.(answer); waiting.delete(id); });
+/** The Docker image has a small program of its own that starts this server, for updates only. See container.js. */
+export const contained = !!process.send && process.env.WHITE_RABBIT_CONTAINER === '1';
+export const launched = managed || contained;
+const heardOf = new Map();
+/** What the program that started this server says by itself. */
+export const onManager = (what, fn) => heardOf.set(what, fn);
+if (launched) {
+  process.on('message', ({ id, ...answer }) => {
+    if (id) { waiting.get(id)?.(answer); waiting.delete(id); } else for (const [k, v] of Object.entries(answer)) heardOf.get(k)?.(v);
+  });
   process.channel.unref();
 }
+export const tellManager = (message) => process.send(message, () => {});
 export const askManager = (message) => new Promise((done) => { const id = crypto.randomUUID(); waiting.set(id, done); process.send({ ...message, id }); });
 const manager = (job) => (managed ? askManager({ caddy: job }) : { status: null });
 export async function changeCaddy(job) {
   const { error, status } = await manager(job);
   if (error) fail(502, error);
   if (job === 'install' && status?.state === 'running' && ['https', 'certificate'].includes(reach?.problem)) setReach(null); // what the last test found is fixed, and the next one shows what is left
+}
+
+/** Reads or changes whether the servers start with the computer. Docker does that by itself. */
+export async function autostart(on) {
+  if (config.networkLocked) return { how: 'docker', on: true };
+  if (!managed) return { how: null, on: false };
+  const { error, ...r } = await askManager({ autostart: on === undefined ? 'status' : on ? 'on' : 'off' });
+  if (error) fail(502, error);
+  return r;
 }
 
 export const addressReport = async () => ({

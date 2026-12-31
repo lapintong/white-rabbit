@@ -8,7 +8,7 @@ import { P } from './perms.js';
 import { handOver, open } from './crypto.js';
 import { Message } from './chat.js';
 import { RATES, SIZES } from './share.js';
-import { ServerUpdate } from './updates.js';
+import { Autostart, ServerUpdate, mayUpdate } from './updates.js';
 import { pickLogo } from './logo.js';
 
 export const LEVEL = { '': 0, moderator: 1, admin: 2, superadmin: 3 };
@@ -161,7 +161,8 @@ function General() {
     <${Field} label="Newcomers" hint="Until then they can't send files, invite people, create communities or write to strangers. Moderators can trust someone sooner.">${pick([[0, tr('No limits')], [1, tr('Limited for 1 hour')], [24, tr('Limited for 1 day')], [168, tr('Limited for 1 week')], [720, tr('Limited for 30 days')]], o.newcomerHours, (v) => put({ newcomerHours: Number(v) }))}<//>
     <${Field} label="Language for everyone" hint="With one language set, nobody can choose another in their own settings.">${pick([['choice', tr('Each person chooses')], ...Object.entries(LANGUAGES)], o.language ?? 'choice', (language) => put({ language }))}<//>
     <${Field} label="Who can create communities">${pick([['everyone', tr('Everyone')], ['staff', tr('Admins only')]], o.createServers, (createServers) => put({ createServers }))}<//>
-    <${Field} label="Largest file for members" hint="Admins can send up to 2 GB. You have no limit.">${pick([...new Set([10, 25, 50, 100, 250, 500, o.maxUploadMb])].sort((a, b) => a - b).map((v) => [v, tr`${v} MB`]), o.maxUploadMb, (v) => put({ maxUploadMb: Number(v) }))}<//>`;
+    <${Field} label="Largest file for members" hint="Admins can send up to 2 GB. You have no limit.">${pick([...new Set([10, 25, 50, 100, 250, 500, o.maxUploadMb])].sort((a, b) => a - b).map((v) => [v, tr`${v} MB`]), o.maxUploadMb, (v) => put({ maxUploadMb: Number(v) }))}<//>
+    ${state.info?.api >= 6 && html`<${Autostart} />`}`;
 }
 function Streaming() {
   const [s, save] = useSettings();
@@ -444,4 +445,4 @@ function Address() {
 export const waitingCount = () => (state.staff ? state.staff.requests + state.staff.reports : 0);
 export const StaffDialog = ({ open: first }) => html`<${Tabs} title=${tr`Run ${state.config.name}`} huge first=${first} note=${tr`Server version ${state.staff?.version ?? tr('unknown')} · App version ${VERSION}`} tabs=${[
   ['Requests', Requests, state.staff?.requests], ['Reports', Reports, state.staff?.reports], level() >= 2 && ['People', People], ['Bans', Bans], level() >= 2 && ['Audit log', Log],
-  level() === 3 && ['Address', Address], level() === 3 && ['Server check', ServerCheck], level() === 3 && ['General', General], level() === 3 && ['Forum', Forums], level() === 3 && ['Streaming', Streaming], level() === 3 && ['Network', Network], level() === 3 && ['Updates', ServerUpdate]]} />`;
+  level() === 3 && ['Address', Address], level() === 3 && ['Server check', ServerCheck], level() === 3 && ['General', General], level() === 3 && ['Forum', Forums], level() === 3 && ['Streaming', Streaming], level() === 3 && ['Network', Network], mayUpdate() && ['Updates', ServerUpdate]]} />`;

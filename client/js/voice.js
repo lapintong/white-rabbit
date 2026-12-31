@@ -3,7 +3,7 @@ import { heard, tr } from './i18n.js';
 import { openSignal, sealSignal } from './crypto.js';
 import { audioContext, openMic, recordMic } from './mic.js';
 import { SCALES, adjust, screenBitrate, steady } from './steady.js';
-import { emit, findChannel, getToken, on, prefs, sendLive, server, state, toast, update } from './store.js';
+import { emit, findChannel, getToken, on, prefs, sendLive, server, setPrefs, state, toast, update } from './store.js';
 
 const LIMIT = 8; // each person uploads once per listener, so larger calls strain home connections
 export const call = {
@@ -85,6 +85,7 @@ export function leave() {
 }
 function cleanup() {
   for (const id of [...peers.keys()]) drop(id);
+  entered = false;
   input?.close();
   webcam?.stop();
   webcam = null;
@@ -104,7 +105,9 @@ function cleanup() {
 
 /* ---------- own controls ---------- */
 
-const applyMute = () => input?.mute(call.mute || !!testing); // nobody hears a microphone test
+/** Whether a moderator lets this person speak here. */
+export const maySpeak = () => state.voice.get(state.me?.id)?.canSpeak !== false;
+const applyMute = () => input?.mute(call.mute || !!testing || !maySpeak()); // nobody hears a microphone test
 function announce() {
   applyMute();
   if (call.channelId) sendLive('voice.update', { mute: call.mute, deaf: call.deaf, cam: call.cam?.id, screen: call.screen?.id });
@@ -295,7 +298,7 @@ async function reopenMic() {
     next = await openMic();
     if (call.channelId !== channelId) return next.close();
     const track = next.stream.getAudioTracks()[0];
-    next.mute(call.mute || !!testing);
+    next.mute(call.mute || !!testing || !maySpeak());
     for (const p of peers.values()) {
       if (mic) await p.micSender.replaceTrack(track);
       else p.micSender = p.pc.addTrack(track, next.stream);
@@ -474,11 +477,16 @@ export async function boardReady() {
 /* ---------- playback ---------- */
 
 const speakTo = (el) => { if (el.setSinkId && (el.sinkId || '') !== prefs.speaker) el.setSinkId(prefs.speaker).catch(() => {}); };
+/** People this person doesn't want to hear. It covers their voice and their sounds, not a stream, which has a button of its own.
+ *  It stays on this device: neither they nor the server learn about it. */
+export const isHushed = (id) => prefs.hushed.includes(id);
+export function toggleHush(id) { setPrefs({ hushed: isHushed(id) ? prefs.hushed.filter((x) => x !== id) : [...prefs.hushed, id] }); applyOutput(); }
 export function applyOutput() {
   for (const [id, p] of peers) {
     for (const [sid, el] of p.elements) {
       const isScreen = sid === state.voice.get(id)?.screen;
-      el.muted = call.deaf || (isScreen && left.has(sid)) || (!isScreen && state.voice.get(id)?.canSpeak === false);
+      const v = state.voice.get(id);
+      el.muted = call.deaf || (isScreen ? left.has(sid) || !!v?.silenced : isHushed(id) || v?.canSpeak === false);
       // A stream has a volume of its own, apart from the voice of the person who shows it.
       setVolume(p, sid, prefs.output * (isScreen ? prefs.streams[id] ?? 1 : (prefs.volumes[id] ?? 1) * (sid === p.board ? prefs.board * soundVolume(p.sound) : 1)));
       speakTo(el);
@@ -629,7 +637,7 @@ function signal(to, data) {
  * Calls go through the server's relay, so people in a call don't learn each other's internet address.
  * The SuperAdmin can allow direct connections, which then use the relay only when nothing else works.
  */
-let relay = {}, hidden = true;
+let relay = {}, hidden = true, entered = false; // entered: the server has let this person in and said how to reach the others
 function connection(hidden) {
   const { iceServers: chosen, stunPort } = state.config, { near, ...access } = relay, { hostname } = new URL(server);
   const at = `${['localhost', '127.0.0.1'].includes(hostname) && near ? near : hostname}:${stunPort}`;
@@ -782,12 +790,15 @@ on('voice.joined', ({ channelId, peers: ids, relay: access }) => {
   if (channelId !== call.channelId) return;
   relay = access;
   hidden = state.config.hideAddresses;
+  entered = true;
   ids.forEach(peer);
 });
+on('guild.sync', () => { if (call.channelId) { applyMute(); applyOutput(); } }); // someone may have been silenced
 on('voice.state', (v) => {
+  if (call.channelId && v.userId === state.me.id) applyMute();
   if (!call.channelId || v.userId === state.me.id) return;
   if (v.channelId === call.channelId && !v.left) {
-    peer(v.userId);
+    if (entered) peer(v.userId); // someone who came in before is in the list that follows
     if (call.dialing) { call.dialing = false; emit('call.answered'); }
   }
   else if (v.left && v.channelId === call.channelId) drop(v.userId);

@@ -1,7 +1,7 @@
 // The message list, composer, emoji picker, search and pins.
 import { language, tr } from './i18n.js';
-import { api, attempt, channelName, chat, closePanel, colorIn, findChannel, go, guild, isMuted, jumpTo, loadChat, markRead, memberOf, nameIn, others, prefs, relation, sendLive, set, state, toast, toggleMuted, unread, update, uploadSealed, inVoice } from './store.js';
-import { Avatar, Dialog, Field, Form, Icon, IconButton, closeModal, confirm, dayOf, fileSize, fullTime, h, html, openMenu, openModal, pickFile, timeOf, useEffect, useLayoutEffect, useRef, useState, when } from './ui.js';
+import { api, attempt, channelName, chat, closePanel, colorIn, findChannel, go, guild, isMuted, jumpTo, loadChat, markRead, memberOf, nameIn, others, prefs, relation, sendLive, set, silencedUntil, state, toast, toggleMuted, unread, update, uploadSealed, inVoice } from './store.js';
+import { Avatar, Dialog, Field, Form, Icon, IconButton, closeModal, confirm, dayOf, fileSize, fullTime, h, html, openMenu, openModal, pickFile, timeOf, useEffect, useLayoutEffect, untilWhen, useRef, useState, when } from './ui.js';
 import { Component } from '../vendor/preact.js';
 import { acceptKeys, openAll, openFile, seal } from './crypto.js';
 import { Markdown, customEmoji, decode, encode, said } from './md.js';
@@ -257,7 +257,7 @@ let lastTyping = 0;
 function Composer({ c, g }) {
   const ref = useRef(), { files, add, clear, setFiles } = useFiles(can(c, P.ATTACH)), [hint, setHint] = useState(null), [busy, setBusy] = useState(false);
   const reply = state.replies.get(c.id), blocked = c.type === 'dm' && others(c).some((u) => relation(u.id) === 'blocked');
-  const timedOut = g && memberOf(g, state.me.id)?.timeoutUntil > Date.now();
+  const timedOut = g && memberOf(g, state.me.id)?.timeoutUntil > Date.now(), noText = g && silencedUntil(memberOf(g, state.me.id), 'noText');
   useEffect(() => { ref.current.value = state.drafts.get(c.id) ?? ''; grow(ref.current); if (!matchMedia('(hover: none)').matches) ref.current.focus(); }, []);
 
   const allowed = can(c, P.SEND) && !blocked;
@@ -340,7 +340,7 @@ function Composer({ c, g }) {
 
   const who = [...(state.typing.get(c.id)?.keys() ?? [])].filter((id) => state.users.has(id) && relation(id) !== 'blocked').map((id) => nameIn(g, state.users.get(id)));
   const typing = who.length > 3 ? tr('Several people are typing…') : who.length ? who.length > 1 ? tr`${who.join(', ')} are typing…` : tr`${who[0]} is typing…` : '';
-  const label = blocked ? tr('You blocked this person') : timedOut ? tr`You're timed out until ${when(memberOf(g, state.me.id).timeoutUntil)}` : !allowed ? tr("You can't send messages here") : tr`Message ${c.recipients || c.type === 'thread' ? channelName(c) : `#${c.name}`}`;
+  const label = blocked ? tr('You blocked this person') : timedOut ? tr`You're timed out until ${when(memberOf(g, state.me.id).timeoutUntil)}` : noText ? tr`You can't write here: a moderator silenced you ${untilWhen(noText)}` : !allowed ? tr("You can't send messages here") : tr`Message ${c.recipients || c.type === 'thread' ? channelName(c) : `#${c.name}`}`;
   return html`<div class="composer">
     ${hint && html`<ul class="hints" role="listbox">${hint.options.map((o, i) => html`<li role="option" aria-selected=${i === hint.at} class=${i === hint.at ? 'on' : ''} onMouseDown=${(e) => { e.preventDefault(); accept(o); }}>${o.icon}<span>${o.label}</span><small>${o.side}</small></li>`)}</ul>`}
     ${reply && html`<div class="replying">Replying to <b>${nameIn(g, reply.author)}</b><span>${said(reply, g).slice(0, 100)}</span><${IconButton} icon="x" size=${16} label="Cancel reply" onClick=${() => { state.replies.delete(c.id); update(); }} /></div>`}

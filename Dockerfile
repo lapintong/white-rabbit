@@ -11,4 +11,4 @@ USER node
 VOLUME /data
 EXPOSE 8080 3478/udp
 HEALTHCHECK --interval=30s --timeout=5s CMD wget -qO /dev/null http://127.0.0.1:8080/api/info || exit 1
-CMD ["whiterabbitserver", "--disable-warning=ExperimentalWarning", "server/index.js"]
+CMD ["whiterabbitserver", "--disable-warning=ExperimentalWarning", "server/container.js"]

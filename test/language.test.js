@@ -8,7 +8,7 @@ import { LANGUAGES, choose, heard, language, localize, setLanguage, texts, tr } 
 const root = new URL('../', import.meta.url), read = (file) => fs.readFileSync(new URL(file, root), 'utf8');
 const files = (dir) => fs.readdirSync(new URL(dir, root)).filter((f) => f.endsWith('.js')).map((f) => `${dir}${f}`);
 /** Lists of names and explanations at the top of a file, which are translated where they are shown. */
-const LISTS = { ui: ['STATUS_LABEL'], camera: ['THEMES', 'SIZES', 'RATES'], chat: ['LOCKED'], look: ['TEMPLATES', 'FONT_NOTE'], lookpanel: ['NAMES'], mic: ['BUTTONS'], perms: ['PERM_GROUPS'], settings: ['FORUM_LABELS'], share: ['RATES'],
+const LISTS = { ui: ['STATUS_LABEL'], camera: ['THEMES', 'SIZES', 'RATES'], chat: ['LOCKED'], look: ['TEMPLATES', 'FONT_NOTE'], lookpanel: ['NAMES'], mic: ['BUTTONS'], perms: ['PERM_GROUPS'], settings: ['FORUM_LABELS', 'CALENDAR_LABELS'], share: ['RATES'],
   sounds: ['SOUNDS'], soundboard: ['STARTERS'], staff: ['FORUM_RULES', 'RANKS_NEEDED', 'RANK', 'REASONS', 'STANDING', 'CADDY_TROUBLE', 'STEPS'], updates: ['STEPS', 'HOW'] };
 /** Texts that reach a list or tr() in a way that the code doesn't show, and names that stay the same. */
 const MORE = ['Profile', 'Voice', 'Video', 'Sounds', 'App', 'Account', 'Overview', 'Roles', 'Emoji', 'Invites', 'Bans', 'Audit log', 'Permissions', 'Requests', 'Reports', 'People', 'Address', 'Server check', 'General', 'Streaming', 'Network', 'Updates',

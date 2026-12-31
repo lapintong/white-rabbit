@@ -41,13 +41,13 @@ const category = (g, id) => (id ? get("SELECT id FROM channels WHERE id = ? AND 
 
 route('POST /api/guilds/:g/channels', ({ userId, params: { g }, body }) => {
   need(g, userId, P.MANAGE_CHANNELS);
-  if (!['text', 'voice', 'category', 'forum', 'watch', 'separator'].includes(body.type)) fail(400, 'Unknown channel type.');
+  if (!['text', 'voice', 'category', 'forum', 'watch', 'separator', 'calendar'].includes(body.type)) fail(400, 'Unknown channel type.');
   if (get("SELECT COUNT(*) AS n FROM channels WHERE guild_id = ? AND type != 'thread'", g).n >= 500) fail(400, 'This community has the most channels it can have.');
   const id = newId();
   const name = cleanName(body.type, body.name);
   const parent = body.type === 'category' ? null : category(g, body.parentId);
   tx(() => {
-    run('INSERT INTO channels (id, guild_id, type, name, parent_id, open_history) VALUES (?, ?, ?, ?, ?, ?)', id, g, body.type, name, parent, body.type === 'forum' && body.openHistory === true);
+    run('INSERT INTO channels (id, guild_id, type, name, parent_id, open_history) VALUES (?, ?, ?, ?, ?, ?)', id, g, body.type, name, parent, ['forum', 'calendar'].includes(body.type) && body.openHistory === true);
     if (body.type === 'forum') {
       const top = newId();
       run('INSERT INTO boards (id, channel_id, name, holds_topics) VALUES (?, ?, ?, 0)', top, id, 'General');

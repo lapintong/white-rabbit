@@ -2,7 +2,7 @@
 import { decimal, language, locale, localize, tr } from './i18n.js';
 import { html as build, h, useEffect, useLayoutEffect, useMemo, useRef, useState } from '../vendor/preact.js';
 import icons from '../vendor/icons.js';
-import { attempt, prefs, set, state, toast, update, upload } from './store.js';
+import { attempt, desktop, prefs, server, set, state, toast, update, upload } from './store.js';
 import { Rabbit } from './art.js';
 
 export { h, useEffect, useLayoutEffect, useMemo, useRef, useState };
@@ -88,6 +88,15 @@ export async function pickImage() {
   return file && (await attempt(upload(file)))?.id;
 }
 
+/** A notification of the system, if this person allowed them. */
+export function notify(heading, body, tag, open) {
+  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  try {
+    const n = new Notification(heading, { body, tag, icon: '/icon.svg' });
+    n.onclick = () => { window.focus(); desktop?.open(server); open(); n.close(); };
+  } catch { /* phones only allow these from a service worker */ }
+}
+
 /* ---------- menus ---------- */
 
 /** items: [label, onClick, { icon, danger }] or null for a divider; falsy entries other than null are skipped. */
@@ -155,6 +164,8 @@ function format(style, t) {
 }
 export const dayOf = (t) => format('day', t), timeOf = (t) => format('clock', t), fullTime = (t) => format('full', t);
 export const when = (t) => format(new Date(t).toDateString() === new Date().toDateString() ? 'clock' : 'short', t);
+/** Some limits have no end: they last until someone lifts them. */
+export const untilWhen = (t) => (t > Date.now() + 1e11 ? tr('until someone lifts it') : tr`until ${when(t)}`);
 export const fileSize = (n) => (n < 1024 ? tr`${n} B` : n < 1048576 ? tr`${(n / 1024).toFixed(0)} KB` : tr`${decimal(n / 1048576)} MB`);
 
 export { update };

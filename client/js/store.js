@@ -9,7 +9,7 @@ export const state = {
   guilds: new Map(), dms: new Map(), users: new Map(), relationships: [], voice: new Map(),
   chats: new Map(), typing: new Map(), drafts: new Map(), replies: new Map(),
   guildId: null, channelId: null, at: '', panel: 'members', styling: false, watch: null, drawer: false, search: null, editing: null,
-  modals: [], menu: null, toasts: [], invite: null, owner: null, arriving: false, staff: null, ring: null, servers: [], shown: true, update: null, updating: null,
+  modals: [], menu: null, toasts: [], invite: null, owner: null, arriving: false, staff: null, ring: null, restart: null, servers: [], shown: true, update: null, updating: null,
 };
 
 
@@ -29,7 +29,7 @@ export const set = (patch) => { Object.assign(state, patch); update(); };
 /* ---------- saved preferences ---------- */
 
 const PREFS = { theme: 'dark', look: TEMPLATES[0], looks: [], wallpaper: false, forumLook: null, forumWallpaper: false, forumAuthor: 'side', people: true, watchAgreed: false, compact: false, sounds: true, muted: [], lastChannel: {}, railOrder: [], mic: '', speaker: '', camera: '', noise: true, denoise: true, noiseCut: 0.5, nearOnly: false, echo: true, agc: true, micVolume: 1, output: 1, inputMode: 'voice', autoSense: true, sense: -50, talkKey: { code: 'ControlLeft', name: 'Left Ctrl' }, talkDelay: 200, talkAnywhere: true,
-  lang: 'auto', volumes: {}, streams: {}, board: 0.6, soundVolumes: {}, ownSounds: {}, silent: [],
+  lang: 'auto', volumes: {}, streams: {}, board: 0.6, soundVolumes: {}, ownSounds: {}, silent: [], hushed: [], remind: 15,
   cam: { height: 720, fps: 30, background: 'none', mirror: true, preview: true }, camOwn: [],
   share: { mic: true, sound: true, height: 1080, fps: 60, style: 'motion', hardware: true } };
 export const prefs = { ...PREFS, ...JSON.parse(localStorage.getItem('prefs') ?? '{}') };
@@ -184,6 +184,8 @@ export function colorIn(g, userId) {
   const color = m && g.roles.find((r) => r.color && m.roles.includes(r.id))?.color;
   return color && `color-mix(in oklab, ${color} var(--tint), var(--text))`; // readable on either theme
 }
+/** Until when a member may not write ('noText') or speak ('noVoice'), or 0. */
+export const silencedUntil = (m, what) => (m?.[what] > Date.now() ? m[what] : 0);
 export const others = (dm) => dm.recipients.filter((u) => u.id !== state.me.id).map((u) => state.users.get(u.id) ?? u);
 export const channelName = (c) => (c.recipients ? c.name || others(c).map((u) => u.displayName).join(', ') || tr('Empty group') : c.name);
 export const relation = (userId) => state.relationships.find((r) => r.user.id === userId)?.type;
@@ -215,7 +217,7 @@ export function route() {
   if (kind === 'invite' && a) state.invite = a;
   if (kind === 'c' && a) {
     const c = b && findChannel(b);
-    if (state.guilds.has(a)) return go(a, c ? b : null, { replace: true, at: c?.type === 'forum' ? at : '' });
+    if (state.guilds.has(a)) return go(a, c ? b : null, { replace: true, at: ['forum', 'calendar'].includes(c?.type) ? at : '' });
     if (a === 'me' && c) return go(null, b, { replace: true });
   }
   go(null, null, { replace: true });
@@ -367,6 +369,7 @@ function enter(d) {
   retry = 0;
   state.voice.clear(); state.guilds.clear(); state.dms.clear(); state.chats.clear();
   Object.assign(state, { me: d.me, config: d.config, update: d.update, staff: d.staff, relationships: d.relationships, connected: true });
+  heardRestart(d.restart);
   d.relationships.forEach((r) => seeUser(r.user));
   d.guilds.forEach(setGuild);
   d.dms.forEach(setDm);
@@ -381,10 +384,14 @@ export function unlocked() {
   connect();
 }
 
+/** The server is about to restart for an update. The time left is counted on this device, because clocks differ. */
+const heardRestart = (d) => { state.restart = d ? { version: d.version, at: Date.now() + d.in } : null; };
+
 const handlers = {
   waiting() { set({ arriving: true, phase: 'waiting', connected: true, modals: [], menu: null }); return STOP; },
   config(d) { state.config = d; return followLanguage(); },
   staff(d) { state.staff = d; },
+  restart: (d) => { heardRestart(d); },
   async ready(d) {
     state.me = d.me;
     state.config = d.config;
@@ -424,7 +431,7 @@ const handlers = {
     const log = state.chats.get(m.channelId);
     if (!m.topicId && log?.loaded && !log.after && !log.list.some((x) => x.id === m.id)) { // forum.js fetches its page again
       const list = [...log.list, m];
-      setChat(m.channelId, list.length > KEEP ? { list: list.slice(-KEEP + 100), before: true } : { list });
+      setChat(m.channelId, list.length > KEEP && c?.type !== 'calendar' ? { list: list.slice(-KEEP + 100), before: true } : { list });
     }
     state.typing.get(m.channelId)?.delete(m.author.id);
     if (!c) return STOP;
@@ -441,6 +448,10 @@ const handlers = {
   poll({ channelId, messageId, poll }) {
     const c = state.chats.get(channelId);
     if (c?.list.some((m) => m.id === messageId)) setChat(channelId, { list: c.list.map((m) => (m.id === messageId ? { ...m, poll } : m)) });
+  },
+  answers({ channelId, messageId, answers }) {
+    const c = state.chats.get(channelId);
+    if (c?.list.some((m) => m.id === messageId)) setChat(channelId, { list: c.list.map((m) => (m.id === messageId ? { ...m, answers } : m)) });
   },
   read({ channelId, lastRead }) {
     const c = findChannel(channelId);

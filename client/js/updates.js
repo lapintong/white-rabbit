@@ -1,8 +1,9 @@
-// Updates of the app, for everyone, and of the server, for the SuperAdmin.
+// Updates of the app, for everyone, and of the server, for the SuperAdmin and the admins they allow.
 import { heard, tr } from './i18n.js';
 import { VERSION } from './version.js';
-import { api, attempt, desktop, getToken, set, state, toast } from './store.js';
-import { Dialog, Field, Form, closeModal, copy, html, openModal, percent, useEffect, useState, when } from './ui.js';
+import { api, attempt, desktop, getToken, on, set, state, toast, update } from './store.js';
+import { Dialog, Form, Icon, Toggle, closeModal, copy, html, notify, openModal, percent, useEffect, useState, when } from './ui.js';
+import { sound } from './sounds.js';
 import { call } from './voice.js';
 import { level } from './staff.js';
 
@@ -50,11 +51,11 @@ function Offer({ title, text, action, go }) {
 const asked = new Set(); // once for each version until the app is started again
 const offer = (key, props) => { if (!asked.has(key)) { asked.add(key); openModal(Offer, props); } };
 export async function offerUpdate() {
-  if (level() === 3) {
+  if (mayUpdate()) {
     const r = await api('GET', '/staff/update').catch(() => null); // servers before 0.7.0 don't know this
     if (r?.last && !r.last.ok && !asked.has(`failed ${r.last.at}`) && Date.now() - r.last.at < 600_000) { asked.add(`failed ${r.last.at}`); toast(tr`The update to ${r.last.version} didn't work. ${heard(r.last.error)}`, true); }
     else if (r?.latest && r.how === 'self' && !r.installing) {
-      return offer(`server ${r.latest.server}`, { title: tr`Update this server to version ${r.latest.server}?`, text: tr`It has version ${r.version} now. Everyone is disconnected for a moment and calls end. Accounts, messages and settings stay.`, action: tr('Update the server'), go: () => installServer().catch((e) => toast(e.message, true)) });
+      return offer(`server ${r.latest.server}`, { title: tr`Update this server to version ${r.latest.server}?`, text: tr`It has version ${r.version} now. The server makes a backup, updates itself and starts again, without anything for you to do. Accounts, messages and settings stay.`, action: tr('Server Update'), go: () => openModal(Start, { version: r.latest.server }) });
     }
   }
   const { app, ready } = state.update ?? {};
@@ -64,48 +65,96 @@ export async function offerUpdate() {
   return undefined;
 }
 
+/* ---------- the server is about to restart ---------- */
+
+/** Everyone sees how long there is left, also people who come in meanwhile. */
+const left = () => (state.restart ? Math.ceil((state.restart.at - Date.now()) / 1000) : 0);
+const clock = (s) => (s >= 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : String(s));
+setInterval(() => { if (state.restart) update(); }, 1000);
+on('restart', (d) => {
+  if (!d) return toast(tr('The server update was called off.'));
+  const s = Math.round(d.in / 1000), text = s >= 60 ? tr`The server is updated in ${Math.round(s / 60)} min. The connection is lost for a few minutes, and calls end.` : tr`The server is updated in ${s} seconds. The connection is lost for a few minutes, and calls end.`;
+  sound('message');
+  toast(text); // shows over a stream in full screen as well
+  return notify(tr('Server Update'), text, 'restart', () => {});
+});
+export function RestartNotice() {
+  const s = left(), r = state.restart;
+  if (!r) return null;
+  if (s <= 0 || !state.connected) return html`<div class="restarting" role="status"><${Icon} name="server" size=${18} /> The server is being updated to version ${r.version}. White Rabbit connects again by itself.</div>`;
+  return html`<div class=${`restarting ${s <= 60 ? 'near' : ''}`} role="alert"><${Icon} name="server" size=${18} /><span>${tr`Server Update in ${clock(s)}. The connection is lost for a few minutes, and calls end.`}</span>${mayUpdate() && html`<button type="button" class="link" onClick=${() => openModal(Installing)}>Details</button>`}</div>
+    ${s <= 10 && html`<div class="countdown" aria-hidden="true"><b key=${s}>${s}</b><span>Server Update</span></div>`}`;
+}
+
 /* ---------- the server ---------- */
 
-const installServer = async () => { const r = await api('POST', '/staff/update/install'); openModal(Installing, { first: r }); };
+/** The SuperAdmin, and admins if the SuperAdmin allows it. */
+export const mayUpdate = () => level() === 3 || !!state.staff?.canUpdate;
+const install = async (now) => { const r = await api('POST', '/staff/update/install', { now }); closeModal(); openModal(Installing, { first: r }); };
+function Start({ version }) {
+  const [now, setNow] = useState(false);
+  return html`<${Dialog} title=${tr`Update the server to version ${version}?`}><${Form} action="Server Update" onSubmit=${() => install(now)} quiet=${html`<button type="button" class="btn quiet" onClick=${closeModal}>Later</button>`}>
+    <p>The server fetches the new version, makes a backup, replaces its files and starts again. There is nothing else to do. If the new version doesn't start, the old one is put back.</p>
+    <div class="kinds-of"><label class="choice"><input type="radio" name="when" checked=${!now} onChange=${() => setNow(false)} /><span>In 5 minutes<small>Everyone is told 5 minutes before, 1 minute before, and in the last 10 seconds.</small></span></label>
+    <label class="choice"><input type="radio" name="when" checked=${now} onChange=${() => setNow(true)} /><span>Now<small>Everyone has 10 seconds.</small></span></label></div><//><//>`;
+}
 /** Follows the update until the server is back. */
-function Installing({ first }) {
-  const [r, setR] = useState(first), [away, setAway] = useState(false), i = r.installing, target = first.installing.version, done = r.version === target, failed = i?.error ?? (!done && !i && r.last && !r.last.ok ? r.last.error : null);
+function Installing({ first = null }) {
+  const [r, setR] = useState(first), [away, setAway] = useState(false), [target, setTarget] = useState(first?.installing?.version), [seen, setSeen] = useState(!!first), [off, setOff] = useState(false);
+  const i = r?.installing, done = !!r && r.version === target, failed = i?.error ?? (!done && !off && !i && seen && r?.last && !r.last.ok && r.last.version === target ? r.last.error : null), waiting = i?.step === 'wait', over = seen && !i && !done && !failed && !away && !!r;
   useEffect(() => {
-    if (done || failed) return undefined;
-    const t = setInterval(() => api('GET', '/staff/update/progress').then((x) => { setR(x); setAway(false); }, () => setAway(true)), 1000);
+    if (done || failed || off) return undefined;
+    const t = setInterval(() => api('GET', '/staff/update/progress').then((x) => { setR(x); setAway(false); if (x.installing) { setTarget(x.installing.version); setSeen(true); } }, () => setAway(true)), 1000);
     return () => clearInterval(t);
-  }, [done, failed]);
-  return html`<${Dialog} title=${tr`Update to version ${target}`}>${failed ? html`<p class="error" role="alert">${heard(failed)}</p>` : html`<p role="status">${done ? tr`The server is running version ${target}.` : away || i?.step === 'install' ? tr('Installing. The server starts again in a moment.') : tr`Downloading (${percent(i?.part ?? 0)})`}</p>
-      ${!done && html`<div class="setup"><progress max="1" value=${away || i?.step === 'install' ? undefined : i?.part ?? 0} aria-label="Progress of the update"></progress></div>`}`}
-    <footer><button type="button" class=${done ? 'btn' : 'btn quiet'} onClick=${closeModal}>Close</button></footer><//>`;
+  }, [done, failed, off]);
+  const act = async (method) => { const x = await attempt(api(method, '/staff/update/install', method === 'POST' ? { now: true } : undefined)); if (x) { setR(x); if (method === 'DELETE') setOff(true); } };
+  const text = done ? tr`The server is running version ${target}.` : off ? tr('The update was called off.') : away || i?.step === 'install' ? tr('Making a backup and installing. The server starts again in a moment.') : waiting ? tr`The new version is ready. The server restarts in ${clock(Math.max(0, left()))}, and everyone is warned.` : i ? tr`Downloading (${percent(i.part ?? 0)})` : over ? tr('Waiting for the server…') : tr('Loading…');
+  return html`<${Dialog} title=${target ? tr`Server Update to version ${target}` : tr('Server Update')}>${failed ? html`<p class="error" role="alert">${heard(failed)}</p>` : html`<p role="status">${text}</p>
+      ${!done && !off && !waiting && html`<div class="setup"><progress max="1" value=${away || i?.step !== 'fetch' ? undefined : i?.part ?? 0} aria-label="Progress of the update"></progress></div>`}`}
+    <footer>${waiting && !off && html`<button type="button" class="btn quiet" onClick=${() => act('DELETE')}>Call it off</button>${left() > 10 && html`<button type="button" class="btn quiet" onClick=${() => act('POST')}>Update now</button>`}`}<button type="button" class=${done ? 'btn' : 'btn quiet'} onClick=${closeModal}>Close</button></footer><//>`;
 }
 const HOW = {
-  docker: ['In your copy of the repository, with the same variables as the first time:', 'git pull\ndocker compose up -d --build'],
-  source: ['Stop the server, and then run this in its folder:', 'git pull\nnpm ci\nnpm start'],
+  docker: ['This container was not started with the launcher that belongs to White Rabbit, so it has to be updated once by hand. In your copy of the repository, with the same variables as the first time:', 'git pull\ndocker compose up -d --build'],
+  source: ['This server runs from its source code, so it is updated by hand. Stop the server, and then run this in its folder:', 'git pull\nnpm ci\nnpm start'],
 };
 export function ServerUpdate() {
-  const [r, setR] = useState(null), [busy, setBusy] = useState(false);
+  const [r, setR] = useState(null), [busy, setBusy] = useState(false), owner = level() === 3;
   useEffect(() => { attempt(api('GET', '/staff/update')).then((x) => x && setR(x)); }, []);
   if (!r) return html`<p>Loading…</p>`;
   const allow = async () => setR(await api('POST', '/staff/update/check', { agreed: true }));
+  const put = async (patch) => { if (await attempt(api('PATCH', '/staff/settings', patch))) setR(await api('GET', '/staff/update')); };
+  const admins = owner && html`<${Toggle} label="Admins can update the server" hint="They see this page and the Server Update button. Only you can change the settings here." checked=${r.admins} onChange=${(adminUpdates) => put({ adminUpdates })} />`;
   if (!r.agreed) {
+    if (!owner) return html`<p class="big">Version <b>${r.version}</b></p><p>The SuperAdmin hasn't allowed this server to look for updates yet.</p>`;
     return html`<p>This server has version <b>${r.version}</b>. White Rabbit can look for new versions, install them, and give your users the app that belongs to them.</p>
-      <ul class="points"><li>New versions come from <b>github.com</b>, which sees this server's internet address each time it looks.</li><li>It looks when you open the app, at most once an hour. GitHub learns nothing about you, your users or messages.</li><li>Your users' apps only ask this server.</li><li>Only files that carry White Rabbit's signature are installed.</li></ul><${Form} action="Allow and check" onSubmit=${allow} />`;
+      <ul class="points"><li>New versions come from <b>github.com</b>, which sees this server's internet address each time it looks.</li><li>It looks when you open the app, at most once an hour, and every 10 minutes if you turn on automatic updates. GitHub learns nothing about you, your users or messages.</li><li>Your users' apps only ask this server.</li><li>Only files that carry White Rabbit's signature are installed.</li></ul><${Form} action="Allow and check" onSubmit=${allow} />`;
   }
-  const check = async () => {
+  const press = async () => {
     setBusy(true);
     try {
+      if (r.installing && !r.installing.error) return openModal(Installing);
       const x = await api('POST', '/staff/update/check');
       setR(x);
-      if (x.latest && x.how === 'self') await installServer();
+      if (x.latest && x.how === 'self') openModal(Start, { version: x.latest.server });
     } catch (e) { toast(e.message, true); } finally { setBusy(false); }
+    return undefined;
   };
-  const [text, commands] = HOW[r.how] ?? [];
-  return html`<p class="big">Version <b>${r.version}</b></p>
-    ${r.problem ? html`<p class="error" role="alert">${heard(r.problem)}</p>` : r.latest ? html`<p role="status">Version <b>${r.latest.server}</b> is available.</p>` : html`<p role="status">This is the newest version.${r.checked ? tr` Checked ${when(r.checked)}.` : ''}</p>`}
+  const [text, commands] = HOW[r.how] ?? [], self = r.how === 'self';
+  return html`<div class="server-update"><span class="server-icon"><${Icon} name="server" size=${26} /></span><div><p class="big">Server version <b>${r.version}</b></p>
+      ${r.problem ? html`<p class="error" role="alert">${heard(r.problem)}</p>` : r.installing && !r.installing.error ? html`<p role="status">Version <b>${r.installing.version}</b> is being installed.</p>` : r.latest ? html`<p role="status">Version <b>${r.latest.server}</b> is available.</p>` : html`<p role="status">This is the newest version.${r.checked ? tr` Checked ${when(r.checked)}.` : ''}</p>`}</div>
+      <button type="button" class="btn server-btn" disabled=${busy} onClick=${press}><${Icon} name=${self ? 'server' : 'reload'} size=${18} /> ${busy ? tr('Checking…') : self ? tr('Server Update') : tr('Check for updates')}</button></div>
     ${r.last && !r.last.ok && html`<p class="warning">The update to ${r.last.version} didn't work ${when(r.last.at)}. ${heard(r.last.error)}</p>`}
-    <footer><button type="button" class="btn" disabled=${busy} onClick=${check}>${busy ? tr('Checking…') : r.how === 'self' ? tr('Check and update') : tr('Check for updates')}</button></footer>
-    ${r.how === 'self' ? html`<p class="muted">If there is a newer version, it is installed right away. Everyone is disconnected for a moment, on all servers in this folder. If the new version doesn't start, the old one is put back.</p>`
-      : r.latest && html`<p>${tr(text)}</p><div class="setup"><pre>${commands}</pre><button type="button" class="btn quiet" onClick=${() => copy(commands, tr('Commands copied'))}>Copy</button></div>`}
-    <hr /><p><button type="button" class="link" onClick=${async () => { const x = await attempt(api('DELETE', '/staff/update')); if (x) setR(x); }}>Stop looking for updates</button></p>`;
+    ${self ? html`<p class="muted">This updates the server, for everyone. One press makes a backup, installs the new version and starts the server again, on all servers in this folder. Your own app has its own button, in your settings under App.</p>`
+      : html`<p>${tr(text)}</p><div class="setup"><pre>${commands}</pre><button type="button" class="btn quiet" onClick=${() => copy(commands, tr('Commands copied'))}>Copy</button></div>`}
+    ${owner && html`<hr />${self && html`<${Toggle} label="Automatic updates" hint="The server looks every 10 minutes and installs a new version as soon as it is out, also while people are there. Everyone is told 5 minutes before, 1 minute before, and in the last 10 seconds." checked=${r.auto} onChange=${(autoUpdate) => put({ autoUpdate })} />`}
+      ${admins}<hr /><p><button type="button" class="link" onClick=${async () => { const x = await attempt(api('DELETE', '/staff/update')); if (x) setR(x); }}>Stop looking for updates</button></p>`}`;
+}
+/** Only where the server was started by its own program, which then can set this up. */
+export function Autostart() {
+  const [r, setR] = useState(null), [busy, setBusy] = useState(false);
+  useEffect(() => { api('GET', '/staff/autostart').then(setR, () => {}); }, []);
+  if (!r) return null;
+  const put = async (v) => { setBusy(true); const x = await attempt(api('PUT', '/staff/autostart', { on: v })); setR(x ?? { ...r }); setBusy(false); };
+  return html`<${Toggle} label="Start this server with the computer" checked=${r.on} disabled=${busy || !r.how || r.how === 'docker'} onChange=${put}
+    hint=${r.how === 'docker' ? tr('Docker does this by itself.') : r.how === 'boot' ? tr('It starts when the computer starts, before anyone signs in. All servers in this folder are started.') : r.how === 'login' ? tr('It starts when you sign in to this computer. All servers in this folder are started.') : tr("This server runs from its source code, so it can't set this up.")} />`;
 }

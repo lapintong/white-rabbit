@@ -105,6 +105,21 @@ route('POST /api/guilds/:g/leave', ({ userId, params }) => {
   removeMember(params.g, userId);
 });
 
+const FOREVER = 8.64e15; // the last moment that a date can have
+/** Voice and written messages are separate choices, each with a number of minutes, 0 to lift it, or -1 until someone lifts it. */
+function silence(g, userId, u, other, wanted) {
+  needAbove(g, userId, u, P.TIMEOUT);
+  if (other.base === ALL) fail(403, "Administrators can't be silenced.");
+  for (const [what, column] of [['voice', 'voice_until'], ['text', 'text_until']]) {
+    if (wanted?.[what] === undefined) continue;
+    const minutes = int(wanted[what], 'Silence', -1, 28 * 24 * 60), until = minutes < 0 ? FOREVER : minutes ? Date.now() + minutes * 60_000 : 0;
+    run(`INSERT INTO silences (guild_id, user_id, ${column}) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET ${column} = excluded.${column}`, g, u, until);
+    audit(g, userId, what === 'voice' ? (minutes > 0 ? `silenced (voice) for ${minutes} min` : minutes ? 'silenced (voice)' : 'ended the silence (voice)')
+      : minutes > 0 ? `silenced (messages) for ${minutes} min` : minutes ? 'silenced (messages)' : 'ended the silence (messages)', nameOf(u));
+  }
+  run('DELETE FROM silences WHERE guild_id = ? AND user_id = ? AND voice_until <= ?3 AND text_until <= ?3', g, u, Date.now());
+}
+
 route('PATCH /api/guilds/:g/members/:u', ({ userId, params: { g, u }, body }) => {
   const ctx = need(g, userId);
   const other = memberContext(g, u) ?? fail(404, "They aren't in this community.");
@@ -131,6 +146,7 @@ route('PATCH /api/guilds/:g/members/:u', ({ userId, params: { g, u }, body }) =>
       run('UPDATE members SET timeout_until = ? WHERE guild_id = ? AND user_id = ?', minutes ? Date.now() + minutes * 60_000 : 0, g, u);
       audit(g, userId, minutes ? `timed out for ${minutes} min` : 'ended the timeout of', nameOf(u));
     }
+    if (body.silence !== undefined) silence(g, userId, u, other, body.silence);
   });
   syncGuild(g);
 });

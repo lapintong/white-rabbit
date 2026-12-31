@@ -15,7 +15,9 @@ const MODERATOR = P.MANAGE_MESSAGES | P.KICK | P.BAN | P.TIMEOUT, ADMIN = MODERA
 const RANKS = { moderator: { perms: MODERATOR, weight: 1e6 }, admin: { perms: ADMIN, weight: 2e6 }, superadmin: { perms: ADMIN, weight: 3e6 } };
 const DM = P.VIEW | P.SEND | P.ATTACH | P.REACT | P.CONNECT | P.SPEAK | P.VIDEO;
 
-// Answers that stay true until the database says that access changed. A running timeout ends by itself, so it isn't kept.
+// Answers that stay true until the database says that access changed. A running timeout or silence ends by itself, so it isn't kept.
+/** What someone who is silenced can't do. */
+const NO_VOICE = P.SPEAK, NO_TEXT = P.SEND | P.ATTACH | P.REACT | P.THREADS | P.POLLS;
 const contexts = new Map(), granted = new Map(), watching = new Map();
 // Only access that someone has is kept, so newcomers need no more than new lists of who can see a channel.
 onAccessChange((added) => { watching.clear(); if (!added) { contexts.clear(); granted.clear(); } });
@@ -25,12 +27,13 @@ export function memberContext(guildId, userId) {
   const key = `${guildId} ${userId}`;
   if (contexts.has(key)) return contexts.get(key);
   const ctx = findContext(guildId, userId);
-  if (ctx && !ctx.timedOut) contexts.set(key, ctx);
+  if (ctx && !ctx.timedOut && !ctx.quiet) contexts.set(key, ctx);
   return ctx;
 }
 function findContext(guildId, userId) {
   const m = get(
-    `SELECT m.timeout_until, g.owner_id, u.rank FROM members m JOIN guilds g ON g.id = m.guild_id JOIN users u ON u.id = m.user_id
+    `SELECT m.timeout_until, g.owner_id, u.rank, s.voice_until, s.text_until FROM members m JOIN guilds g ON g.id = m.guild_id JOIN users u ON u.id = m.user_id
+     LEFT JOIN silences s ON s.guild_id = m.guild_id AND s.user_id = m.user_id
      WHERE m.guild_id = ? AND m.user_id = ?`, guildId, userId);
   if (!m) return null;
   // The @everyone role has the same id as its guild.
@@ -42,8 +45,9 @@ function findContext(guildId, userId) {
   if (owner || base & P.ADMIN) base = ALL;
   const rank = RANKS[m.rank], timedOut = m.timeout_until > Date.now() && base !== ALL, top = owner ? Infinity : Math.max(...roles.map((r) => r.position));
   if (rank) base |= rank.perms;
+  const now = Date.now(), quiet = base === ALL ? 0 : (m.voice_until > now ? NO_VOICE : 0) | (m.text_until > now ? NO_TEXT : 0);
   return {
-    owner, timedOut, base: timedOut ? base & P.VIEW : base,
+    owner, timedOut, quiet, base: (timedOut ? base & P.VIEW : base) & ~quiet,
     roleIds: new Set(roles.map((r) => r.id)),
     top, weight: Math.max(top, rank?.weight ?? 0), rankPerms: timedOut ? 0 : rank?.perms ?? 0, // top is about roles, weight about people
   };
@@ -66,6 +70,7 @@ function apply(ctx, guildId, overwrites) {
   p = (p & ~deny) | allow;
   if (p & P.VIEW) p |= ctx.rankPerms;
   if (ctx.timedOut) p &= P.VIEW;
+  p &= ~ctx.quiet;
   return p & P.VIEW ? p : 0;
 }
 
@@ -75,7 +80,8 @@ export function channelPerms(channel, userId) {
   const key = `${channel.id} ${userId}`;
   if (granted.has(key)) return granted.get(key);
   const perms = findPerms(channel, userId);
-  if (perms && !(channel.guild_id && memberContext(channel.guild_id, userId).timedOut)) granted.set(key, perms);
+  const ctx = channel.guild_id && memberContext(channel.guild_id, userId);
+  if (perms && !ctx?.timedOut && !ctx?.quiet) granted.set(key, perms);
   return perms;
 }
 function findPerms(channel, userId) {

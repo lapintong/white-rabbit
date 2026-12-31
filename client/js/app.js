@@ -1,13 +1,14 @@
 import { tr } from './i18n.js';
 import { render } from '../vendor/preact.js';
 import { api, applyTheme, attempt, begin, channel, findChannel, followLanguage, getToken, go, guild, isMuted, nameIn, on, onUpdate, prefs, relation, route, server, desktop, sendLive, set, signIn, signOut, signedOut, state, takeLook, unlocked, unread, channelName } from './store.js';
-import { Avatar, Field, Form, Icon, IconButton, Menu, Modals, STATUS_LABEL, Toasts, confirm, copy, html, openMenu, openModal, useEffect, useRef, useState } from './ui.js';
+import { Avatar, Field, Form, Icon, IconButton, Menu, Modals, STATUS_LABEL, Toasts, confirm, copy, html, openMenu, notify, openModal, useEffect, useRef, useState } from './ui.js';
 import { Rail, Sidebar, guildMentions, homeCount, summary, takeOrder } from './sidebar.js';
 import { MembersButton, SideMembers, memberItems, message, openProfile } from './members.js';
 import { P } from './perms.js';
 import { AddPeople, GuildDialog, InviteDialog, JoinInvite } from './settings.js';
 import { ChatPane, focused } from './chat.js';
 import { ForumPane, placeIn } from './forum.js';
+import { CalendarPane } from './calendar.js';
 import { WatchPane, placeWatch, takeWatch } from './watch.js';
 import { Stage } from './stage.js';
 import { join, leave } from './voice.js';
@@ -15,7 +16,7 @@ import { listenToCall, ringing, sound } from './sounds.js';
 import { said } from './md.js';
 import { login, numberSaved, register, unlock, vault, wire } from './crypto.js';
 import { StaffDialog, level, Trouble } from './staff.js';
-import { AppUpdate, UpdateBar, offerUpdate } from './updates.js';
+import { AppUpdate, RestartNotice, UpdateBar, offerUpdate } from './updates.js';
 import { VERSION, tooOld } from './version.js';
 import { LookPanel, loadWallpaper } from './lookpanel.js';
 import { Scene } from './art.js';
@@ -119,9 +120,9 @@ function App() {
   if (state.phase === 'auth') return html`${beside(html`<${Auth} />`)}<${Toasts} />`;
   const c = channel(), g = guild();
   return html`<div class=${`app ${state.drawer ? 'drawer' : ''} ${state.styling ? 'styling' : ''}`}>
-    <div class="notices"><${Trouble} /><${UpdateBar} />${!state.connected && html`<div class="offline" role="status">Connection lost. Reconnecting…</div>`}</div>
+    <div class="notices"><${Trouble} /><${UpdateBar} /><${RestartNotice} />${!state.connected && !state.restart && html`<div class="offline" role="status">Connection lost. Reconnecting…</div>`}</div>
     <${Rail} /><${Sidebar} /><div class="shade" onClick=${() => set({ drawer: false })}></div>
-    ${c ? c.type === 'voice' ? html`<${VoicePane} c=${c} />` : c.type === 'forum' ? html`<${ForumPane} key=${c.id} c=${c} />` : c.type === 'watch' ? html`<${WatchPane} key=${c.id} c=${c} />` : html`<${ChatPane} c=${c} AddPeople=${AddPeople} />`
+    ${c ? c.type === 'voice' ? html`<${VoicePane} c=${c} />` : c.type === 'forum' ? html`<${ForumPane} key=${c.id} c=${c} />` : c.type === 'watch' ? html`<${WatchPane} key=${c.id} c=${c} />` : c.type === 'calendar' ? html`<${CalendarPane} key=${c.id} c=${c} />` : html`<${ChatPane} c=${c} AddPeople=${AddPeople} />`
       : g ? html`<section class="pane"><header class="top"><${IconButton} icon="menu" label="Open channel list" onClick=${() => set({ drawer: true })} /></header><div class="empty"><h2>No text channels here</h2><p>There is nothing you can read in this community yet.</p></div></section>` : html`<${Friends} />`}
     ${state.styling && html`<${LookPanel} key=${String(state.styling)} forum=${state.styling === 'forum' && c?.type === 'forum'} />`}
   </div><${Menu} /><${Modals} />${vault.unsaved && html`<${SaveNumber} />`}${state.ring && html`<${Ring} />`}<${Toasts} />`;
@@ -169,20 +170,13 @@ onUpdate(() => {
 
 /* ---------- notifications ---------- */
 
-function notify(heading, body, tag, open) {
-  if (!('Notification' in window) || Notification.permission !== 'granted') return;
-  try {
-    const n = new Notification(heading, { body, tag, icon: '/icon.svg' });
-    n.onclick = () => { window.focus(); desktop?.open(server); open(); n.close(); };
-  } catch { /* phones only allow these from a service worker */ }
-}
 on('message.create', (m) => {
   const c = findChannel(m.channelId);
   if (!c || m.author.id === state.me.id || !m.mentions.includes(state.me.id) || isMuted(c) || relation(m.author.id) === 'blocked') return;
   if (state.me.chosenStatus === 'dnd' || (focused() && state.channelId === c.id && (!m.topicId || placeIn(state.at).topic === m.topicId))) return;
   const g = state.guilds.get(c.guildId);
   sound('message');
-  notify(`${nameIn(g, m.author)}${g ? tr` in #${c.name}` : ''}`, m.locked ? tr('New message') : said(m, g).slice(0, 200) || tr('Sent an attachment'), m.topicId ?? c.id, () => go(c.guildId, c.id, { at: m.topicId ? `t${m.topicId}-p${m.id}` : '' }));
+  notify(`${nameIn(g, m.author)}${g ? tr` in #${c.name}` : ''}`, m.locked ? tr('New message') : m.event ? tr`You are invited: ${m.event.title}` : said(m, g).slice(0, 200) || tr('Sent an attachment'), m.topicId ?? c.id, () => go(c.guildId, c.id, { at: m.topicId ? `t${m.topicId}-p${m.id}` : '' }));
 });
 on('call.ring', (d) => { if (state.ring === d) notify(tr('Incoming call'), state.users.get(d.userId).displayName, d.channelId, () => {}); });
 

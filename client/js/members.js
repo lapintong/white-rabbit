@@ -1,8 +1,8 @@
 // Member list, profile cards and moderation.
 import { tr } from './i18n.js';
-import { api, attempt, colorIn, guild, go, memberOf, nameIn, prefs, relation, setPrefs, state, toast, togglePeople, update } from './store.js';
-import { Avatar, Dialog, Field, Form, Icon, IconButton, closeModal, confirm, copy, html, openMenu, openModal, STATUS_LABEL, useEffect, useState, when } from './ui.js';
-import { applyOutput, call } from './voice.js';
+import { api, attempt, colorIn, guild, go, memberOf, nameIn, prefs, relation, setPrefs, silencedUntil, state, toast, togglePeople, update } from './store.js';
+import { Avatar, Dialog, Field, Form, Icon, IconButton, Toggle, closeModal, confirm, copy, html, openMenu, openModal, STATUS_LABEL, untilWhen, useEffect, useState, when } from './ui.js';
+import { applyOutput, call, isHushed, toggleHush } from './voice.js';
 import { P } from './perms.js';
 import { BanPerson, LEVEL, RANK, level } from './staff.js';
 import { DmPanel } from './dms.js';
@@ -26,6 +26,23 @@ function TimeoutDialog({ g, m }) {
     <${Form} danger action="Time out" onSubmit=${async (f) => { await api('PATCH', `/guilds/${g.id}/members/${m.user.id}`, { timeoutMinutes: Number(f.get('min')) }); closeModal(); }}>
     <${Field} label="For"><select name="min">${[[5, tr('5 minutes')], [60, tr('1 hour')], [1440, tr('1 day')], [10080, tr('1 week')], [40320, tr('4 weeks')]].map(([v, l]) => html`<option value=${v}>${l}</option>`)}</select><//><//><//>`;
 }
+/** Voice and written messages are separate choices. The person sees that they are silenced, and it is in the audit log. */
+function SilenceDialog({ g: { id }, m: { user } }) {
+  const g = state.guilds.get(id), m = memberOf(g, user.id) ?? { user }; // as it is now, also when it changed while this was open
+  const now = (what) => silencedUntil(m, what), kinds = [['voice', 'noVoice', tr('Voice'), tr('Nobody hears them in the voice channels here.')], ['text', 'noText', tr('Written messages'), tr('They can read, but not write, react or send files here.')]];
+  const [on, setOn] = useState(() => (now('noVoice') || now('noText') ? { voice: !!now('noVoice'), text: !!now('noText') } : { voice: true, text: true }));
+  const save = async (f) => {
+    const minutes = Number(f.get('min')), silence = {};
+    for (const [what, field] of kinds) if (on[what] || now(field)) silence[what] = on[what] ? (now(field) && minutes === 0 ? undefined : minutes || -1) : 0;
+    await api('PATCH', `/guilds/${g.id}/members/${m.user.id}`, { silence });
+    closeModal();
+  };
+  const active = now('noVoice') || now('noText');
+  return html`<${Dialog} title=${tr`Silence ${nameIn(g, m.user)}`}><${Form} danger action="Save" onSubmit=${save}>
+    ${kinds.map(([what, field, label, hint]) => html`<label class="toggle" key=${what}><span>${label}<small>${hint}${now(field) ? ` ${tr`Silenced ${untilWhen(now(field))}.`}` : ''}</small></span><input type="checkbox" role="switch" checked=${on[what]} onChange=${(e) => setOn({ ...on, [what]: e.target.checked })} /></label>`)}
+    <${Field} label="For"><select name="min">${[active && [0, tr('As it is now')], [-1, tr('Until someone lifts it')], [10, tr('10 minutes')], [60, tr('1 hour')], [1440, tr('1 day')], [10080, tr('1 week')]].filter(Boolean).map(([v, l]) => html`<option value=${v}>${l}</option>`)}</select><//>
+    <p class="muted">It covers this community and not direct messages. They see that they are silenced, and leaving and coming back doesn't lift it.</p><//><//>`;
+}
 function BanDialog({ g, m }) {
   return html`<${Dialog} title=${tr`Ban ${nameIn(g, m.user)}`}><p>They will be removed and can't rejoin with an invite.</p>
     <${Form} danger action="Ban" onSubmit=${async (f) => { await api('PUT', `/guilds/${g.id}/bans/${m.user.id}`, { reason: f.get('reason') }); closeModal(); }}>
@@ -42,6 +59,7 @@ export function memberItems(user, g) {
     !self && (!rel || rel === 'incoming') && [rel ? tr('Accept friend request') : tr('Add friend'), async () => { await api('PUT', `/relationships/${user.id}`, { type: 'friend' }).then(() => !rel && toast(tr('Friend request sent'))).catch((e) => toast(e.message, true)); }, { icon: 'adduser' }],
     !self && [tr('Verify security keys'), () => openModal(VerifyDialog, { user }), { icon: 'shield' }],
     [tr('Copy username'), () => copy(user.username), { icon: 'copy' }],
+    !self && [isHushed(user.id) ? tr('Hear them again') : tr('Mute for me'), () => { toggleHush(user.id); toast(isHushed(user.id) ? tr`You no longer hear ${nameIn(g, user)}. They are not told.` : tr`You hear ${nameIn(g, user)} again.`); }, { icon: isHushed(user.id) ? 'volume' : 'volumeoff' }],
     m && (self || (above && can(P.MANAGE_ROLES))) && [tr('Change nickname'), () => openModal(NickDialog, { g, m }), { icon: 'edit' }],
     !self && null,
     !self && rel === 'friend' && [tr('Remove friend'), relate('DELETE'), { danger: true }],
@@ -49,6 +67,7 @@ export function memberItems(user, g) {
     above && !self && can(P.TIMEOUT) && (m.timeoutUntil > Date.now()
       ? [tr('End timeout'), () => attempt(api('PATCH', `/guilds/${g.id}/members/${user.id}`, { timeoutMinutes: 0 })), { icon: 'clock' }]
       : [tr('Time out'), () => openModal(TimeoutDialog, { g, m }), { icon: 'clock', danger: true }]),
+    above && !self && can(P.TIMEOUT) && state.info?.api >= 6 && [silencedUntil(m, 'noVoice') || silencedUntil(m, 'noText') ? tr('Change the silence…') : tr('Silence…'), () => openModal(SilenceDialog, { g, m }), { icon: 'micoff', danger: true }],
     above && !self && can(P.KICK) && [tr('Kick'), () => confirm({ title: tr`Kick ${nameIn(g, user)}?`, text: tr('They can come back with a new invite.'), action: tr('Kick'), onYes: () => attempt(api('DELETE', `/guilds/${g.id}/members/${user.id}`)) }), { icon: 'exit', danger: true }],
     above && !self && can(P.BAN) && [tr('Ban'), () => openModal(BanDialog, { g, m }), { icon: 'shield', danger: true }],
     !self && level() > LEVEL[state.users.get(user.id)?.rank ?? ''] && [tr`Ban from ${state.config.name}`, () => openModal(BanPerson, { user }), { icon: 'shield', danger: true }],
@@ -81,13 +100,15 @@ function Profile({ user, g }) {
       <div class="profile-top"><${Avatar} user=${u} size=${84} status />
         <div><strong>${nameIn(g, u)}</strong><span class="muted">@${u.username}${u.rank && ` · ${rank}`}</span><span>${u.customStatus || tr(STATUS_LABEL[u.status])}</span></div></div>
       ${u.bio && html`<section><h3>About</h3><p class="prewrap">${u.bio}</p></section>`}
+      ${u.tags?.length > 0 && html`<section><h3>Tags</h3><div class="chips">${u.tags.map((t) => html`<span class="chip tag">${t}</span>`)}</div></section>`}
       ${m && (roles.length > 0 || addable.length > 0) && html`<section><h3>Roles</h3><div class="chips">
         ${roles.map((r) => html`<span class="chip"><i style=${{ background: r.color || 'var(--faint)' }}></i>${r.name}
           ${canRoles && r.position < mine && html`<button type="button" aria-label=${tr`Remove ${r.name}`} onClick=${() => give(r.id)}><${Icon} name="x" size=${12} /></button>`}</span>`)}
         ${addable.length > 0 && html`<select class="chip" aria-label="Add a role" value="" onChange=${(e) => { give(e.target.value); e.target.value = ''; }}><option value="">+ Add role</option>${addable.map((r) => html`<option value=${r.id}>${r.name}</option>`)}</select>`}
       </div></section>`}
-      ${m && html`<section><h3>Joined</h3><p>${when(m.joined)}${m.timeoutUntil > Date.now() ? tr` · timed out until ${when(m.timeoutUntil)}` : ''}</p></section>`}
+      ${m && html`<section><h3>Joined</h3><p>${when(m.joined)}${m.timeoutUntil > Date.now() ? tr` · timed out until ${when(m.timeoutUntil)}` : ''}${[['noVoice', tr('Voice silenced')], ['noText', tr('Messages silenced')]].map(([k, label]) => (silencedUntil(m, k) ? ` · ${label} ${untilWhen(m[k])}` : ''))}</p></section>`}
       ${!self && mutual.length > 0 && html`<section><h3>Communities you share</h3><p>${mutual.map((x) => x.name).join(', ')}</p></section>`}
+      ${!self && html`<${Toggle} label="Mute for me" hint="You don't hear their voice or their soundboard, in any call. Only on this device, and they are not told." checked=${isHushed(u.id)} onChange=${() => toggleHush(u.id)} />`}
       ${here && !self && html`<section><h3>Volume for you</h3><input type="range" min="0" max="1" step="0.05" value=${prefs.volumes[u.id] ?? 1} aria-label="Volume"
         onInput=${(e) => { setPrefs({ volumes: { ...prefs.volumes, [u.id]: Number(e.target.value) } }); applyOutput(); }} /></section>`}
       ${!self && html`<footer><button type="button" class="btn quiet" onClick=${(e) => memberMenuInDialog(e, u, g)}>More</button><button type="button" class="btn" onClick=${() => message(u.id)}>Message</button></footer>`}

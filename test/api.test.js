@@ -1030,7 +1030,7 @@ test('data from 0.7.3 opens in this version with everything in it', async () => 
   const db = new DatabaseSync(path.join(old, 'white-rabbit.db'));
   db.exec('PRAGMA foreign_keys = OFF; DROP TABLE topics; DROP TABLE boards; DROP TABLE topic_reads; DROP INDEX messages_topic; ALTER TABLE messages DROP COLUMN topic_id;');
   const { sql } = db.prepare("SELECT sql FROM sqlite_master WHERE name = 'channels'").get();
-  db.exec('DROP TABLE channels'); db.exec(sql.replace(",'forum','watch','separator'", ''));
+  db.exec('DROP TABLE channels'); db.exec(sql.replace(",'forum','watch','separator','calendar'", ''));
   db.exec(`INSERT INTO users (id, username, display_name, login_hash) VALUES ('1', 'a', 'A', 'x'); INSERT INTO guilds VALUES ('2', 'G', NULL, '1');
     INSERT INTO channels (id, guild_id, type, name, position) VALUES ('3', '2', 'category', 'Cat', 0); INSERT INTO channels (id, guild_id, type, name, parent_id, position, open_history) VALUES ('4', '2', 'text', 'talk', '3', 1, 1);
     INSERT INTO messages (id, channel_id, author_id, content, created) VALUES ('5', '4', '1', '{}', 1);`);
@@ -1139,4 +1139,104 @@ test('polls: only with permission, one vote each, totals for everyone and nothin
   await a.post(`/channels/${dm}/messages`, { sealed: seal('x'), poll: { options } }, 403);
   await a.del(`${url}/${m.id}`);
   await a.get(`${url}/${m.id}/poll`, 404);
+});
+
+test('silence: voice and messages by themselves, for a time or until lifted, and leaving does not lift it', async () => {
+  const [boss, mod, target] = [await user(), await user(), await user()], g = await guild(boss, mod, target), member = `/guilds/${g.id}/members/${target.id}`, url = `/channels/${g.text}/messages`;
+  const { id: role } = await boss.post(`/guilds/${g.id}/roles`, { name: 'mods' });
+  await boss.patch(`/guilds/${g.id}/roles/${role}`, { perms: P.TIMEOUT });
+  await boss.patch(`/guilds/${g.id}/members/${mod.id}`, { roles: [role] });
+  const seen = async (u = boss) => { const m = (await latest(u, g.id)).members.find((x) => x.user.id === target.id); return [!!(m.noVoice > Date.now()), !!(m.noText > Date.now())]; };
+  await target.patch(`/guilds/${g.id}/members/${mod.id}`, { silence: { text: 10 } }, 403);
+  await mod.patch(`/guilds/${g.id}/members/${boss.id}`, { silence: { text: 10 } }, 403);
+  await mod.patch(member, { silence: { text: -2 } }, 400);
+  const sent = await target.post(url, { sealed: seal('before') });
+
+  // Written messages only.
+  await mod.patch(member, { silence: { text: -1 } });
+  assert.deepEqual(await seen(target), [false, true]);
+  await target.post(url, { sealed: seal('x') }, 403);
+  await target.patch(`${url}/${sent.id}`, { sealed: seal('x') }, 403);
+  await target.put(`${url}/${sent.id}/reactions/${encodeURIComponent('👍')}`, {}, 403);
+  await target.get(url);
+  const state = async (u) => { const p = await new User(u.token).connect(); p.ws.close(); return p.ready.guilds.find((x) => x.id === g.id).voice.find((v) => v.userId === target.id); };
+  target.send('voice.join', { channelId: g.voice });
+  await target.wait('voice.joined');
+  assert.deepEqual([(await state(boss)).canSpeak, (await state(boss)).silenced], [true, undefined]);
+
+  // Voice as well, then voice only. The call goes on, and everyone's app hears about it at once.
+  await mod.patch(member, { silence: { voice: 60 } });
+  assert.deepEqual([await seen(), (await state(boss)).canSpeak, (await state(boss)).silenced], [[true, true], false, true]);
+  await mod.patch(member, { silence: { text: 0 } });
+  assert.deepEqual(await seen(), [true, false]);
+  await target.post(url, { sealed: seal('x') });
+  target.send('voice.leave', {});
+
+  await target.post(`/guilds/${g.id}/leave`);
+  await target.post(`/invites/${(await boss.post(`/guilds/${g.id}/invites`)).code}`);
+  assert.deepEqual(await seen(), [true, false], 'coming back does not lift it');
+  // A role of the channel that allows speaking doesn't lift it either.
+  await boss.put(`/channels/${g.voice}/overwrites/${g.id}`, { allow: P.SPEAK, deny: 0 });
+  assert.equal((await latest(target, g.id)).channels.find((c) => c.id === g.voice).perms & P.SPEAK, 0);
+  await mod.patch(member, { silence: { voice: 0 } });
+  assert.deepEqual(await seen(), [false, false]);
+  assert.ok((await latest(target, g.id)).channels.find((c) => c.id === g.voice).perms & P.SPEAK);
+  const lines = (await boss.get(`/guilds/${g.id}/audit`)).map((l) => l.action);
+  assert.ok(lines.includes('silenced (messages)') && lines.includes('silenced (voice) for 60 min') && lines.includes('ended the silence (voice)'), lines.join());
+});
+
+test('profile tags: short, few, each once, and gone with the profile', async () => {
+  const u = await user();
+  await u.patch('/me', { tags: ['  Diablo   IV ', 'chess', 'Chess'] });
+  assert.deepEqual((await u.wait('me.update', (d) => d.tags.length)).tags, ['Diablo IV', 'chess']);
+  for (const bad of ['x', [''], ['x'.repeat(25)], Array(13).fill('a'), [1]]) await u.patch('/me', { tags: bad }, 400);
+  await owner.post(`/staff/people/${u.id}/reset-profile`);
+  assert.deepEqual((await u.wait('me.update', (d) => !d.tags.length)).tags, []);
+});
+
+test('calendar: sealed events, invitations and answers', async () => {
+  const [boss, a, b, far] = [await user(), await user(), await user(), await user()], g = await guild(boss, a, b);
+  const { id } = await boss.post(`/guilds/${g.id}/channels`, { type: 'calendar', name: 'Events', openHistory: true }), url = `/channels/${id}/messages`;
+  assert.equal((await latest(a, g.id)).channels.find((c) => c.id === id).openHistory, true);
+  await a.post(url, { sealed: seal('x') }, 400);
+  await a.post(url, { event: true, sealed: { text: 'readable' } }, 400);
+  await far.post(url, { event: true, sealed: seal('x') }, 404);
+  await a.post(`/channels/${g.text}/messages`, { event: true, sealed: 'x' }, 400);
+  const e = await a.post(url, { event: true, sealed: seal('party'), mentions: { users: [b.id, far.id] } });
+  assert.deepEqual((await b.wait('message.create', (m) => m.id === e.id)).mentions, [b.id]);
+  const answer = (u, sealed, status) => u.put(`${url}/${e.id}/answer`, { sealed }, status), text = 'A'.repeat(60);
+  await answer(b, text);
+  assert.deepEqual(await boss.wait('answers'), { channelId: id, messageId: e.id, answers: [{ userId: b.id, sealed: text }] });
+  for (const bad of ['yes', 5, 'x'.repeat(7000), 'ü'.repeat(40)]) await answer(b, bad, 400);
+  await answer(far, text, 404);
+  await answer(b, 'B'.repeat(60));
+  assert.deepEqual((await a.get(url)).messages[0].answers, [{ userId: b.id, sealed: 'B'.repeat(60) }]);
+  await b.patch(`${url}/${e.id}`, { sealed: seal('x') }, 403);
+  await a.patch(`${url}/${e.id}`, { sealed: seal('later'), mentions: { users: [b.id, boss.id] } });
+  assert.deepEqual(new Set((await a.get(url)).messages[0].mentions), new Set([b.id, boss.id]));
+  await answer(b, null);
+  assert.equal((await a.get(url)).messages[0].answers, undefined);
+  await answer(b, text);
+  await b.del(`${url}/${e.id}`, 403);
+  await boss.del(`${url}/${e.id}`);
+  await answer(b, text, 404);
+  // Who may add events is the channel's permission to write.
+  await boss.put(`/channels/${id}/overwrites/${g.id}`, { allow: 0, deny: P.SEND });
+  await a.post(url, { event: true, sealed: seal('x') }, 403);
+});
+
+test('server updates: admins only with the permission, automatic ones only after the yes', async () => {
+  const admin = await user();
+  await owner.put(`/staff/people/${admin.id}/rank`, { rank: 'admin' });
+  await admin.get('/staff/update', 403);
+  await admin.patch('/staff/settings', { adminUpdates: true }, 403);
+  await owner.patch('/staff/settings', { adminUpdates: true });
+  assert.equal((await admin.wait('staff', (s) => s.canUpdate)).canUpdate, true);
+  assert.equal((await admin.get('/staff/update')).agreed, false);
+  await admin.post('/staff/update/check', { agreed: true }, 403); // only the SuperAdmin lets the server contact GitHub
+  await admin.get('/staff/autostart', 403);
+  await owner.patch('/staff/settings', { autoUpdate: true }, 400);
+  assert.deepEqual(await owner.get('/staff/autostart'), { how: null, on: false });
+  await owner.patch('/staff/settings', { adminUpdates: false });
+  await admin.post('/staff/update/install', {}, 403);
 });
