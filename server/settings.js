@@ -33,6 +33,7 @@ const checks = {
   createServers: oneOf(['everyone', 'staff'], 'who can create communities'),
   newcomerHours: (v) => int(v, 'Newcomer time', 0, 24 * 365),
   maxUploadMb: (v) => int(v, 'File size', 1, 500),
+  adminUpdates: flag('Server updates by admins'), autoUpdate: flag('Automatic server updates'),
   camera: flag('Cameras'), screen: flag('Screen streaming'),
   stream4k: flag('4K streaming'), streamHeight: oneOf([1440, 1080, 720], 'streaming resolution'),
   streamFps: oneOf([0, 60, 30, 15], 'streaming frames'),
@@ -53,6 +54,7 @@ const forumRules = (v) => Object.fromEntries(Object.keys(FORUM).map((k) => [k, i
 export const settings = {
   name: config.name, icon: null, registration: config.registration, language: 'choice', createServers: 'everyone', newcomerHours: 24, maxUploadMb: config.maxUploadMb,
   forum: { all: { topics: 0, replies: 0, files: 0, moderate: 0, boards: 0 }, own: {} },
+  adminUpdates: false, autoUpdate: false,
   camera: true, screen: true, stream4k: false, streamHeight: 1440, streamFps: 0, codecs: CODECS, iceServers: config.iceServers, hideAddresses: true,
   ...JSON.parse(get("SELECT value FROM settings WHERE key = 'settings'")?.value ?? '{}'),
 };
@@ -80,7 +82,7 @@ export function forumAllows(c, userId, action, perms) {
 }
 export const ownRelay = () => !!settings.iceServers?.some((x) => /^turns?:/.test(x.urls));
 /** For the audit log: what a setting was changed to. Relay passwords stay out of it. */
-const LABELS = { name: 'name', registration: 'new accounts', language: 'language for everyone', createServers: 'who can create communities', newcomerHours: 'newcomer hours', maxUploadMb: 'largest file in MB', camera: 'cameras', screen: 'screen streaming', stream4k: '4K streaming', streamHeight: 'highest resolution', streamFps: 'highest frame rate', codecs: 'video codecs', iceServers: 'call relay', hideAddresses: 'hiding internet addresses in calls' };
+const LABELS = { name: 'name', registration: 'new accounts', language: 'language for everyone', createServers: 'who can create communities', newcomerHours: 'newcomer hours', maxUploadMb: 'largest file in MB', adminUpdates: 'server updates by admins', autoUpdate: 'automatic server updates', camera: 'cameras', screen: 'screen streaming', stream4k: '4K streaming', streamHeight: 'highest resolution', streamFps: 'highest frame rate', codecs: 'video codecs', iceServers: 'call relay', hideAddresses: 'hiding internet addresses in calls' };
 export function describe(key) {
   if (key === 'forum') return 'forum permissions';
   const v = settings[key];

@@ -9,6 +9,7 @@ import { tr } from './i18n.js';
 import * as mx from '../vendor/crypto/index.mjs';
 import { api, findChannel, on, sendLive, state, toast, update } from './store.js';
 import { viewersOf } from './perms.js';
+import { cleanEvent } from './dates.js';
 
 const uid = (id) => new mx.UserId(`@${id}:wr`);
 const bare = (id) => String(id).slice(1, -3);
@@ -387,7 +388,8 @@ async function openOne(m, isReply) {
         : e.code === mx.DecryptionErrorCode.SenderIdentityVerificationViolation ? 'changed' : 'broken';
     }
   }
-  return { ...m, locked, ...(typeof content?.title === 'string' && { title: content.title.slice(0, 120) }), ...(content?.poll && { ask: cleanPoll(content.poll) }), content: typeof content?.body === 'string' ? content.body : '', attachments: Array.isArray(content?.files) ? content.files : [] };
+  const event = content?.event && cleanEvent(content.event);
+  return { ...m, locked, ...(event && { event }), ...(typeof content?.title === 'string' && { title: content.title.slice(0, 120) }), ...(content?.poll && { ask: cleanPoll(content.poll) }), content: event ? [event.title, event.about].filter(Boolean).join('\n') : typeof content?.body === 'string' ? content.body : '', attachments: Array.isArray(content?.files) ? content.files : [] };
 }
 export async function open(m) {
   const out = await openOne(m);

@@ -14,3 +14,4 @@ config.env
 .ports-asked
 caddy/
 .caddy-asked
+.starts-with

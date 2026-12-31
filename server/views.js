@@ -4,14 +4,15 @@ import { all, get } from './db.js';
 import { P, channelPerms, memberContext } from './perms.js';
 import { publicSettings, settings } from './settings.js';
 import { presence, voiceIn } from './gateway.js';
-import { appUpdate } from './update.js';
+import { appUpdate, mayUpdate } from './update.js';
+import { restartNotice } from './restart.js';
 import { VERSION } from './version.js';
 
 export const channelRow = (id) => get('SELECT * FROM channels WHERE id = ?', id);
 
 function userView(r) {
   return {
-    id: r.id, username: r.username, displayName: r.display_name, avatar: r.avatar, bio: r.bio,
+    id: r.id, username: r.username, displayName: r.display_name, avatar: r.avatar, bio: r.bio, tags: JSON.parse(r.tags),
     customStatus: r.custom_status, status: presence(r.id, r.status), rank: r.rank,
   };
 }
@@ -24,8 +25,9 @@ export function members(guildId) {
     if (!roles.has(r.user_id)) roles.set(r.user_id, []);
     roles.get(r.user_id).push(r.role_id);
   }
-  return all('SELECT m.nick, m.joined, m.timeout_until, u.* FROM members m JOIN users u ON u.id = m.user_id WHERE m.guild_id = ?', guildId)
-    .map((r) => ({ user: userView(r), nick: r.nick, joined: r.joined, timeoutUntil: r.timeout_until, roles: roles.get(r.id) ?? [] }));
+  return all(`SELECT m.nick, m.joined, m.timeout_until, s.voice_until, s.text_until, u.* FROM members m JOIN users u ON u.id = m.user_id
+    LEFT JOIN silences s ON s.guild_id = m.guild_id AND s.user_id = m.user_id WHERE m.guild_id = ?`, guildId)
+    .map((r) => ({ user: userView(r), nick: r.nick, joined: r.joined, timeoutUntil: r.timeout_until, ...(r.voice_until && { noVoice: r.voice_until }), ...(r.text_until && { noText: r.text_until }), roles: roles.get(r.id) ?? [] }));
 }
 
 function readStates(userId, where, arg) {
@@ -95,14 +97,14 @@ export const ready = (userId, deviceId) => ({
   guilds: all('SELECT guild_id FROM members WHERE user_id = ? ORDER BY joined, guild_id', userId).map((r) => guild(r.guild_id, userId)),
   dms: all('SELECT channel_id FROM recipients WHERE user_id = ? AND closed = 0', userId).map((r) => dm(r.channel_id, userId)),
   relationships: relationships(userId),
-  config: publicSettings(), update: appUpdate(), staff: staffCounts(userId),
+  config: publicSettings(), update: appUpdate(), restart: restartNotice(), staff: staffCounts(userId),
 });
 
 /** What is waiting for the moderators, for those who are one. */
 export function staffCounts(userId) {
   const { rank } = get('SELECT rank FROM users WHERE id = ?', userId);
   return rank ? {
-    version: VERSION,
+    version: VERSION, canUpdate: mayUpdate(rank),
     requests: get("SELECT COUNT(*) AS n FROM users WHERE standing = 'pending'").n, reports: get('SELECT COUNT(*) AS n FROM reports WHERE handled_by IS NULL').n,
     ...(rank === 'superadmin' && { reach }),
   } : null;
@@ -114,6 +116,9 @@ export function poll(p) {
   for (const { choice, n } of all('SELECT j.value AS choice, COUNT(*) AS n FROM ballots b, json_each(b.choices) j WHERE b.message_id = ? GROUP BY j.value', p.message_id)) totals[choice] = n;
   return { multiple: !!p.multiple, ends: p.ends, closed: p.ends !== null && p.ends <= Date.now(), totals, people: get('SELECT COUNT(*) AS n FROM ballots WHERE message_id = ?', p.message_id).n };
 }
+
+/** Who has answered an event. What they said is sealed. */
+export const answers = (id) => all('SELECT user_id AS userId, sealed FROM event_replies WHERE message_id = ? ORDER BY user_id', id).map((r) => ({ ...r }));
 
 const sealed = (r) => (r.content ? JSON.parse(r.content) : null);
 export function messages(rows) {
@@ -131,6 +136,7 @@ export function messages(rows) {
   const replies = new Map(all('SELECT * FROM messages WHERE id IN (SELECT value FROM json_each(?))',
     JSON.stringify(rows.map((r) => r.reply_to).filter(Boolean))).map((r) => [r.id, { id: r.id, channelId: r.channel_id, author: user(r.author_id), sealed: sealed(r), created: r.created, edited: r.edited }]));
   const polls = new Map(all('SELECT * FROM polls WHERE message_id IN (SELECT value FROM json_each(?))', ids).map((p) => [p.message_id, poll(p)]));
+  const answered = group(all('SELECT message_id AS mid, user_id AS userId, sealed FROM event_replies WHERE message_id IN (SELECT value FROM json_each(?)) ORDER BY user_id', ids));
   const authors = new Map();
   const author = (id) => authors.get(id) ?? (authors.set(id, user(id)), authors.get(id));
   return rows.map((r) => {
@@ -141,7 +147,7 @@ export function messages(rows) {
       created: r.created, edited: r.edited, pinned: !!r.pinned, everyone: !!r.everyone,
       replyTo: r.reply_to ? replies.get(r.reply_to) ?? { id: r.reply_to, deleted: true } : null,
       attachments: files.get(r.id) ?? [], reactions: [...byEmoji].map(([emoji, users]) => ({ emoji, users })),
-      mentions: (mentions.get(r.id) ?? []).map((m) => m.userId), thread: threads.get(r.id)?.[0] ?? null, ...(polls.has(r.id) && { poll: polls.get(r.id) }),
+      mentions: (mentions.get(r.id) ?? []).map((m) => m.userId), thread: threads.get(r.id)?.[0] ?? null, ...(polls.has(r.id) && { poll: polls.get(r.id) }), ...(answered.has(r.id) && { answers: answered.get(r.id) }),
     };
   });
 }

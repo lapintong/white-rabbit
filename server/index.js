@@ -15,6 +15,7 @@ import './routes/channels.js';
 import './routes/messages.js';
 import './routes/forum.js';
 import './routes/polls.js';
+import './routes/calendar.js';
 import './routes/keys.js';
 import './routes/staff.js';
 import './routes/sounds.js';
@@ -22,6 +23,7 @@ import './routes/speed.js';
 import { ownerNotice } from './ranks.js';
 import { keepRouterOpen, seen } from './reach.js';
 import { settings } from './settings.js';
+import { keepUpdated } from './update.js';
 import { VERSION } from './version.js';
 
 process.title = 'whiterabbitserver'; // the name in the list of processes
@@ -93,6 +95,7 @@ const stopGateway = attachGateway(server);
 const stopRelay = startRelay();
 sweepFiles();
 const stopRenewing = keepRouterOpen();
+const stopUpdating = keepUpdated();
 const sweeper = setInterval(sweepFiles, 3600_000);
 
 server.on('error', (e) => {
@@ -109,6 +112,7 @@ relayAnswered.then(() => server.listen(config.port, config.host, () => {
 
 function stop() {
   clearInterval(sweeper);
+  stopUpdating();
   stopRenewing();
   stopGateway();
   stopRelay();

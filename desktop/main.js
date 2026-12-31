@@ -6,6 +6,7 @@ import path from 'node:path';
 import tls from 'node:tls';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { choose, heard, language, setLanguage, tr } from './client/js/i18n.js';
+import { autostart, refreshAutostart, setAutostart } from './autostart.js';
 import { forget, talkKey } from './talk-key.js';
 import { canUpdate, tidy, updateApp } from './updater.js';
 import { askWatch, closeWatch, isWatch, isWatchView, leaveWatch, placeWatch, watchFocused } from './watch.js';
@@ -239,6 +240,7 @@ ipcMain.on('report', (e, report) => {
 /** Colors and choices only, the same on every server. The servers themselves never get them, and the pages check them again. */
 ipcMain.handle('talk-key', (e, code) => (from(e) && (code === null || /^\w{1,30}$/.test(code)) ? talkKey(e.sender, code) : null));
 /** The page asks for the update and lends its sign-in, because only members get the file. What is installed is decided by the signature alone. */
+ipcMain.handle('autostart', (e, on) => (from(e) ? (typeof on === 'boolean' ? setAutostart(on) : autostart()) : null));
 ipcMain.handle('update', (e, token) => {
   const s = from(e);
   if (!s || typeof token !== 'string') return;
@@ -304,6 +306,7 @@ app.whenReady().then(async () => {
   load();
   await speak();
   tidy();
+  refreshAutostart();
   session.defaultSession.setSpellCheckerEnabled(false); // it would download word lists from Google
   trustPins();
   protocol.handle('app', serve);

@@ -34,7 +34,7 @@ const at = (link) => `app://localhost--${new URL(link).port}`;
 // Test machines have no graphics card, so WebGL has to run in software there.
 const launch = () => _electron.launch({
   executablePath: createRequire(path.join(desktop, 'package.json'))('electron'), args: [...(process.env.CI || process.getuid?.() === 0 ? ['--no-sandbox'] : []), '--use-fake-device-for-media-stream', '--enable-unsafe-swiftshader', desktop],
-  env: { ...process.env, WHITE_RABBIT_DATA: path.join(tmp, 'profile'), WHITE_RABBIT_WATCH: watchUrl }, timeout: 60_000,
+  env: { ...process.env, WHITE_RABBIT_DATA: path.join(tmp, 'profile'), XDG_CONFIG_HOME: path.join(tmp, 'config'), WHITE_RABBIT_WATCH: watchUrl }, timeout: 60_000,
 });
 const errors = [];
 const windowAt = async (app, prefix) => {
@@ -301,6 +301,22 @@ try {
     execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '30', '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost', '-keyout', key, '-out', cert], { stdio: 'ignore', env: { ...process.env, MSYS_NO_PATHCONV: '1' } });
     return { TLS_CERT: cert, TLS_KEY: key, HOST: '127.0.0.1', PORT: '34790', print: new crypto.X509Certificate(fs.readFileSync(cert)).fingerprint256 };
   };
+  // Starting with the computer: off until it is ticked, and gone again when it isn't. On a Mac it needs the finished app.
+  if (process.platform !== 'darwin') {
+    const entry = path.join(tmp, 'config', 'autostart', 'white-rabbit.desktop'), linux = process.platform === 'linux', has = () => page.evaluate(() => window.whiteRabbit.autostart());
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByRole('tab', { name: 'App', exact: true }).click();
+    const box = page.getByLabel(/^Start White Rabbit with the computer/);
+    assert.equal(await box.isChecked(), false);
+    await box.click();
+    await page.waitForFunction(() => window.whiteRabbit.autostart());
+    if (linux) assert.match(fs.readFileSync(entry, 'utf8'), /^Exec="[^"]+" "[^"]*desktop"$/m);
+    await box.click();
+    await page.waitForFunction(async () => !(await window.whiteRabbit.autostart()));
+    assert.equal(await has(), false);
+    if (linux) assert.equal(fs.existsSync(entry), false);
+    await page.keyboard.press('Escape');
+  }
   const [first, changed] = [certificate('first'), certificate('changed')], secure = 'https://localhost:34790';
   const answer = (response) => app.evaluate(({ dialog }, r) => { global.asked = []; dialog.showMessageBox = async (_, o) => { global.asked.push(o.detail); return { response: r }; }; }, response);
   await serve('Hollow', first);

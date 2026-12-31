@@ -111,6 +111,22 @@ The poll button next to the message box adds a poll to a message, in text channe
 
 People need version 0.9.1 or later of the app to see polls and separators properly.
 
+## Calendar
+
+A calendar is a channel type like the forum. People who may manage channels add one with **Create channel > Calendar**. Everyone who may write in it can add events, and everyone who sees it can answer.
+
+- **Events** have a title, a start and an end or whole days, a place, a description and a color. They can repeat every day, week, two weeks, month or year, until a last date if you like, and single dates can be cancelled. Times are shown in each person's own time zone.
+- **Invitations.** Invite up to 100 people, or everyone who sees the calendar. They get a notification, and again when the date, time or place changes or the event is deleted. The answers are Going, Maybe and Can't go, for each date of a repeating event.
+- **Reminders** come from your own app, 15 minutes before unless you choose something else with the clock button. White Rabbit has to be open for that.
+- **Other calendar programs** can open an event that you save as a file (.ics). That file isn't encrypted.
+
+Events and answers are **end-to-end encrypted**. The server can read who added an event and when, who is invited by name, and who answered, but not the event, its date or the answers. In the channel's permissions, "Send messages" stands for adding events. People need version 1.0.0 or later of the app.
+
+## Silence and mute
+
+- **Mute for me.** Right-click anyone, whatever their rank, and choose **Mute for me** to stop hearing their voice and soundboard. It is only for you and only on this device, and they aren't told.
+- **Silence.** Moderators and admins can right-click a member with a lower rank and choose **Silence…**. Voice and written messages are separate choices, for 10 minutes up to a week or until someone lifts it. The person sees that they are silenced, and it is in the audit log. It covers one community and not direct messages. In a call the other apps stop playing a silenced voice, because the server can't look into encrypted calls.
+
 ## Direct messages
 
 The top button on the left opens your direct messages and friends. Your conversations are listed with the newest first. When someone writes to you, their picture also appears under the top button with the number of unread messages, wherever you are in the app, and one press opens the conversation.
@@ -185,10 +201,11 @@ Whoever runs the server **can't** read messages or files. They **can** see:
 - the pseudonym and username of each account, who is in which community and channel, who writes when, and who is mentioned
 - the internet address each person connects from (White Rabbit doesn't store it)
 - who invited and who approved each account, which admins see too
-- names and topics of communities, channels and threads, names of categories and separators, names and descriptions of forum sections, the banner of a forum and the names and style of its levels, profiles, avatars, logos and custom emoji
+- names and topics of communities, channels and threads, names of categories and separators, names and descriptions of forum sections, the banner of a forum and the names and style of its levels, profiles with their tags, avatars, logos and custom emoji
 - which forum topic a post belongs to, and which topics are pinned or locked, but not their titles
 - sounds that people add to the soundboard, with their names and who added them, but not who plays which sound in a call
 - which messages hold a poll, how many answers it has, who has voted and the totals per answer, but not the question, the words of the answers or who chose what
+- who added an event to a calendar and when, who is invited by name and who answered, but not the event, its date or the answers
 - which emoji people react with, which messages are pinned or replied to, and the size of files
 
 Also good to know:
@@ -325,17 +342,28 @@ The server and the app have their own version numbers. The server options (shiel
 
 ### Automatic updates
 
-**The server.** Press the shield button and open **Updates**. The first time, White Rabbit says what it contacts and asks for your yes. After that, **Check and update** looks for a newer version, installs it and starts the server again. When you open the app as SuperAdmin, it also looks by itself, at most once an hour, and offers what it finds.
+**The server.** Press the shield button and open **Updates**. The first time, White Rabbit says what it contacts and asks for your yes. After that, one press on **Server Update** does everything: it looks for a newer version, fetches it, makes a backup of the program and the databases, installs it and starts the server again. When you open the app, it also looks by itself, at most once an hour, and offers what it finds.
 
 - All servers in one folder are updated together, and everyone is disconnected for a moment. Accounts, messages, certificates and settings stay.
 - If the new version doesn't start, the old one is put back, with the databases as they were.
-- With Docker, or in a copy of this repository, the page shows the commands instead.
+- Everyone is told 5 minutes before, 1 minute before, and in the last 10 seconds. You can also choose to update right away, with 10 seconds of warning, or call it off.
+- **Admins can update the server** lets admins use the button too. It is off until the SuperAdmin turns it on.
+- **Automatic updates** installs each new version as soon as it is out, with the same warnings, also while people are there. The server then asks GitHub every 10 minutes. It is off until you turn it on.
+- With Docker it works the same way from version 1.0.0 on. The new version is kept in the data volume, and the container starts it from there, so the image itself only has to be rebuilt now and then for a newer Node.js. Get to 1.0.0 once [by hand](#update-a-server-by-hand).
+- In a copy of this repository without Docker, the page shows the commands instead.
+
+**The warnings are a notice from the server** on everyone's screen, not a message in a channel, because channels are end-to-end encrypted and the server can't write in them.
 
 **The app.** The desktop app compares its version with its own server when it starts, and offers the update that belongs to that server. The button is under Settings, App. Your server fetches the file and passes it on, so GitHub never sees your users' addresses. On Linux with the .deb package, the system asks for an administrator's password. In a browser, reloading the page is enough.
 
 **Why a server can't use this to slip in code.** Every release holds a list of its files, `update.json`, signed with a key that no server has. The app and the server only install files that are on such a list, unchanged, and newer than what they have. A dishonest server can hold an update back, but it can't change it.
 
 Versions before 0.7.0 can't update themselves, so go to the newest version by hand once. Version 0.7.0 still asks for a GitHub access key, so update that one by hand too.
+
+### Start with the computer
+
+- **The server.** Turn on **Start this server with the computer** under **Run (server) > General**, or run `white-rabbit autostart`. It covers all servers in the folder. On Linux with systemd it starts with the computer, on Windows, Mac and other Linux systems when you sign in. Turning it off, or `white-rabbit autostart --remove`, undoes it. Docker starts its containers by itself.
+- **The app.** Turn on **Start White Rabbit with the computer** in the desktop app under Settings, App.
 
 ### Update a server by hand
 

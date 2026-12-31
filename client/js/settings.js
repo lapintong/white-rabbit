@@ -88,10 +88,10 @@ export function InviteDialog({ g }) {
     <div class="two"><${Field} label="Expires"><select value=${hours} onChange=${(e) => setHours(Number(e.target.value))}>${[[1, tr('in 1 hour')], [24, tr('in 1 day')], [168, tr('in 7 days')], [0, tr('never')]].map(([v, l]) => html`<option value=${v}>${l}</option>`)}</select><//>
     <${Field} label="Can be used"><select value=${uses} onChange=${(e) => setUses(Number(e.target.value))}>${[[0, tr('any number of times')], [1, tr('once')], [10, tr('10 times')], [50, tr('50 times')]].map(([v, l]) => html`<option value=${v}>${l}</option>`)}</select><//></div><//>`;
 }
-const KINDS = [['text', 'hash', () => tr('Text')], ['voice', 'volume', () => tr('Voice')], ['forum', 'forum', () => tr('Forum')], ['watch', 'tv', () => tr('Watch2Gether')]];
+const KINDS = [['text', 'hash', () => tr('Text')], ['voice', 'volume', () => tr('Voice')], ['forum', 'forum', () => tr('Forum')], ['watch', 'tv', () => tr('Watch2Gether')], ['calendar', 'calendar', () => tr('Calendar')]];
 export function ChannelDialog({ g, parentId = null, category, kind: first = 'text' }) {
-  const [kind, setKind] = useState(first), name = useRef(), given = (k) => ({ forum: tr('Forum'), watch: 'Watch2Gether' })[k] ?? '';
-  const kinds = KINDS.filter(([k]) => k === 'text' || k === 'voice' || state.info?.api >= 4);
+  const [kind, setKind] = useState(first), name = useRef(), given = (k) => ({ forum: tr('Forum'), watch: 'Watch2Gether', calendar: tr('Calendar') })[k] ?? '';
+  const kinds = KINDS.filter(([k]) => k === 'text' || k === 'voice' || state.info?.api >= (k === 'calendar' ? 6 : 4));
   /** The two special ones start with a name, which can be changed. */
   const choose = (k) => { if (name.current.value === given(kind)) name.current.value = given(k); setKind(k); };
   return html`<${Dialog} title=${category ? tr('Create category') : tr('Create channel')}><${Form} action="Create" onSubmit=${async (f) => {
@@ -100,9 +100,10 @@ export function ChannelDialog({ g, parentId = null, category, kind: first = 'tex
     closeModal();
     if (type !== 'category' && type !== 'voice') go(g.id, r.id);
   }}>${!category && html`<fieldset class="choice kinds"><legend>Type</legend>${kinds.map(([k, icon, say]) => html`<label><input type="radio" name="type" value=${k} checked=${k === kind} onChange=${() => choose(k)} /><${Icon} name=${icon} /> ${say()}</label>`)}</fieldset>
-      ${kind === 'forum' && html`<p class="muted">Categories with topics and replies, end-to-end encrypted like messages.</p>`}${kind === 'watch' && html`<p class="muted">Shows the website w2g.tv, where people watch videos together. It isn't part of White Rabbit, so everyone is warned before it opens.</p>`}`}
+      ${kind === 'forum' && html`<p class="muted">Categories with topics and replies, end-to-end encrypted like messages.</p>`}${kind === 'watch' && html`<p class="muted">Shows the website w2g.tv, where people watch videos together. It isn't part of White Rabbit, so everyone is warned before it opens.</p>`}${kind === 'calendar' && html`<p class="muted">Events with invitations, answers and reminders, end-to-end encrypted like messages. Whoever may write in it can add events.</p>`}`}
     <${Field} label="Name"><input ref=${name} name="name" required maxlength="60" autofocus defaultValue=${given(first)} /><//>
     ${!category && kind === 'forum' && html`<label class="toggle"><span>New members can read earlier posts<small>Covers posts written while this is on. Someone who has them must be online to pass on the keys. You can change it later.</small></span><input type="checkbox" role="switch" name="history" /></label>`}
+    ${!category && kind === 'calendar' && html`<label class="toggle"><span>New members can read earlier events<small>Covers events added while this is on. Someone who has them must be online to pass on the keys. You can change it later.</small></span><input type="checkbox" role="switch" name="history" defaultChecked /></label>`}
     <label class="toggle"><span>Private<small>Only roles you add in its permissions can see it.</small></span><input type="checkbox" role="switch" name="private" /></label><//><//>`;
 }
 /** A line in the channel list, with or without words on it. */
@@ -133,14 +134,31 @@ export const LeaveServer = (g) => confirm({ title: tr`Leave ${g.name}?`, text: t
 
 /* ---------- your settings ---------- */
 
+const MOST_TAGS = 12;
+/** With what was typed but not added yet. */
+const tagsIn = (f) => [...new Set([...JSON.parse(f.get('tags')), ...f.get('tag').split(',').map((t) => t.trim().slice(0, 24)).filter(Boolean)])].slice(0, MOST_TAGS);
+/** Short words about oneself, such as the games one plays. They are saved with the rest of the profile. */
+function Tags({ value }) {
+  const [tags, setTags] = useState(value), typed = useRef();
+  const change = (next) => { setTags(next); typed.current.form.dataset.unsaved = ''; };
+  const add = () => {
+    const fresh = typed.current.value.split(',').map((t) => t.replace(/\s+/g, ' ').trim().slice(0, 24)).filter((t, i, all) => t && all.indexOf(t) === i && !tags.some((x) => x.toLowerCase() === t.toLowerCase()));
+    typed.current.value = '';
+    if (tags.length + fresh.length > MOST_TAGS) toast(tr`Use at most ${MOST_TAGS} tags.`, true);
+    if (fresh.length) change([...tags, ...fresh].slice(0, MOST_TAGS));
+  };
+  return html`<div class="field"><span id="tags-label">Tags</span>${tags.length > 0 && html`<div class="chips">${tags.map((t) => html`<span class="chip tag" key=${t}>${t}<button type="button" aria-label=${tr`Remove ${t}`} onClick=${() => change(tags.filter((x) => x !== t))}><${Icon} name="x" size=${12} /></button></span>`)}</div>`}
+    <div class="copy-row"><input ref=${typed} name="tag" aria-labelledby="tags-label" maxlength="100" autocomplete="off" placeholder="For example: Diablo IV" onKeyDown=${(e) => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); add(); } }} /><button type="button" class="btn quiet" onClick=${add}>Add</button></div><input type="hidden" name="tags" value=${JSON.stringify(tags)} />
+    <small>The games you play or what you like, for example. Everyone who can see your profile can read them, and so can whoever runs the server. Together they can make you recognisable, so leave out what you want to keep to yourself.</small></div>`;
+}
 function ProfileTab() {
   const me = state.me;
   return html`<div class="image-row"><${Avatar} user=${me} size=${84} /><button type="button" class="btn quiet" onClick=${async () => { const id = await pickImage(); if (id) attempt(api('PATCH', '/me', { avatar: id })); }}>Change picture</button>${me.avatar && html`<button type="button" class="btn quiet" onClick=${() => attempt(api('PATCH', '/me', { avatar: null }))}>Remove</button>`}</div>
-    <${Form} save onSubmit=${async (f) => { await api('PATCH', '/me', { displayName: f.get('name'), username: f.get('username'), customStatus: f.get('status'), bio: f.get('bio') }); }}>
+    <${Form} save onSubmit=${async (f) => { await api('PATCH', '/me', { displayName: f.get('name'), username: f.get('username'), customStatus: f.get('status'), bio: f.get('bio'), ...(f.has('tags') && { tags: tagsIn(f) }) }); }}>
       <${Field} label="Pseudonym" name="name" required maxlength="32" defaultValue=${me.displayName} hint="Any name you like" />
       <${Field} label="Username" name="username" required minlength="2" maxlength="32" autocomplete="off" autocapitalize="none" defaultValue=${me.username} hint="People use it to add and mention you. Letters, numbers, dots and underscores." />
       <${Field} label="Custom status" name="status" maxlength="80" defaultValue=${me.customStatus} placeholder="What are you up to?" />
-      <${Field} label="About you"><textarea name="bio" rows="3" maxlength="300">${me.bio}</textarea><//><//>
+      <${Field} label="About you"><textarea name="bio" rows="3" maxlength="300">${me.bio}</textarea><//>${me.tags && html`<${Tags} value=${me.tags} />`}<//>
     <hr /><h3>Account number</h3><p class="muted">It can't be shown here, because no device keeps it. That way nobody who uses your computer can take your account. Look for the copy you saved when you created the account.</p>`;
 }
 const NumberField = () => html`<${Field} label="Your account number" name="number" required autocomplete="off" autocapitalize="characters" spellcheck=${false} class="number" />`;
@@ -241,11 +259,18 @@ function style() {
   closeModal();
   set({ styling: true, drawer: false });
 }
+/** Only in the desktop app: a browser can't be started by a page. */
+function StartWithComputer() {
+  const [on, setOn] = useState(null);
+  useEffect(() => { desktop.autostart().then(setOn, () => {}); }, []);
+  return on !== null && html`<${Toggle} label="Start White Rabbit with the computer" hint="The app opens when you sign in to this computer." checked=${on} onChange=${async (v) => { const now = await attempt(desktop.autostart(v)); setOn(now ?? on); if (now !== undefined && now !== v) toast(tr('Your system did not allow this. Look in its settings for programs that start by themselves.'), true); }} />`;
+}
 function AppTab() {
   const allowed = 'Notification' in window && Notification.permission === 'granted';
   return html`<${AppUpdate} /><${Field} label="Theme"><select value=${prefs.theme} onChange=${(e) => setPrefs({ theme: e.target.value })}><option value="dark">Dark</option><option value="light">Light</option><option value="auto">Same as this device</option></select><//>
     <button type="button" class="btn quiet" onClick=${style}>Change the look</button>
     <${Toggle} label="Compact messages" hint="Hides pictures next to messages." checked=${prefs.compact} onChange=${(v) => setPrefs({ compact: v })} />
+    ${desktop?.autostart && html`<${StartWithComputer} />`}
     <${Toggle} label="Desktop notifications" hint=${allowed ? tr('For mentions and direct messages. Turn them off in your browser.') : tr('For mentions and direct messages.')} checked=${allowed} disabled=${allowed || !('Notification' in window)}
       onChange=${async () => { if ((await Notification.requestPermission()) !== 'granted') toast(tr('Your browser is blocking notifications. Allow them in the site settings.'), true); update(); }} />`;
 }
@@ -339,23 +364,24 @@ export function GuildSettings({ id }) {
 /* ---------- channel settings ---------- */
 
 function ChannelOverview({ c }) {
-  const forum = c.type === 'forum', line = c.type === 'separator', written = c.type === 'text' || forum;
-  return html`<${Form} save onSubmit=${(f) => api('PATCH', `/channels/${c.id}`, { name: f.get('name'), ...(written && { topic: f.get('topic'), slowmode: Number(f.get('slowmode')), openHistory: !!f.get('history') }) })}>
+  const forum = c.type === 'forum', calendar = c.type === 'calendar', line = c.type === 'separator', written = c.type === 'text' || forum || calendar;
+  return html`<${Form} save onSubmit=${(f) => api('PATCH', `/channels/${c.id}`, { name: f.get('name'), ...(written && { topic: f.get('topic'), ...(!calendar && { slowmode: Number(f.get('slowmode')) }), openHistory: !!f.get('history') }) })}>
     <${Field} label=${line ? tr('Text on the line (optional)') : tr('Name')} name="name" required=${!line} maxlength="60" defaultValue=${c.name} />
-    ${written && html`<${Field} label=${forum ? tr('Description') : tr('Topic')}><textarea name="topic" rows="2" maxlength="500">${c.topic}</textarea><//>
-    <${Field} label="Slow mode" hint=${forum ? tr('How long each person waits between posts.') : tr('How long each person waits between messages.')}><select name="slowmode">${[[0, tr('Off')], [5, tr('5 seconds')], [10, tr('10 seconds')], [30, tr('30 seconds')], [60, tr('1 minute')], [300, tr('5 minutes')], [3600, tr('1 hour')]].map(([v, l]) => html`<option value=${v} selected=${v === c.slowmode}>${l}</option>`)}</select><//>
-    <label class="toggle"><span>${forum ? tr('New members can read earlier posts') : tr('New members can read earlier messages')}<small>${forum ? tr('Covers posts written while this is on. Someone who has them must be online to pass on the keys.') : tr('Covers messages sent while this is on. Someone who has them must be online to pass on the keys.')}</small></span><input type="checkbox" role="switch" name="history" defaultChecked=${c.openHistory} /></label>`}<//>`;
+    ${written && html`<${Field} label=${forum || calendar ? tr('Description') : tr('Topic')}><textarea name="topic" rows="2" maxlength="500">${c.topic}</textarea><//>
+    ${!calendar && html`<${Field} label="Slow mode" hint=${forum ? tr('How long each person waits between posts.') : tr('How long each person waits between messages.')}><select name="slowmode">${[[0, tr('Off')], [5, tr('5 seconds')], [10, tr('10 seconds')], [30, tr('30 seconds')], [60, tr('1 minute')], [300, tr('5 minutes')], [3600, tr('1 hour')]].map(([v, l]) => html`<option value=${v} selected=${v === c.slowmode}>${l}</option>`)}</select><//>`}
+    <label class="toggle"><span>${calendar ? tr('New members can read earlier events') : forum ? tr('New members can read earlier posts') : tr('New members can read earlier messages')}<small>${calendar ? tr('Covers events added while this is on. Someone who has them must be online to pass on the keys.') : forum ? tr('Covers posts written while this is on. Someone who has them must be online to pass on the keys.') : tr('Covers messages sent while this is on. Someone who has them must be online to pass on the keys.')}</small></span><input type="checkbox" role="switch" name="history" defaultChecked=${c.openHistory} /></label>`}<//>`;
 }
 const FORUM_LABELS = { VIEW: 'See the forum and read it', SEND: 'Reply', THREADS: 'Start topics', MANAGE_MESSAGES: 'Moderate: pin, lock, move and delete', MANAGE_CHANNELS: 'Manage sections and this forum' };
+const CALENDAR_LABELS = { VIEW: 'See the calendar and answer invitations', SEND: 'Add events', MENTION_EVERYONE: 'Invite everyone with a notification', MANAGE_MESSAGES: "Delete other people's events", MANAGE_CHANNELS: 'Manage this calendar' };
 function ChannelPermissions({ c }) {
   const g = state.guilds.get(c.guildId), [roleId, setRole] = useState(g.id);
   const o = c.overwrites.find((x) => x.roleId === roleId) ?? { allow: 0, deny: 0 }, role = g.roles.find((r) => r.id === roleId);
   const locked = role.id !== g.id && role.position >= g.top;
   const save = (bit, v) => attempt(api('PUT', `/channels/${c.id}/overwrites/${roleId}`, { allow: v === 'allow' ? o.allow | bit : o.allow & ~bit, deny: v === 'deny' ? o.deny | bit : o.deny & ~bit }));
   const writing = ['SEND', 'ATTACH', 'REACT', 'THREADS', 'POLLS', 'MENTION_EVERYONE', 'MANAGE_MESSAGES'], calling = ['CONNECT', 'SPEAK', 'VIDEO'];
-  const hide = { voice: writing, text: calling, forum: calling, watch: [...writing, ...calling] }[c.type] ?? [];
+  const hide = { voice: writing, text: calling, forum: calling, watch: [...writing, ...calling], calendar: ['ATTACH', 'REACT', 'THREADS', 'POLLS', ...calling] }[c.type] ?? [];
   // In a forum the same permissions are about topics and posts.
-  const label = (k) => tr((c.type === 'forum' && FORUM_LABELS[k]) || permLabel(k));
+  const label = (k) => tr((c.type === 'forum' && FORUM_LABELS[k]) || (c.type === 'calendar' && CALENDAR_LABELS[k]) || permLabel(k));
   return html`<p>${c.parentId && !c.overwrites.length ? tr('This channel follows its category until you change something here.') : tr('Settings here win over what roles allow in the rest of the community.')}</p>
     <${Field} label="For role"><select value=${roleId} onChange=${(e) => setRole(e.target.value)}>${g.roles.map((r) => html`<option value=${r.id}>${r.id === g.id ? tr('everyone') : r.name}${c.overwrites.some((x) => x.roleId === r.id) ? ' •' : ''}</option>`)}</select><//>
     ${CHANNEL_PERMS.filter((k) => !hide.includes(k) && knows(k)).map((k) => { const v = o.allow & P[k] ? 'allow' : o.deny & P[k] ? 'deny' : 'inherit'; return html`<div class="perm-row" key=${k}><span>${label(k)}</span><div class="tri" role="radiogroup" aria-label=${label(k)}>

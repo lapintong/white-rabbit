@@ -56,7 +56,7 @@ CREATE TABLE IF NOT EXISTS member_roles (
 CREATE INDEX IF NOT EXISTS member_roles_role ON member_roles (role_id);
 CREATE TABLE IF NOT EXISTS channels (
   id TEXT PRIMARY KEY, guild_id TEXT REFERENCES guilds ON DELETE CASCADE,
-  type TEXT NOT NULL CHECK (type IN ('text','voice','category','thread','dm','group','forum','watch','separator')),
+  type TEXT NOT NULL CHECK (type IN ('text','voice','category','thread','dm','group','forum','watch','separator','calendar')),
   name TEXT NOT NULL DEFAULT '', topic TEXT NOT NULL DEFAULT '',
   parent_id TEXT REFERENCES channels ON DELETE SET NULL, position INTEGER NOT NULL DEFAULT 0,
   slowmode INTEGER NOT NULL DEFAULT 0, open_history INTEGER NOT NULL DEFAULT 0, owner_id TEXT, source_message_id TEXT
@@ -150,13 +150,14 @@ CREATE TABLE IF NOT EXISTS audit (
 CREATE INDEX IF NOT EXISTS audit_guild ON audit (guild_id, id);
 `);
 
-/* Data from older versions: before 0.8.0 there were no forums and messages had no topic, before 0.9.1 there were no separators. */
+/* Data from older versions: before 0.8.0 there were no forums and messages had no topic, before 0.9.1 there were no
+   separators, before 1.0.0 there were no calendars. */
 const channelsTable = db.prepare("SELECT sql FROM sqlite_master WHERE name = 'channels'").get().sql;
-if (!channelsTable.includes("'separator'")) {
+if (!channelsTable.includes("'calendar'")) {
   db.exec('PRAGMA foreign_keys = OFF'); // the table is replaced by one that holds the same rows
   db.exec('BEGIN IMMEDIATE');
   try {
-    db.exec(channelsTable.replace(/^CREATE TABLE (IF NOT EXISTS )?"?channels"?/i, 'CREATE TABLE channels_new').replace(/CHECK \(type IN \([^)]*\)\)/, "CHECK (type IN ('text','voice','category','thread','dm','group','forum','watch','separator'))"));
+    db.exec(channelsTable.replace(/^CREATE TABLE (IF NOT EXISTS )?"?channels"?/i, 'CREATE TABLE channels_new').replace(/CHECK \(type IN \([^)]*\)\)/, "CHECK (type IN ('text','voice','category','thread','dm','group','forum','watch','separator','calendar'))"));
     db.exec('INSERT INTO channels_new SELECT * FROM channels; DROP TABLE channels; ALTER TABLE channels_new RENAME TO channels;');
     db.exec('CREATE INDEX channels_guild ON channels (guild_id); CREATE INDEX channels_parent ON channels (parent_id); CREATE INDEX channels_source ON channels (source_message_id);');
     db.exec('COMMIT');
@@ -205,6 +206,20 @@ if (!db.prepare("SELECT 1 FROM pragma_table_info('boards') WHERE name = 'parent_
     ALTER TABLE boards ADD COLUMN style TEXT NOT NULL DEFAULT ''; COMMIT;`);
 }
 db.exec('CREATE INDEX IF NOT EXISTS boards_parent ON boards (parent_id)');
+if (!db.prepare("SELECT 1 FROM pragma_table_info('users') WHERE name = 'tags'").get()) db.exec("ALTER TABLE users ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'");
+db.exec(`
+-- Who may not speak or not write in a community, and until when. It stays when someone leaves, so that coming back doesn't lift it.
+CREATE TABLE IF NOT EXISTS silences (
+  guild_id TEXT NOT NULL REFERENCES guilds ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users ON DELETE CASCADE,
+  voice_until INTEGER NOT NULL DEFAULT 0, text_until INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (guild_id, user_id)
+);
+-- Calendars. An event is a message, and everything about it is sealed inside: its title, its time, its place and who is invited.
+-- An answer is sealed as well. The server only knows who has answered, not what.
+CREATE TABLE IF NOT EXISTS event_replies (
+  message_id TEXT NOT NULL REFERENCES messages (id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users ON DELETE CASCADE,
+  sealed TEXT NOT NULL, PRIMARY KEY (message_id, user_id)
+) WITHOUT ROWID;
+`);
 
 const cache = new Map();
 function stmt(sql) {
@@ -218,7 +233,7 @@ function stmt(sql) {
 }
 // Who may see what is asked for every message and rarely changes, so perms.js remembers the answers until one of these
 // statements runs. Deleting a user, server or channel also deletes rows in the other tables.
-const TABLES = '(guilds|members|roles|member_roles|channels|overwrites|recipients)';
+const TABLES = '(guilds|silences|members|roles|member_roles|channels|overwrites|recipients)';
 const ACCESS = new RegExp(`^\\s*((INSERT( OR \\w+)?|REPLACE) INTO|DELETE FROM) (users|${TABLES.slice(1)}\\b|^\\s*UPDATE ${TABLES}\\b|^\\s*UPDATE users SET\\b.*\\brank\\b`, 'is');
 const forget = new Set();
 export const onAccessChange = (fn) => forget.add(fn);

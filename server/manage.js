@@ -9,6 +9,7 @@ import path from 'node:path';
 import readline from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { parseEnv, parseArgs } from 'node:util';
+import { startup } from './autostart.js';
 import { CADDY, caddyKeeper, caddyfile, sites } from './caddy.js';
 import { isPublic, near } from './lan.js';
 import { allowsLetsEncrypt, answers, changeFirewall, firewallCommands, firewallStatus, openings, shown, webPorts } from './ports.js';
@@ -218,7 +219,8 @@ const commands = {
       }
       // The SuperAdmin of a server can ask for Caddy in the app. One Caddy serves all servers on this computer.
       const tell = (id, error = null) => p.connected && p.send({ id, error, status: caddy.status(read(s.name, s.dir)), ca: caddy.authority() }, () => {});
-      p.on('message', ({ up, update: fresh, caddy: job, id }) => (up ? cameUp(s.name) : fresh ? update(s, fresh, (error) => tell(id, error)) : job === 'status' ? tell(id) : queue = queue.then(async () => {
+      p.on('message', ({ up, update: fresh, caddy: job, id, restart, autostart: wish }) => (up ? cameUp(s.name) : restart !== undefined ? others(p, { restart })
+        : wish ? startup(home, root, wish).then((r) => p.send({ id, ...r }), (e) => p.send({ id, error: e.message })) : fresh ? update(s, fresh, (error) => tell(id, error)) : job === 'status' ? tell(id) : queue = queue.then(async () => {
         let error = null;
         try {
           if (job === 'install') { await caddy.install(read(s.name, s.dir)); await caddy.start(); }
@@ -237,6 +239,8 @@ const commands = {
       });
     };
     const end = () => { stopping = true; for (const p of running.values()) p.kill('SIGTERM'); };
+    /** All servers here restart together for an update, so each of them warns its own people. */
+    const others = (from, message) => { for (const p of running.values()) if (p !== from && p.connected) p.send(message, () => {}); };
     /** Tells the program that installed an update when all servers that ran before it answer again. */
     const cameUp = (name) => { if (expected.delete(name) && !expected.size) process.send?.({ up: true }); };
     if (launched && process.send) { process.on('message', (m) => { if (m.stop) { process.exitCode = 1; end(); } }); process.channel.unref(); }
@@ -305,6 +309,11 @@ Servers that share this computer or connection share these numbers too. The Supe
     console.log('Downloading Caddy…');
     try { await caddy.install(); console.log(`Caddy is installed. It starts together with the servers:  ${self} start`); } catch (e) { console.error(e.message); }
   },
+  async autostart() {
+    const { how, on } = await startup(home, root, options.remove ? 'off' : 'on');
+    if (!how) stop('White Rabbit doesn\'t know how to start with this system. Add it to the programs that your system starts by hand.');
+    console.log(on ? `Your servers start by themselves from now on, ${how === 'boot' ? 'as soon as this computer runs' : 'when you sign in to this computer'}. To undo it:  ${self} autostart --remove` : 'Your servers no longer start by themselves.');
+  },
   version() { console.log(`White Rabbit server ${VERSION}`); },
   help() {
     console.log(`${self} <command>
@@ -316,6 +325,7 @@ Servers that share this computer or connection share these numbers too. The Supe
   ports [name…]                     every port with its status, and an offer to open what is closed
   check [name] [--no-internet]      test this computer and its connection, with a recommended number of users
   caddy [--remove]                  install Caddy, which adds https, and let it run with the servers
+  autostart [--remove]              start every server together with this computer
   version                           the version of this server
   owner [name]                      a new link to become SuperAdmin, if the account number was lost
   firewall [name…] [--apply] [--remove]   show, open or close the ports in this computer's firewall`);

@@ -70,6 +70,14 @@ route('POST /api/auth/logout', ({ userId, token }) => {
   devicesChanged(userId);
 }, { anyStanding: true });
 
+const TAGS = 12;
+/** Short words about someone, such as the games they play. The same word counts once. */
+function tagList(v) {
+  if (!Array.isArray(v) || v.length > TAGS) fail(400, `Use at most ${TAGS} tags.`);
+  const tags = new Map();
+  for (const x of v) { const t = str(x, 'Tag', { min: 1, max: 24 }).replace(/[\p{C}\s]+/gu, ' '); if (!tags.has(t.toLowerCase())) tags.set(t.toLowerCase(), t); }
+  return [...tags.values()];
+}
 route('PATCH /api/me', ({ userId, body }) => {
   const old = get('SELECT * FROM users WHERE id = ?', userId);
   const next = { ...old };
@@ -79,11 +87,12 @@ route('PATCH /api/me', ({ userId, body }) => {
     if (next.username !== old.username && taken(next.username)) fail(409, 'That username is taken.');
   }
   if (body.bio !== undefined) next.bio = str(body.bio, 'About me', { max: 300 });
+  if (body.tags !== undefined) next.tags = JSON.stringify(tagList(body.tags));
   if (body.customStatus !== undefined) next.custom_status = str(body.customStatus, 'Custom status', { max: 80 });
   if (body.status !== undefined) next.status = ['online', 'idle', 'dnd', 'invisible'].includes(body.status) ? body.status : fail(400, 'Unknown status.');
   if (body.avatar !== undefined) next.avatar = body.avatar === null ? null : claimImage(body.avatar, userId);
-  run('UPDATE users SET username = ?, display_name = ?, bio = ?, custom_status = ?, status = ?, avatar = ? WHERE id = ?',
-    next.username, next.display_name, next.bio, next.custom_status, next.status, next.avatar, userId);
+  run('UPDATE users SET username = ?, display_name = ?, bio = ?, tags = ?, custom_status = ?, status = ?, avatar = ? WHERE id = ?',
+    next.username, next.display_name, next.bio, next.tags, next.custom_status, next.status, next.avatar, userId);
   if (old.avatar !== next.avatar) deleteFile(old.avatar);
   userChanged(userId);
 });
@@ -121,10 +130,10 @@ export function eraseAccount(userId) {
   for (const { guild_id: g } of guilds) removeMember(g, userId);
   const sounds = all('SELECT file FROM sounds WHERE user_id = ?', userId);
   tx(() => {
-    for (const table of ['sounds', 'sessions', 'relationships', 'reactions', 'reads', 'topic_reads', 'poll_voters', 'identity_keys', 'key_vaults', 'key_backups', 'device_keys', 'mentions', 'bans']) run(`DELETE FROM ${table} WHERE user_id = ?`, userId);
+    for (const table of ['sounds', 'sessions', 'relationships', 'reactions', 'reads', 'topic_reads', 'poll_voters', 'event_replies', 'silences', 'identity_keys', 'key_vaults', 'key_backups', 'device_keys', 'mentions', 'bans']) run(`DELETE FROM ${table} WHERE user_id = ?`, userId);
     run('DELETE FROM relationships WHERE other_id = ?', userId);
     run('DELETE FROM key_signatures WHERE user_id = ? OR signer_id = ?', userId, userId);
-    run(`UPDATE users SET username = ?, display_name = 'Deleted account', login_hash = ?, avatar = NULL, bio = '', custom_status = '', status = 'invisible', standing = 'deleted', rank = '' WHERE id = ?`, `deleted_${userId}`, randomToken(), userId);
+    run(`UPDATE users SET username = ?, display_name = 'Deleted account', login_hash = ?, avatar = NULL, bio = '', tags = '[]', custom_status = '', status = 'invisible', standing = 'deleted', rank = '' WHERE id = ?`, `deleted_${userId}`, randomToken(), userId);
   });
   deleteFile(avatar);
   for (const { file } of sounds) deleteFile(file);
@@ -134,7 +143,7 @@ export function eraseAccount(userId) {
 }
 export function resetProfile(userId) {
   const { avatar } = get('SELECT avatar FROM users WHERE id = ?', userId), { username, displayName } = names('');
-  run("UPDATE users SET username = ?, display_name = ?, avatar = NULL, bio = '', custom_status = '' WHERE id = ?", username, displayName, userId);
+  run("UPDATE users SET username = ?, display_name = ?, avatar = NULL, bio = '', tags = '[]', custom_status = '' WHERE id = ?", username, displayName, userId);
   deleteFile(avatar);
   userChanged(userId);
 }

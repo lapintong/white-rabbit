@@ -70,7 +70,7 @@ export async function swap(root, { from, version }, list) {
     await move(path.join(from, name), path.join(root, name));
   }
 }
-const databases = (dataDir) => fs.readdirSync(dataDir).filter((f) => /^white-rabbit\.db(-wal|-shm)?$/.test(f));
+export const databases = (dataDir) => fs.readdirSync(dataDir).filter((f) => /^white-rabbit\.db(-wal|-shm)?$/.test(f));
 /** Puts the old version and its databases back. */
 export async function undo(root) {
   const { journal } = paths(root), { old, data, names } = JSON.parse(fs.readFileSync(journal, 'utf8'));

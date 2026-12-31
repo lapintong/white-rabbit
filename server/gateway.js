@@ -1,6 +1,6 @@
 import { WebSocketServer } from 'ws';
 import { all, get, run } from './db.js';
-import { P, channelPerms, viewers } from './perms.js';
+import { P, channelPerms, memberContext, viewers } from './perms.js';
 import { config } from './config.js';
 import { settings, ownRelay } from './settings.js';
 import { closeRelay, openRelay, relayUp } from './relay.js';
@@ -60,10 +60,10 @@ export function userChanged(userId) {
 export const voiceIn = (channelId) => [...voice].filter(([, v]) => v.channelId === channelId).map(([userId, v]) => voiceView(userId, v));
 function voiceView(userId, v) {
   const ch = view.channelRow(v.channelId);
-  const perms = channelPerms(ch, userId);
+  const perms = channelPerms(ch, userId), silenced = !!(ch.guild_id && memberContext(ch.guild_id, userId)?.quiet & P.SPEAK);
   return {
     userId, channelId: v.channelId, mute: v.mute, deaf: v.deaf,
-    cam: perms & P.VIDEO ? v.cam : null, screen: perms & P.VIDEO ? v.screen : null, canSpeak: !!(perms & P.SPEAK),
+    cam: perms & P.VIDEO ? v.cam : null, screen: perms & P.VIDEO ? v.screen : null, canSpeak: !!(perms & P.SPEAK), ...(silenced && { silenced }),
   };
 }
 
@@ -246,11 +246,12 @@ export function attachGateway(server) {
       ws.ping();
     }
   }, 30_000);
-  // A timeout that runs out changes what its member may do, so tell clients when it happens.
+  // A timeout or silence that runs out changes what its member may do, so tell clients when it happens.
   let swept = Date.now();
   const sweep = setInterval(() => {
     const now = Date.now();
-    for (const r of all('SELECT DISTINCT guild_id FROM members WHERE timeout_until > ? AND timeout_until <= ?', swept, now)) syncGuild(r.guild_id);
+    for (const r of all(`SELECT guild_id FROM members WHERE timeout_until > ?1 AND timeout_until <= ?2 UNION
+      SELECT guild_id FROM silences WHERE (voice_until > ?1 AND voice_until <= ?2) OR (text_until > ?1 AND text_until <= ?2)`, swept, now)) syncGuild(r.guild_id);
     swept = now;
   }, 5000);
   return () => { clearInterval(heartbeat); clearInterval(sweep); for (const ws of wss.clients) ws.terminate(); wss.close(); };

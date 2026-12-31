@@ -1,58 +1,22 @@
 // Updates a real server folder from one version to the next, with a stand-in for GitHub.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
-import crypto from 'node:crypto';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
-import http from 'node:http';
-import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { VERSION as APP } from '../client/js/version.js';
+import WebSocket from 'ws';
 import { keep, newer, readRelease, serverFile, signRelease } from '../server/release.js';
 import { system } from '../server/swap.js';
 import { VERSION } from '../server/version.js';
+import { close, folder, github, key, pair, program, publish, published, secret, sha, tmp, untilOf, windows } from './fake-github.js';
 
-const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'white-rabbit-update-'));
-const windows = process.platform === 'win32', program = windows ? 'whiterabbitserver.exe' : 'whiterabbitserver';
-const pair = () => { const k = crypto.generateKeyPairSync('ed25519'); return [k.privateKey.export({ type: 'pkcs8', format: 'der' }).toString('base64'), k.publicKey.export({ type: 'spki', format: 'der' }).toString('base64')]; };
-const [secret, key] = pair(), sha = (data) => crypto.createHash('sha256').update(data).digest('hex');
-const NEXT = '90.0.0', AFTER = '90.0.1', BROKEN = '90.0.2';
+const NEXT = '90.0.0', AFTER = '90.0.1', ALONE = '90.0.2', BROKEN = '90.0.3';
 let running;
 after(async () => {
   if (running?.exitCode === null) { const ended = new Promise((r) => running.on('exit', r)); running.kill('SIGTERM'); await ended; }
-  github.close();
-  github.closeAllConnections();
   await new Promise((r) => setTimeout(r, windows ? 3000 : 0)); // the servers notice that the program is gone
-  try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch { /* it is a temporary folder */ }
+  close();
 });
-
-/* What stands in for GitHub: releases with files. */
-const published = []; // { version, assets: { name: data } }
-const github = http.createServer((q, r) => {
-  const [, kind, id] = /\/releases\/(assets|tags|latest)\/?(.*)$/.exec(q.url) ?? [];
-  if (kind === 'assets') { const [i, name] = id.split(':'); return r.end(published[i].assets[decodeURIComponent(name)]); }
-  const i = kind === 'latest' ? published.length - 1 : published.findIndex((p) => `v${p.version}` === id);
-  if (i < 0) return r.writeHead(404).end('{}');
-  return r.end(JSON.stringify({ tag_name: `v${published[i].version}`, assets: Object.keys(published[i].assets).map((name) => ({ name, id: `${i}:${encodeURIComponent(name)}` })) }));
-});
-await new Promise((r) => github.listen(0, '127.0.0.1', r));
-
-/** A server download as scripts/package-server.js makes it. */
-function folder(version, change = () => {}) {
-  const at = path.join(tmp, `build-${version}`, `white-rabbit-server-${system()}`);
-  for (const d of ['server', 'client', 'node_modules/ws']) fs.cpSync(path.join(root, d), path.join(at, d), { recursive: true });
-  fs.writeFileSync(path.join(at, 'package.json'), fs.readFileSync(path.join(root, 'package.json'), 'utf8').replace(`"${VERSION}"`, `"${version}"`));
-  fs.copyFileSync(process.execPath, path.join(at, program));
-  change(at);
-  return at;
-}
-function publish(version, change) {
-  const at = folder(version, change), name = serverFile(version, system()), file = path.join(tmp, name);
-  execFileSync(windows ? path.join(process.env.SystemRoot, 'System32', 'tar.exe') : 'tar', [windows ? '-acf' : '-czf', file, '-C', path.dirname(at), path.basename(at)]);
-  const data = fs.readFileSync(file), files = { [name]: { size: data.length, sha256: sha(data) } };
-  published.push({ version, assets: { [name]: data, 'update.json': signRelease({ server: version, app: APP, files }, secret) } });
-}
 
 test('a release counts only with the right signature, and a file only if it is on its list', async () => {
   const release = { server: '1.2.3', app: '1.2.3', files: {} }, text = signRelease(release, secret);
@@ -74,9 +38,9 @@ test('a server updates itself twice, and goes back when a version does not start
   fs.symlinkSync(real, home, 'junction'); // people may keep it behind a link
   fs.writeFileSync(path.join(home, 'config.env'), `PORT=${port}\nSTUN_PORT=9421\nINSTANCE_NAME=Mine\n`);
   let out = '';
-  running = spawn(path.join(home, program), [path.join(home, 'server', 'manage.js'), 'start'], { cwd: home, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, UPDATE_TEST_URL: `http://127.0.0.1:${github.address().port}`, UPDATE_TEST_KEY: key } });
+  running = spawn(path.join(home, program), [path.join(home, 'server', 'manage.js'), 'start'], { cwd: home, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, UPDATE_TEST_URL: `http://127.0.0.1:${github.address().port}`, UPDATE_TEST_KEY: key, UPDATE_TEST_WAIT: '1500', UPDATE_TEST_EVERY: '1000', XDG_CONFIG_HOME: path.join(tmp, 'config') } });
   for (const s of [running.stdout, running.stderr]) s.on('data', (d) => { out += d; if (process.env.SHOW) process.stderr.write(d); });
-  const until = async (what, check) => { for (let i = 0; i < 600; i++) { const r = await Promise.resolve().then(check).catch(() => null); if (r) return r; await new Promise((w) => setTimeout(w, 200)); } throw new Error(`${what} never happened:\n${out}`); };
+  const until = untilOf(() => out);
   const owner = await until('the first start', () => /owner\/([\w-]{10,})/.exec(out)?.[1]);
   let token;
   const ask = async (method, url, body) => { const r = await fetch(`http://127.0.0.1:${port}/api${url}`, { method, headers: { connection: 'close', ...(token && { authorization: `Bearer ${token}` }) }, body: body && JSON.stringify(body) }); return { code: r.status, ...(await r.json()) }; };
@@ -108,10 +72,27 @@ test('a server updates itself twice, and goes back when a version does not start
   publish(AFTER);
   r = await update(AFTER);
   assert.deepEqual([r.version, r.last.ok], [AFTER, true]);
+  // By itself, as soon as it is out, with a warning for everyone who is connected.
+  await ask('PATCH', '/staff/settings', { autoUpdate: true });
+  const socket = new WebSocket(`ws://127.0.0.1:${port}/gateway`), heard = [];
+  socket.on('message', (m) => { const { t, d } = JSON.parse(m); if (t === 'restart') heard.push(d); });
+  socket.on('error', () => {});
+  socket.on('open', () => socket.send(JSON.stringify({ t: 'identify', d: { token } })));
+  publish(ALONE);
+  r = await until('the automatic update', async () => { const x = await ask('GET', '/staff/update/progress'); return x.version === ALONE && x; });
+  assert.deepEqual([r.last.ok, r.auto], [true, true]);
+  assert.ok(heard[0]?.version === ALONE && heard[0].in > 0 && heard[0].in <= 1500, JSON.stringify(heard));
+  await ask('PATCH', '/staff/settings', { autoUpdate: false });
   assert.equal(running.exitCode, null); // the program that was started first is still there
+  if (process.platform === 'linux') {
+    assert.equal((await ask('GET', '/staff/autostart')).on, false);
+    assert.equal((await ask('PUT', '/staff/autostart', { on: true })).on, true);
+    assert.ok(fs.readdirSync(path.join(tmp, 'config'), { recursive: true }).some((f) => /white-rabbit-server-\w{8}\.(desktop|service)$/.test(f)));
+    assert.equal((await ask('PUT', '/staff/autostart', { on: false })).on, false);
+  }
   publish(BROKEN, (at) => fs.appendFileSync(path.join(at, 'server', 'index.js'), '\nthrow new Error("broken on purpose");\n'));
   r = await update(BROKEN);
-  assert.deepEqual([r.version, r.last.ok], [AFTER, false]);
+  assert.deepEqual([r.version, r.last.ok], [ALONE, false]);
   assert.match(r.last.error, /old one was put back/);
   assert.ok(!fs.existsSync(path.join(home, 'update', 'before'))); // no copy of the database stays behind
   if (!windows) {

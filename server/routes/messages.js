@@ -8,6 +8,7 @@ import { audit } from './guilds.js';
 import { needSettled } from '../ranks.js';
 import { reply as forumReply, topicOf } from './forum.js';
 import { pollFrom, storePoll } from './polls.js';
+import { addEvent } from './calendar.js';
 import { forumAllows } from '../settings.js';
 import * as view from '../views.js';
 
@@ -103,6 +104,7 @@ export function needPace(c, userId, perms) {
 route('POST /api/channels/:c/messages', ({ userId, params, body }) => {
   const c = canRead(needChannel(params.c, userId, P.SEND));
   if (c.type === 'forum') return forumReply(c, userId, body, body.replyTo ? row(c, String(body.replyTo)) : null);
+  if (c.type === 'calendar') return addEvent(c, userId, body);
   if (c.type === 'dm' && view.dmBlocked(c.id)) fail(403, "You can't message this person.");
   const perms = channelPerms(c, userId);
   const files = idList(body.attachments ?? [], 'Attachments', 10);
@@ -124,7 +126,11 @@ route('PATCH /api/channels/:c/messages/:m', ({ userId, params, body }) => {
   const m = row(c, params.m);
   if (m.author_id !== userId || m.type !== 'default') fail(403, 'You can only edit your own messages.');
   needOpen(c, m, userId);
-  run('UPDATE messages SET content = ?, edited = ? WHERE id = ?', sealedText(body.sealed), Date.now(), m.id);
+  const content = sealedText(body.sealed), invited = c.type === 'calendar' && body.mentions ? findMentions(c, userId, body.mentions, [], channelPerms(c, userId)) : null;
+  tx(() => {
+    run('UPDATE messages SET content = ?, edited = ? WHERE id = ?', content, Date.now(), m.id);
+    for (const u of invited?.mentioned ?? []) run('INSERT OR IGNORE INTO mentions VALUES (?, ?, ?)', u, c.id, m.id);
+  });
   messageChanged(m.id);
 });
 
