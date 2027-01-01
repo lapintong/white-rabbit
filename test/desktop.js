@@ -343,7 +343,20 @@ try {
   await page.keyboard.press('Escape');
   await app.evaluate(({ Tray }) => { global.pictures = []; const was = Tray.prototype.setImage; Tray.prototype.setImage = function (i) { const b = i.toBitmap(); global.pictures.push([...b.subarray(Math.floor(b.length / 8) * 4, Math.floor(b.length / 8) * 4 + 3)]); return was.call(this, i); }; });
   await page.locator('.chan button', { hasText: 'Welcome' }).last().click(); // the microphone of the test beeps
-  for (let i = 0; i < 100 && (await app.evaluate(() => global.pictures.length)) < 2; i++) await page.waitForTimeout(100);
+  const lights = async () => { for (let i = 0; i < 100 && (await app.evaluate(() => global.pictures.length)) < 2; i++) await page.waitForTimeout(100); return (await app.evaluate(() => global.pictures.length)) >= 2; };
+  if (!await lights()) {
+    // Computers at GitHub may have no working sound. Then nobody can be heard, and only the way from the page to the icon is tested.
+    const sound = await page.evaluate(async () => {
+      const { call, audioContext } = await import('/js/voice.js'), c = audioContext(), from = c.currentTime;
+      await new Promise((r) => setTimeout(r, 1000));
+      return { channel: !!call.channelId, problem: call.problem, mute: call.mute, state: c.state, runs: c.currentTime > from };
+    });
+    console.log('  nobody was heard:', JSON.stringify(sound));
+    assert.ok(sound.channel && !sound.runs, 'the sound works, so the icon should have changed');
+    await page.evaluate(() => window.whiteRabbit.speaking(true));
+    await page.evaluate(() => window.whiteRabbit.speaking(false));
+    assert.ok(await lights(), 'the icon changes');
+  }
   const [green, calm] = await app.evaluate(() => global.pictures);
   assert.ok(green[1] > 120 && green[2] < 90 && calm[1] < 60, `green while someone speaks, and then no more: ${green} ${calm}`);
   await page.getByRole('button', { name: 'Leave', exact: true }).first().click();
