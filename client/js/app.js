@@ -14,8 +14,10 @@ import { Stage } from './stage.js';
 import { join, leave } from './voice.js';
 import { listenToCall, ringing, sound } from './sounds.js';
 import { said } from './md.js';
+import { showWhatsNew } from './whatsnew.js';
 import { login, numberSaved, register, unlock, vault, wire } from './crypto.js';
 import { StaffDialog, level, Trouble } from './staff.js';
+import { showNotices } from './communities.js';
 import { AppUpdate, RestartNotice, UpdateBar, offerUpdate } from './updates.js';
 import { VERSION, tooOld } from './version.js';
 import { LookPanel, loadWallpaper } from './lookpanel.js';
@@ -30,9 +32,11 @@ function takeLink(text) {
   return !!kind;
 }
 function Auth() {
-  const [creating, setCreating] = useState(!!state.invite || !!state.owner), info = state.info, name = info?.name ?? 'White Rabbit';
+  const [creating, setCreating] = useState(!!state.invite || !!state.owner), info = state.info, name = info?.name ?? 'White Rabbit', [maker, setMaker] = useState(false);
+  // The SuperAdmin's own invitation counts as the approval, also while new accounts are closed.
+  useEffect(() => { if (state.invite) api('GET', `/invites/${encodeURIComponent(state.invite)}`).then((r) => setMaker(!!r.create), () => {}); }, [state.invite]);
   // An invite is needed unless the server is open. The very first account is the owner's.
-  const allowed = !!state.owner || (info?.ready !== false && (info?.registration === 'open' || (!!state.invite && info?.registration !== 'closed')));
+  const allowed = !!state.owner || (info?.ready !== false && (maker || info?.registration === 'open' || (!!state.invite && info?.registration !== 'closed')));
   const isNew = creating && allowed;
   const create = async (f) => {
     const r = await register(f.get('pseudonym'), { invite: state.invite ?? undefined, owner: state.owner ?? undefined });
@@ -44,7 +48,7 @@ function Auth() {
   const scene = prefs.look.banner !== 'off';
   return html`<main class=${`auth ${scene ? 'with-scene' : ''}`}>${scene && html`<${Scene} tall kind=${prefs.look.banner} />`}<div class="auth-card">${(info?.icon || !scene) && html`<img class="logo" src=${info?.icon ? `/files/${info.icon}` : '/icon.svg'} alt="" width="56" height="56" />`}<h1>${isNew ? (state.owner ? tr`Set up ${name}` : tr`Join ${name}`) : tr`Sign in to ${name}`}</h1>
     ${state.owner && isNew && html`<p>This creates the SuperAdmin account, which runs this server and names its admins.</p>`}
-    ${state.invite && html`<p>You have an invitation. ${isNew ? tr('Create an account') : tr('Sign in')} to accept it.${isNew && info?.registration === 'approval' ? tr(' A moderator then lets you in.') : ''}</p>`}
+    ${maker && html`<p>You are invited to create a community of your own here.</p>`}${state.invite && html`<p>You have an invitation. ${isNew ? tr('Create an account') : tr('Sign in')} to accept it.${isNew && !maker && info?.registration === 'approval' ? tr(' A moderator then lets you in.') : ''}</p>`}
     <${Form} key=${isNew} action=${isNew ? tr('Create account') : tr('Sign in')} onSubmit=${submit}>
       ${isNew ? html`<p>No email, phone number or password. You get a random account number, and that's all you need to sign in.</p>
         <${Field} label="Pseudonym (optional)" name="pseudonym" maxlength="32" autocomplete="off" autofocus hint="Any name you like. Leave it empty for a random one. You can change it later." />`
@@ -76,8 +80,8 @@ function Friends() {
   const [tab, setTab] = useState('All'), of = (t) => state.relationships.filter((r) => r.type === t).map((r) => state.users.get(r.user.id));
   const friends = of('friend').sort((a, b) => a.displayName.localeCompare(b.displayName)), incoming = of('incoming'), outgoing = of('outgoing'), blocked = of('blocked');
   const act = (method, u, type) => () => attempt(api(method, `/relationships/${u.id}`, type && { type }));
-  const row = (u, buttons, note) => html`<li key=${u.id}><button type="button" class="person" onClick=${(e) => openProfile(e, u)}><${Avatar} user=${u} size=${38} status /><span><b>${u.displayName}</b><small>${note ?? (u.customStatus || tr(STATUS_LABEL[u.status]))}</small></span></button>${buttons}</li>`;
-  const friendRow = (u) => row(u, html`<${IconButton} icon="chat" label=${tr`Message ${u.displayName}`} onClick=${() => message(u.id)} /><${IconButton} icon="more" label="More" onClick=${(e) => openMenu(e, memberItems(u))} />`);
+  const row = (u, buttons, note) => html`<li key=${u.id} data-user=${u.id}><button type="button" class="person" onClick=${(e) => openProfile(e, u)}><${Avatar} user=${u} size=${38} status /><span><b>${u.displayName}</b><small>${note ?? (u.customStatus || tr(STATUS_LABEL[u.status]))}</small></span></button>${buttons}</li>`;
+  const friendRow = (u) => row(u, html`<${IconButton} icon="chat" label=${tr`Message ${u.displayName}`} onClick=${() => message(u.id)} /><${IconButton} icon="more" label="More" onClick=${(e) => openMenu(e, () => memberItems(u))} />`);
   const online = friends.filter((u) => u.status !== 'offline'), inviteTo = [...state.guilds.values()].find((g) => g.perms & P.INVITE);
   const tabs = { All: friends.length, Online: online.length, Requests: incoming.length + outgoing.length, Blocked: blocked.length };
   return html`<section class="pane" aria-label="Friends"><header class="top"><${IconButton} icon="menu" label="Open menu" onClick=${() => set({ drawer: true })} /><div class="title"><${Icon} name="users" /><h1>Friends</h1></div>
@@ -99,7 +103,7 @@ function VoicePane({ c }) {
 }
 function Ring() {
   const { channelId, userId, video } = state.ring, u = state.users.get(userId);
-  return html`<div class="ring" role="alertdialog" aria-label="Incoming call"><${Avatar} user=${u} size=${52} /><div><b>${u.displayName}</b><span>${video ? tr('is calling with video') : tr('is calling')}</span></div>
+  return html`<div class="ring" data-user=${userId} role="alertdialog" aria-label="Incoming call"><${Avatar} user=${u} size=${52} /><div><b>${u.displayName}</b><span>${video ? tr('is calling with video') : tr('is calling')}</span></div>
     <button type="button" class="btn" onClick=${() => { go(null, channelId); join(channelId); }}>Answer</button>${video && html`<button type="button" class="btn" onClick=${() => { go(null, channelId); join(channelId, { video: true }); }}>Answer with video</button>`}<button type="button" class="btn quiet" onClick=${() => set({ ring: null })}>Dismiss</button></div>`;
 }
 /** In the desktop app, the way to the other servers stays open while this one waits or asks to sign in. */
@@ -123,6 +127,7 @@ function App() {
     <div class="notices"><${Trouble} /><${UpdateBar} /><${RestartNotice} />${!state.connected && !state.restart && html`<div class="offline" role="status">Connection lost. Reconnecting…</div>`}</div>
     <${Rail} /><${Sidebar} /><div class="shade" onClick=${() => set({ drawer: false })}></div>
     ${c ? c.type === 'voice' ? html`<${VoicePane} c=${c} />` : c.type === 'forum' ? html`<${ForumPane} key=${c.id} c=${c} />` : c.type === 'watch' ? html`<${WatchPane} key=${c.id} c=${c} />` : c.type === 'calendar' ? html`<${CalendarPane} key=${c.id} c=${c} />` : html`<${ChatPane} c=${c} AddPeople=${AddPeople} />`
+      : g?.suspended ? html`<section class="pane"><header class="top"><${IconButton} icon="menu" label="Open channel list" onClick=${() => set({ drawer: true })} /></header><div class="empty"><h2>This community is suspended</h2><p>The SuperAdmin of this server has closed it for now. Nothing was deleted.</p></div></section>`
       : g ? html`<section class="pane"><header class="top"><${IconButton} icon="menu" label="Open channel list" onClick=${() => set({ drawer: true })} /></header><div class="empty"><h2>No text channels here</h2><p>There is nothing you can read in this community yet.</p></div></section>` : html`<${Friends} />`}
     ${state.styling && html`<${LookPanel} key=${String(state.styling)} forum=${state.styling === 'forum' && c?.type === 'forum'} />`}
   </div><${Menu} /><${Modals} />${vault.unsaved && html`<${SaveNumber} />`}${state.ring && html`<${Ring} />`}<${Toasts} />`;
@@ -162,6 +167,7 @@ onUpdate(() => {
   placeWatch();
   ringing();
   listenToCall();
+  showNotices();
   const t = title();
   if (document.title !== t) document.title = t;
   document.documentElement.toggleAttribute('data-trouble', state.phase === 'ready' && state.staff?.reach?.state === 'failed');
@@ -180,6 +186,7 @@ on('message.create', (m) => {
 });
 on('call.ring', (d) => { if (state.ring === d) notify(tr('Incoming call'), state.users.get(d.userId).displayName, d.channelId, () => {}); });
 
+let newcomer = false;
 /** An invitation waits until the account number is safe. */
 function offerInvite() {
   if (state.owner) {
@@ -189,7 +196,8 @@ function offerInvite() {
     confirm({ title: tr`Become SuperAdmin of ${state.config.name}?`, text: tr`This account, @${state.me.username}, will run the server. The current SuperAdmin becomes an admin.`, action: tr('Become SuperAdmin'), onYes: () => attempt(api('POST', '/owner', { code })) });
     return;
   }
-  if (!state.invite || vault.unsaved || state.modals.length) return;
+  if (vault.unsaved || state.modals.length) return;
+  if (!state.invite) { if (newcomer && !state.guilds.size && state.me.mayCreate) openModal(GuildDialog); newcomer = false; return; } // invited to create a community
   openModal(JoinInvite, { code: state.invite });
   history.replaceState(null, '', '/');
 }
@@ -203,11 +211,13 @@ for (const e of ['pointerdown', 'keydown', 'pointermove', 'focus']) addEventList
 active();
 on('ready', () => {
   if (idle) sendLive('idle', { idle });
+  newcomer ||= !!state.arriving;
   offerInvite();
   // Newcomers start in the community they were invited to.
   if (state.arriving && !state.guildId && state.guilds.size === 1) go([...state.guilds.keys()][0], null, { replace: true });
   if (state.arriving && level() === 3) openModal(StaffDialog, { open: 'Address' }); // the last step of setting up a server
   state.arriving = false;
+  setTimeout(showWhatsNew, 300); // the desktop app first tells what was seen on another server
   offerUpdate();
 });
 addEventListener('popstate', () => state.phase === 'ready' && route());

@@ -2,7 +2,10 @@
 name: Build downloads
 on:
   workflow_dispatch:
-    inputs: { mac: { description: 'With the Mac files. Without them, “Add the Mac files” adds them later', type: boolean, default: true } }
+    inputs:
+      mac: { description: 'With the Mac files. Without them, “Add the Mac files” adds them later', type: boolean, default: true }
+      # GitHub's “latest release” skips it, and that is what servers look for. So only those who fetch it by hand get it.
+      pre: { description: 'As a pre-release, which servers and apps are not offered', type: boolean, default: false }
 permissions: { contents: read }
 jobs:
   # Every release needs a new server version, and an app that fits it.
@@ -118,7 +121,8 @@ jobs:
           docker logs test; exit 1
       - uses: docker/login-action@v4
         with: { registry: ghcr.io, username: '${{ github.actor }}', password: '${{ github.token }}' }
-      - run: docker buildx build --push --platform linux/amd64,linux/arm64 -t "ghcr.io/${GITHUB_REPOSITORY,,}:latest" -t "ghcr.io/${GITHUB_REPOSITORY,,}:${{ needs.versions.outputs.server }}" .
+      - name: Hand out the image, under “latest” only if it isn't a pre-release
+        run: docker buildx build --push --platform linux/amd64,linux/arm64 ${{ !inputs.pre && '-t "ghcr.io/${GITHUB_REPOSITORY,,}:latest"' || '' }} -t "ghcr.io/${GITHUB_REPOSITORY,,}:${{ needs.versions.outputs.server }}" .
   # Starts the finished downloads and looks for the process by its name.
   server-runs:
     needs: [versions, server]
@@ -179,7 +183,7 @@ jobs:
         env: { SIGNING_KEY: '${{ secrets.SIGNING_KEY }}' }
         run: node scripts/sign-release.js files
       - name: Offer all files on one page, with checksums
-        env: { LATER: "${{ !inputs.mac && ' The Mac files follow on this page.' || '' }}" }
         run: |
+          node scripts/notes.js ${{ inputs.pre && '--pre' || '' }} ${{ !inputs.mac && '--without-mac' || '' }} > notes.md
           cd files && ls -l && sha256sum * | tee SHA256SUMS.txt
-          gh release create "v$SERVER" --target "$GITHUB_SHA" --title "White Rabbit server $SERVER, app $APP" --notes "Server $SERVER and app $APP belong together and were tested with each other. Pick the files for your system: white-rabbit-server is for the computer that runs the server, white-rabbit-app for everyone who uses it. Browsers need no download.$LATER SHA256SUMS.txt lets you check that a file arrived unchanged." *
+          gh release create "v$SERVER" --target "$GITHUB_SHA" --title "White Rabbit server $SERVER, app $APP${{ inputs.pre && ' (pre-release)' || '' }}" ${{ inputs.pre && '--prerelease --latest=false' || '' }} --notes-file ../notes.md *

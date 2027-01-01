@@ -8,6 +8,7 @@ if (server) {
     open: (address, guildId) => ipcRenderer.invoke('open', address, guildId), report: (data) => ipcRenderer.send('report', data), saveLook: (look) => ipcRenderer.send('look', look), order: (change) => ipcRenderer.send('order', change), talkKey: (code) => ipcRenderer.invoke('talk-key', code),
     watch: (action, value) => ipcRenderer.send('watch', action, value),
     canUpdate: process.argv.includes('--can-update'), updateApp: (token) => ipcRenderer.invoke('update', token), autostart: (on) => ipcRenderer.invoke('autostart', on),
+    closing: (choice) => ipcRenderer.invoke('closing', choice), speaking: (on) => ipcRenderer.send('speaking', on),
     listen: (fn) => { ipcRenderer.on('event', (_, d) => fn(d)); },
   });
 } else if (location.host === 'setup') {

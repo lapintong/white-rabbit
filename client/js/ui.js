@@ -20,9 +20,13 @@ export const IconButton = ({ icon, label, onClick, on, danger, size, disabled })
 const hue = (id) => (Number(id.slice(-6)) * 47) % 360;
 export const initials = (name) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => [...w][0]).join('').toUpperCase();
 
+/** People whom only a list of the server's staff shows, so that their menu knows who they are. */
+export const shownPeople = new Map();
+/** `data-user` opens that person's menu on a right click, wherever it stands. See members.js. */
 export function Avatar({ user, size = 40, status = false }) {
   const u = state.users.get(user.id) ?? user;
-  return html`<span class="avatar" style=${{ '--size': `${size}px`, '--hue': hue(u.id) }}>
+  if (u === user) shownPeople.set(u.id, u);
+  return html`<span class="avatar" data-user=${u.id} style=${{ '--size': `${size}px`, '--hue': hue(u.id) }}>
     ${u.avatar ? html`<img src=${`/files/${u.avatar}`} alt="" loading="lazy" />` : prefs.look.faces === 'rabbits' ? html`<${Rabbit} hue=${hue(u.id)} />` : html`<span class="initials">${initials(u.displayName)}</span>`}
     ${status && html`<i class=${`dot ${u.status}`} title=${tr(STATUS_LABEL[u.status])}></i>`}
   </span>`;
@@ -99,45 +103,79 @@ export function notify(heading, body, tag, open) {
 
 /* ---------- menus ---------- */
 
-/** items: [label, onClick, { icon, danger }] or null for a divider; falsy entries other than null are skipped. */
+/** An item is null for a divider, or one of these. Other falsy entries are skipped.
+ *    [label, onClick, { icon, danger, side, disabled, title, check, keep }]   `check` draws a tick or its empty place, `keep` leaves the menu open
+ *    [label, () => items, { sub: true, icon, danger }]                       opens another list beside it
+ *    { Piece, ...props }                                                     anything else, such as a slider or a box to write in
+ *  A function instead of the list is asked again each time the app redraws, so that ticks follow what they stand for. */
 export function openMenu(e, items) {
   e.preventDefault();
   e.stopPropagation();
-  const r = e.currentTarget.getBoundingClientRect?.();
+  const r = (e.currentTarget.getBoundingClientRect ? e.currentTarget : e.target).getBoundingClientRect();
   const pointer = e.type === 'contextmenu' && e.clientX;
-  set({ menu: { x: pointer ? e.clientX : r.left, y: pointer ? e.clientY : r.bottom + 4, items: items.filter((i) => i === null || i), from: document.activeElement } });
+  set({ menu: { x: pointer ? e.clientX : r.left, y: pointer ? e.clientY : r.bottom + 4, items, from: document.activeElement } });
 }
+const closeMenu = (back) => { if (back) state.menu?.from?.focus?.(); set({ menu: null }); };
 function MenuLayer({ children }) {
   const ref = useRef();
   useLayoutEffect(() => { ref.current.showModal(); }, []);
   return html`<dialog class="menu-layer" ref=${ref} onCancel=${(e) => { e.preventDefault(); set({ menu: null }); }}>${children}</dialog>`;
 }
+const fields = 'button:not(:disabled), input';
+function MenuList({ items, place, label, back }) {
+  const ref = useRef(), [open, setOpen] = useState(null), wait = useRef(), list = (typeof items === 'function' ? items() : items).filter((i) => i === null || i);
+  useLayoutEffect(() => {
+    const el = ref.current, r = el.getBoundingClientRect(), { x, y } = place(r);
+    el.style.left = `${Math.max(8, Math.min(x, innerWidth - r.width - 8))}px`;
+    el.style.top = `${Math.max(8, Math.min(y, innerHeight - r.height - 8))}px`;
+  });
+  useEffect(() => () => clearTimeout(wait.current), []);
+  const stops = () => [...ref.current.querySelectorAll(fields)].filter((x) => x.closest('.menu') === ref.current);
+  const key = (e) => {
+    const all = stops(), at = all.indexOf(document.activeElement), writes = e.target.matches('input');
+    if (e.key === 'Escape') { if (back) back(); else closeMenu(true); }
+    else if (e.key === 'ArrowDown') all[(at + 1) % all.length]?.focus();
+    else if (e.key === 'ArrowUp') all[(at - 1 + all.length) % all.length]?.focus();
+    else if (e.key === 'ArrowLeft' && back && !writes) back();
+    else if (e.key === 'ArrowRight' && e.target.ariaHasPopup && !writes) e.target.click();
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  // A list beside this one stays for a moment, so the pointer can cross other entries on its way to it.
+  const over = (i, sub) => { clearTimeout(wait.current); if (open?.i !== i && (sub || open)) wait.current = setTimeout(() => setOpen(sub ? { i } : null), sub && !open ? 120 : 280); };
+  return html`<div class="menu" role="menu" aria-label=${label} ref=${ref} onKeyDown=${key}>${list.map((i, n) => {
+    if (i === null) return n > 0 && n < list.length - 1 && list[n - 1] !== null && html`<hr />`;
+    if (i.Piece) { const { Piece, ...props } = i; return html`<div class="menu-piece" key=${props.key} onPointerEnter=${() => over(n, false)}><${Piece} ...${props} /></div>`; }
+    const [text, act, { icon, danger, side, disabled, title, check, keep, sub } = {}] = i, button = () => [...ref.current.children].map((x) => x.firstElementChild).find((x) => x?.dataset.n === String(n));
+    return html`<div class="menu-entry" key=${`${n} ${text}`} onPointerEnter=${(e) => e.pointerType !== 'touch' && over(n, sub)}><button type="button" role=${check === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked=${check} aria-haspopup=${sub && 'menu'} aria-expanded=${sub && open?.i === n} data-n=${n} title=${title} disabled=${disabled}
+        class=${danger ? 'danger' : ''} onClick=${() => { clearTimeout(wait.current); if (sub) setOpen({ i: n, focus: true }); else { if (!keep) set({ menu: null }); act(); } }}>
+        ${check !== undefined && html`<span class="tick">${check && html`<${Icon} name="check" size=${15} />`}</span>`}${icon && html`<${Icon} name=${icon} size=${16} />`}<span>${text}</span>${side && html`<small>${side}</small>`}${sub && html`<span class="more"><${Icon} name="down" size=${14} /></span>`}</button>
+      ${sub && open?.i === n && html`<${SubMenu} items=${act} label=${text} focus=${open.focus} button=${button} back=${() => { setOpen(null); button()?.focus(); }} />`}</div>`;
+  })}</div>`;
+}
+function SubMenu({ items, label, focus, button, back }) {
+  const box = useRef();
+  useLayoutEffect(() => { if (focus) box.current.querySelector(fields)?.focus(); }, [focus]);
+  // Beside its entry: to the right, or to the left if there is no room.
+  const place = (r) => { const b = button().closest('.menu').getBoundingClientRect(), at = button().getBoundingClientRect(); return { x: b.right + r.width + 2 > innerWidth - 8 && b.left - r.width - 2 > 8 ? b.left - r.width + 2 : b.right - 2, y: at.top - 6 }; };
+  return html`<div ref=${box}><${MenuList} items=${items} label=${label} place=${place} back=${back} /></div>`;
+}
 export function Menu() {
   const ref = useRef(), m = state.menu;
   useLayoutEffect(() => {
     if (!m) return;
-    const el = ref.current, r = el.getBoundingClientRect();
-    el.style.left = `${Math.max(8, Math.min(m.x, innerWidth - r.width - 8))}px`;
-    el.style.top = `${Math.max(8, Math.min(m.y, innerHeight - r.height - 8))}px`;
-    el.querySelector('button')?.focus();
-    const close = (e) => { if (!el.contains(e.target)) set({ menu: null }); };
+    ref.current.querySelector('button')?.focus();
+    const close = (e) => { if (!ref.current?.contains(e.target)) set({ menu: null }); };
+    // The list that had the focus may have closed because the pointer moved to another one.
+    const key = (e) => { if (e.key === 'Escape' && !ref.current?.contains(document.activeElement)) { e.preventDefault(); e.stopPropagation(); closeMenu(true); } };
     addEventListener('pointerdown', close, true);
-    return () => removeEventListener('pointerdown', close, true);
+    addEventListener('keydown', key, true);
+    return () => { removeEventListener('pointerdown', close, true); removeEventListener('keydown', key, true); };
   }, [m]);
   if (!m) return null;
-  const key = (e) => {
-    const all = [...ref.current.querySelectorAll('button')], at = all.indexOf(document.activeElement);
-    if (e.key === 'Escape') { e.stopPropagation(); m.from?.focus(); set({ menu: null }); }
-    else if (e.key === 'ArrowDown') all[(at + 1) % all.length].focus();
-    else if (e.key === 'ArrowUp') all[(at - 1 + all.length) % all.length].focus();
-    else return;
-    e.preventDefault();
-  };
   // Over an open dialog only another dialog can be clicked.
-  const over = state.modals.length > 0;
-  const menu = html`<div class="menu" role="menu" ref=${ref} onKeyDown=${key}>${m.items.map((i) => (i === null ? html`<hr />`
-    : html`<button type="button" role="menuitem" class=${i[2]?.danger ? 'danger' : ''} onClick=${() => { set({ menu: null }); i[1](); }}>
-      ${i[2]?.icon && html`<${Icon} name=${i[2].icon} size=${16} />`}${i[0]}</button>`))}</div>`;
+  const over = state.modals.length > 0, menu = html`<div class="menus" ref=${ref}><${MenuList} key=${`${m.x} ${m.y}`} items=${m.items} place=${() => m} /></div>`;
   return over ? html`<${MenuLayer}>${menu}<//>` : menu;
 }
 

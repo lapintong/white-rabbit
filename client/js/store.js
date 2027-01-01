@@ -9,7 +9,7 @@ export const state = {
   guilds: new Map(), dms: new Map(), users: new Map(), relationships: [], voice: new Map(),
   chats: new Map(), typing: new Map(), drafts: new Map(), replies: new Map(),
   guildId: null, channelId: null, at: '', panel: 'members', styling: false, watch: null, drawer: false, search: null, editing: null,
-  modals: [], menu: null, toasts: [], invite: null, owner: null, arriving: false, staff: null, ring: null, restart: null, servers: [], shown: true, update: null, updating: null,
+  modals: [], menu: null, toasts: [], invite: null, owner: null, arriving: false, staff: null, notices: [], ring: null, restart: null, servers: [], shown: true, update: null, updating: null,
 };
 
 
@@ -54,7 +54,7 @@ export const peopleOver = () => narrow.matches && (state.panel !== null || !!sta
 export const fixedLanguage = () => { const l = (state.config ?? state.info)?.language; return l in LANGUAGES ? l : null; };
 export const followLanguage = () => setLanguage(fixedLanguage() ?? prefs.lang).then((changed) => { if (changed) update(); });
 /** The parts of the look that the desktop app keeps the same on every server. */
-const LOOK = ['theme', 'look', 'looks', 'lang', 'forumLook', 'forumAuthor'];
+const LOOK = ['theme', 'look', 'looks', 'lang', 'forumLook', 'forumAuthor', 'seenNotes'];
 let telling;
 export function setPrefs(patch, { quiet = false } = {}) {
   Object.assign(prefs, patch);
@@ -68,7 +68,7 @@ export function setPrefs(patch, { quiet = false } = {}) {
 export function takeLook(x) {
   if (!x || LOOK.every((k) => JSON.stringify(x[k]) === JSON.stringify(prefs[k]))) return;
   setPrefs({ theme: ['dark', 'light', 'auto'].includes(x.theme) ? x.theme : prefs.theme, look: checked([x.look])[0] ?? prefs.look, looks: checked(x.looks), lang: x.lang ?? prefs.lang,
-    forumLook: checked([x.forumLook])[0] ?? null, forumAuthor: x.forumAuthor === 'top' ? 'top' : 'side' }, { quiet: true });
+    forumLook: checked([x.forumLook])[0] ?? null, forumAuthor: x.forumAuthor === 'top' ? 'top' : 'side', seenNotes: x.seenNotes ?? prefs.seenNotes }, { quiet: true });
 }
 const wallpapers = { wallpaper: null, forumWallpaper: null }; // the addresses of a person's own background pictures, while the app is open
 export const setWallpaper = (url, which = 'wallpaper') => { if (wallpapers[which]) URL.revokeObjectURL(wallpapers[which]); wallpapers[which] = url; };
@@ -134,7 +134,7 @@ async function cleaned(file) {
   return done ?? file;
 }
 function checkSize(file) {
-  const { rank } = state.me, max = rank === 'superadmin' ? Infinity : rank === 'admin' ? 2 ** 31 : state.config.maxUpload;
+  const { rank } = state.me, own = guild()?.limits?.fileMb * 1048576 || Infinity, max = Math.min(own, rank === 'superadmin' ? Infinity : rank === 'admin' ? 2 ** 31 : state.config.maxUpload);
   if (file.size > max) throw new Error(tr`${file.name} is over the ${max === 2 ** 31 ? tr('2 GB') : tr`${Math.floor(max / 1048576)} MB`} limit.`);
 }
 /** Attachments are sealed before they leave the device. Their name, type and key travel inside the message. */
@@ -332,7 +332,7 @@ export function signedOut() {
   for (const fn of listeners.get('offline') ?? []) fn();
   e2e.forget().finally(e2e.freeTab);
   for (const k of ['guilds', 'dms', 'users', 'voice', 'chats', 'typing', 'drafts', 'replies']) state[k].clear();
-  set({ phase: 'auth', me: null, staff: null, modals: [], menu: null, ring: null, guildId: null, channelId: null, relationships: [] });
+  set({ phase: 'auth', me: null, staff: null, notices: [], modals: [], menu: null, ring: null, guildId: null, channelId: null, relationships: [] });
 }
 
 const seeUser = (u) => state.users.set(u.id, u);
@@ -368,7 +368,7 @@ const patchMessage = (m) => {
 function enter(d) {
   retry = 0;
   state.voice.clear(); state.guilds.clear(); state.dms.clear(); state.chats.clear();
-  Object.assign(state, { me: d.me, config: d.config, update: d.update, staff: d.staff, relationships: d.relationships, connected: true });
+  Object.assign(state, { me: d.me, config: d.config, update: d.update, staff: d.staff, notices: d.notices ?? [], relationships: d.relationships, connected: true });
   heardRestart(d.restart);
   d.relationships.forEach((r) => seeUser(r.user));
   d.guilds.forEach(setGuild);
@@ -391,6 +391,7 @@ const handlers = {
   waiting() { set({ arriving: true, phase: 'waiting', connected: true, modals: [], menu: null }); return STOP; },
   config(d) { state.config = d; return followLanguage(); },
   staff(d) { state.staff = d; },
+  notices(d) { state.notices = d; },
   restart: (d) => { heardRestart(d); },
   async ready(d) {
     state.me = d.me;

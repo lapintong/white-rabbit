@@ -1151,6 +1151,8 @@ try {
   await dee.evaluate(async () => { const { findChannel, state } = await import('/js/store.js'); (await import('/js/crypto.js')).wantHistory(findChannel(state.channelId), 1); });
   await started;
   await ben.locator('.members .person', { hasText: 'Dee Laurent' }).click({ button: 'right' });
+  await ben.getByRole('menuitem', { name: 'Moderation' }).click();
+  assert.deepEqual(await ben.locator('.menu .menu .menu-entry').allTextContents(), ['Ban from White Rabbit'], 'a rank on the server gives no power inside the community');
   await ben.getByRole('menuitem', { name: /^Ban from / }).click();
   await ben.getByLabel('Reason (optional)').fill('Advertising');
   await ben.getByRole('button', { name: 'Ban', exact: true }).click();

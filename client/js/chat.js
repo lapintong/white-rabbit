@@ -144,10 +144,10 @@ export class Message extends Component {
     const name = nameIn(g, m.author), author = html`<button type="button" class="author" style=${{ color: colorIn(g, m.author.id) }} onClick=${(e) => openProfile(e, m.author, g)} onContextMenu=${(e) => memberMenu(e, m.author, g)}>${name}</button>`;
     if (m.type === 'join') return html`<li class="msg note" data-id=${m.id}><${Icon} name="adduser" size=${16} /> ${author} joined the community <time title=${fullTime(m.created)}>${when(m.created)}</time></li>`;
     const pinged = m.mentions.includes(state.me.id) && c?.guildId;
-    const menu = (e) => { if (!readonly && !e.target.closest('a, img, textarea') && !String(getSelection())) openMenu(e, actions(m, c)); };
+    const menu = (e) => { if (!readonly && !e.target.closest('a, img, textarea, [data-user]') && !String(getSelection())) openMenu(e, actions(m, c)); };
     return html`<li class=${`msg ${first ? 'first' : ''} ${compact ? 'compact' : ''} ${pinged ? 'pinged' : ''} ${target ? 'target' : ''} ${m.author.id === state.me.id ? 'own' : ''}`} data-id=${m.id} onContextMenu=${menu}>
       ${m.replyTo && html`<button type="button" class="reply-line" disabled=${m.replyTo.deleted} onClick=${() => jumpTo(m.channelId, m.replyTo.id, m.topicId)}>
-        ${m.replyTo.deleted ? html`<i>Original message was deleted</i>` : html`<b>${nameIn(g, m.replyTo.author)}</b> ${said(m.replyTo, g).slice(0, 140) || (m.replyTo.locked ? tr('Message you can’t open') : tr('Attachment'))}`}</button>`}
+        ${m.replyTo.deleted ? html`<i>Original message was deleted</i>` : html`<b data-user=${m.replyTo.author.id}>${nameIn(g, m.replyTo.author)}</b> ${said(m.replyTo, g).slice(0, 140) || (m.replyTo.locked ? tr('Message you can’t open') : tr('Attachment'))}`}</button>`}
       <div class="gutter">${first ? !compact && html`<button type="button" tabindex="-1" aria-hidden="true" onClick=${(e) => openProfile(e, m.author, g)}><${Avatar} user=${m.author} /></button>` : html`<time title=${fullTime(m.created)}>${timeOf(m.created)}</time>`}</div>
       <div class="body">
         ${first && html`<div class="byline">${author}<time title=${fullTime(m.created)}>${when(m.created)}</time>${m.pinned && html`<${Icon} name="pin" size=${12} />`}</div>`}
@@ -292,7 +292,7 @@ function Composer({ c, g }) {
   };
 
   const suggest = () => {
-    const t = ref.current, m = /(?:^|\s)([@#:])([\p{L}\p{N}_.+-]*)$/u.exec(t.value.slice(0, t.selectionStart));
+    const may = can(c, P.MENTION_EVERYONE), t = ref.current, m = /(?:^|\s)([@#:])([\p{L}\p{N}_.+-]*)$/u.exec(t.value.slice(0, t.selectionStart));
     if (!m) return setHint(null);
     const [, kind, word] = m, q = word.toLowerCase();
     let options = [];
@@ -300,17 +300,18 @@ function Composer({ c, g }) {
       const people = g ? g.members.map((x) => x.user) : c.recipients;
       options = people.filter((u) => `${u.username} ${u.displayName} ${memberOf(g, u.id)?.nick ?? ''}`.toLowerCase().includes(q)).slice(0, 7).map((u) => ({ insert: `@${u.username} `, label: nameIn(g, u), side: `@${u.username}`, icon: html`<${Avatar} user=${u} size=${22} />` }));
       if (g) {
-        options.push(...g.roles.filter((r) => r.id !== g.id && (r.mentionable || can(c, P.MENTION_EVERYONE)) && r.name.toLowerCase().includes(q)).map((r) => ({ insert: `@${r.name} `, label: `@${r.name}`, side: tr('role') })));
-        if (can(c, P.MENTION_EVERYONE)) options.push(...['everyone', 'here'].filter((x) => x.startsWith(q)).map((x) => ({ insert: `@${x} `, label: `@${x}`, side: x === 'here' ? tr('everyone online') : tr('the whole channel') })));
+        options.push(...g.roles.filter((r) => r.id !== g.id && r.name.toLowerCase().includes(q)).map((r) => ({ insert: `@${r.name} `, label: `@${r.name}`, ...(r.mentionable || may ? { side: tr('role') } : { off: true, side: tr('Only people with the permission can mention this role.') }) })));
+        options.push(...['everyone', 'here'].filter((x) => x.startsWith(q)).map((x) => ({ insert: `@${x} `, label: `@${x}`, ...(may ? { side: x === 'here' ? tr('everyone online') : tr('the whole channel') } : { off: true, side: tr("You don't have the permission for this.") }) })));
       }
     } else if (kind === '#' && g) options = g.channels.filter((x) => ['text', 'thread', 'forum'].includes(x.type) && x.name.toLowerCase().includes(q)).slice(0, 8).map((x) => ({ insert: `#${x.name} `, label: `#${x.name}` }));
     else if (kind === ':' && q.length > 1) {
       options = [...state.guilds.values()].flatMap((x) => x.emojis).filter((e) => e.name.toLowerCase().includes(q)).slice(0, 5).map((e) => ({ insert: `:${e.name}: `, label: `:${e.name}:`, icon: customEmoji(e.name, e.id) }));
       for (const [slug, char] of emojiBySlug) { if (options.length >= 8) break; if (slug.includes(q)) options.push({ insert: `${char} `, label: `:${slug}:`, icon: char }); }
     }
-    setHint(options.length ? { options, at: 0, from: t.selectionStart - word.length - 1 } : null);
+    setHint(options.length ? { options, at: options.findIndex((o) => !o.off), from: t.selectionStart - word.length - 1 } : null);
   };
   const accept = (o) => {
+    if (o.off) return;
     const t = ref.current;
     t.setRangeText(o.insert, hint.from, t.selectionStart, 'end');
     state.drafts.set(c.id, t.value);
@@ -318,6 +319,13 @@ function Composer({ c, g }) {
     t.focus();
   };
   const insert = (text) => { const t = ref.current; t.setRangeText(text, t.selectionStart, t.selectionEnd, 'end'); state.drafts.set(c.id, t.value); grow(t); t.focus(); };
+  /** The button does what typing an @ does, for those who don't know about it. */
+  const mention = () => {
+    const t = ref.current;
+    if (!/(?:^|\s)@[\p{L}\p{N}_.+-]*$/u.test(t.value.slice(0, t.selectionStart))) insert(/\S$/.test(t.value.slice(0, t.selectionStart)) ? ' @' : '@');
+    t.focus();
+    suggest();
+  };
   const input = (e) => {
     state.drafts.set(c.id, e.target.value);
     grow(e.target);
@@ -326,10 +334,10 @@ function Composer({ c, g }) {
   };
   const key = (e) => {
     if (e.isComposing) return;
-    if (hint && ['ArrowDown', 'ArrowUp', 'Enter', 'Tab', 'Escape'].includes(e.key)) {
+    if (hint && (e.key === 'Escape' || (hint.at >= 0 && ['ArrowDown', 'ArrowUp', 'Enter', 'Tab'].includes(e.key)))) {
       e.preventDefault(); e.stopPropagation();
       if (e.key === 'Escape') setHint(null);
-      else if (e.key.startsWith('Arrow')) setHint({ ...hint, at: (hint.at + (e.key === 'ArrowDown' ? 1 : -1) + hint.options.length) % hint.options.length });
+      else if (e.key.startsWith('Arrow')) { const n = hint.options.length, by = e.key === 'ArrowDown' ? 1 : n - 1; let at = (hint.at + by) % n; while (hint.options[at].off) at = (at + by) % n; setHint({ ...hint, at }); }
       else accept(hint.options[hint.at]);
     } else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
     else if (e.key === 'ArrowUp' && !e.target.value) {
@@ -342,14 +350,15 @@ function Composer({ c, g }) {
   const typing = who.length > 3 ? tr('Several people are typing…') : who.length ? who.length > 1 ? tr`${who.join(', ')} are typing…` : tr`${who[0]} is typing…` : '';
   const label = blocked ? tr('You blocked this person') : timedOut ? tr`You're timed out until ${when(memberOf(g, state.me.id).timeoutUntil)}` : noText ? tr`You can't write here: a moderator silenced you ${untilWhen(noText)}` : !allowed ? tr("You can't send messages here") : tr`Message ${c.recipients || c.type === 'thread' ? channelName(c) : `#${c.name}`}`;
   return html`<div class="composer">
-    ${hint && html`<ul class="hints" role="listbox">${hint.options.map((o, i) => html`<li role="option" aria-selected=${i === hint.at} class=${i === hint.at ? 'on' : ''} onMouseDown=${(e) => { e.preventDefault(); accept(o); }}>${o.icon}<span>${o.label}</span><small>${o.side}</small></li>`)}</ul>`}
-    ${reply && html`<div class="replying">Replying to <b>${nameIn(g, reply.author)}</b><span>${said(reply, g).slice(0, 100)}</span><${IconButton} icon="x" size=${16} label="Cancel reply" onClick=${() => { state.replies.delete(c.id); update(); }} /></div>`}
+    ${hint && html`<ul class="hints" role="listbox">${hint.options.map((o, i) => html`<li role="option" aria-selected=${i === hint.at} aria-disabled=${o.off} class=${i === hint.at ? 'on' : o.off ? 'off' : ''} onMouseDown=${(e) => { e.preventDefault(); accept(o); }}>${o.icon}<span>${o.label}</span><small>${o.side}</small></li>`)}</ul>`}
+    ${reply && html`<div class="replying">Replying to <b data-user=${reply.author.id}>${nameIn(g, reply.author)}</b><span>${said(reply, g).slice(0, 100)}</span><${IconButton} icon="x" size=${16} label="Cancel reply" onClick=${() => { state.replies.delete(c.id); update(); }} /></div>`}
     <${PendingFiles} files=${files} setFiles=${setFiles} />${allowed && html`<${PendingPoll} at=${c.id} />`}
     <div class="compose-row">
       ${can(c, P.ATTACH) && allowed && html`<${IconButton} icon="clip" label="Attach files" onClick=${async () => addFiles(await pickFile('', true))} />`}
       ${canPoll(c) && allowed && html`<${IconButton} icon="poll" label="Create a poll" onClick=${() => writePoll(c.id)} />`}
       <textarea ref=${ref} rows="1" maxlength="4000" disabled=${!allowed} placeholder=${label} aria-label=${label} onInput=${input} onKeyDown=${key} onClick=${suggest} onBlur=${() => setHint(null)}
         onPaste=${(e) => { if (e.clipboardData.files.length) { e.preventDefault(); addFiles(e.clipboardData.files); } }}></textarea>
+      ${allowed && c.type !== 'dm' && html`<${IconButton} icon="at" label="Mention someone" onClick=${mention} />`}
       ${allowed && html`<${IconButton} icon="emoji" label="Insert emoji" onClick=${() => pickEmoji((e) => insert(e.replace(/^<:(\w+):.+>$/, ':$1:') + ' '))} />
       <${IconButton} icon="send" label="Send" on=${false} disabled=${busy} onClick=${send} />`}
     </div>

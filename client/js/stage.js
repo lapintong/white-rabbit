@@ -1,6 +1,6 @@
 // The call view: a tile for each person, camera and shared screen.
 import { tr } from './i18n.js';
-import { colorIn, guild, inVoice, nameIn, prefs, setPrefs, state, update } from './store.js';
+import { colorIn, findChannel, guild, inVoice, nameIn, prefs, setPrefs, state, update } from './store.js';
 import { Avatar, Icon, IconButton, html, openModal, percent, useEffect, useRef, useState } from './ui.js';
 import { hold, isPreparing, talking } from './mic.js';
 import { answerDirect, applyOutput, boardOf, call, connectionTo, isDirect, isHushed, isOffered, isWatching, join, leave, maySpeak, restartMic, streamOf, toggleDeaf, toggleMute, stopScreen, watch, watched } from './voice.js';
@@ -41,7 +41,7 @@ function TalkButton() {
 }
 export function Controls() {
   return html`<div class="controls">
-    ${!maySpeak() && html`<p class="no-voice" role="status">${state.voice.get(state.me.id)?.silenced ? tr('A moderator silenced you. Nobody hears you here.') : tr("You can't speak in this channel.")}</p>`}
+    ${!maySpeak() && html`<p class="no-voice" role="status">${state.voice.get(state.me.id)?.silenced ? tr('A moderator silenced you. Nobody hears you here.') : state.guilds.get(findChannel(call.channelId)?.guildId)?.afk?.channelId === call.channelId ? tr('This is the AFK channel. Nobody\'s microphone works here. Join another channel to speak.') : tr("You can't speak in this channel.")}</p>`}
     ${prefs.inputMode === 'push' && html`<${TalkButton} />`}
     <${IconButton} icon=${call.mute ? 'micoff' : 'mic'} label=${call.mute ? tr('Unmute') : tr('Mute')} danger=${call.mute} onClick=${toggleMute} />
     <${IconButton} icon="audiolines" label=${isPreparing() ? tr('Noise reduction is starting…') : tr('Reduce background noise')} on=${prefs.noise} disabled=${isPreparing()} onClick=${() => { setPrefs({ noise: !prefs.noise }); restartMic(); }} />
