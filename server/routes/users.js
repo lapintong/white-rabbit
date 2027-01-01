@@ -8,7 +8,7 @@ import { hasOwner, levelOf, log, makeOwner, needOwnerCode, needSettled } from '.
 import { settings } from '../settings.js';
 import * as view from '../views.js';
 import { bootId } from '../reach.js';
-import { createGuild, invite, joinGuild, removeMember } from './guilds.js';
+import { createGuild, creationInvite, invite, joinGuild, needOpen, removeMember, useCreationInvite } from './guilds.js';
 import { API, OLDEST_APP } from '../version.js';
 
 const handle = (v) => {
@@ -35,18 +35,20 @@ route('GET /api/info', () => ({ id: bootId, name: settings.name, icon: settings.
 
 route('POST /api/auth/register', ({ req, body }) => {
   limit(`register:${clientIp(req)}`, 10, 3600_000);
-  let from = null;
+  let from = null, maker = null;
   if (body.owner) needOwnerCode(body.owner);
   else {
     if (!hasOwner()) fail(403, "This server isn't set up yet. Its owner has to create the SuperAdmin account first.");
-    if (settings.registration === 'closed') fail(403, 'New accounts are closed on this server.');
-    if (body.invite) from = invite(String(body.invite));
+    if (body.invite) maker = creationInvite(String(body.invite)); // the SuperAdmin asked for this person, so closed doesn't count
+    if (settings.registration === 'closed' && !maker) fail(403, 'New accounts are closed on this server.');
+    if (body.invite) { if (!maker) { from = invite(String(body.invite)); needOpen(from.guild_id); } }
     else if (settings.registration !== 'open') fail(403, 'You need an invite link to create an account here.');
     if (from && get("SELECT standing FROM users WHERE id = ?", from.creator_id)?.standing !== 'active') fail(404, 'This invite is not valid or has expired.');
   }
-  const { username, displayName } = names(str(body.pseudonym ?? '', 'Pseudonym', { max: 32 })), id = newId(), now = Date.now(), waits = !body.owner && settings.registration === 'approval';
+  const { username, displayName } = names(str(body.pseudonym ?? '', 'Pseudonym', { max: 32 })), id = newId(), now = Date.now(), waits = !body.owner && !maker && settings.registration === 'approval'; // the SuperAdmin's own invite is the approval
   run('INSERT INTO users (id, username, display_name, login_hash, standing, created, invited_by, invite_guild, approved_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    id, username, displayName, loginHash(body.login), waits ? 'pending' : 'active', now, from?.creator_id, from?.guild_id, waits ? null : now);
+    id, username, displayName, loginHash(body.login), waits ? 'pending' : 'active', now, (from ?? maker)?.creator_id, from?.guild_id, waits ? null : now);
+  if (maker) { useCreationInvite(maker, id); staffChanged(); }
   if (from) run('UPDATE invites SET uses = uses + 1 WHERE code = ?', from.code);
   if (body.owner) {
     makeOwner(id);

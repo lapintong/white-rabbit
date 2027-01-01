@@ -5,7 +5,19 @@ import { Avatar, Dialog, Icon, IconButton, STATUS_LABEL, closeModal, confirm, ht
 import { NewDm } from './settings.js';
 import { memberItems, message, openProfile } from './members.js';
 import { Badge } from './sidebar.js';
+import { emojiBySlug, mentionsIn } from './chat.js';
+import { encode } from './md.js';
+import { seal } from './crypto.js';
 
+/** Writes to someone without opening the conversation. */
+export async function quickMessage(userId, text) {
+  const { id } = await api('POST', '/dms', { userIds: [userId] });
+  for (let i = 0; !state.dms.has(id) && i < 50; i++) await new Promise((r) => setTimeout(r, 100)); // it arrives over the live connection
+  const c = state.dms.get(id);
+  if (!c) throw new Error(tr("Can't reach the server. Check your connection."));
+  const body = encode(text, null, emojiBySlug).trim();
+  await api('POST', `/channels/${id}/messages`, { sealed: await seal(c, 'message', { body }), attachments: [], mentions: mentionsIn(body) });
+}
 const latest = (c) => c.lastMessageId ?? c.id;
 const sorted = () => [...state.dms.values()].sort((a, b) => (latest(b) > latest(a) ? 1 : -1));
 export const freshDms = () => sorted().filter((c) => c.mentions > 0 && !isMuted(c));
@@ -30,7 +42,7 @@ export function HomeList() {
   return html`<ul class="channels"><li><div class=${`chan ${!state.channelId ? 'on' : ''}`}><button type="button" onClick=${() => { go(null); set({ drawer: false }); }}><${Icon} name="users" size=${18} /><span>Friends</span></button><${Badge} n=${pending} /></div></li>
     <li class="category"><div class="cat-head"><span>Direct messages</span><${IconButton} icon="plus" size=${16} label="New message" onClick=${() => openModal(NewDm)} /></div><ul>
     ${dms.map((c) => html`<li key=${c.id}><div class=${`chan dm ${state.channelId === c.id ? 'on' : ''} ${unread(c) ? 'fresh' : ''} ${isMuted(c) ? 'muted' : ''}`}>
-      <button type="button" aria-current=${state.channelId === c.id} onClick=${() => go(null, c.id)} onContextMenu=${(e) => openMenu(e, dmItems(c))}><${DmFace} c=${c} size=${32} status /><span>${channelName(c)}${about(c) && html`<small>${about(c)}</small>`}</span>${inVoice(c.id).length > 0 && html`<${Icon} name="phone" size=${14} />`}</button><${Badge} n=${c.mentions} />
+      <button type="button" aria-current=${state.channelId === c.id} onClick=${() => go(null, c.id)} onContextMenu=${(e) => openMenu(e, () => dmItems(c))}><${DmFace} c=${c} size=${32} status /><span>${channelName(c)}${about(c) && html`<small>${about(c)}</small>`}</span>${inVoice(c.id).length > 0 && html`<${Icon} name="phone" size=${14} />`}</button><${Badge} n=${c.mentions} />
       <${IconButton} icon="x" size=${15} label=${c.type === 'dm' ? tr('Close conversation') : tr('Leave group')} onClick=${() => close(c)} /></div></li>`)}
     ${!dms.length && html`<li class="muted pad">Conversations you start show up here.</li>`}</ul></li></ul>`;
 }

@@ -2,7 +2,7 @@
 import { LANGUAGES, heard, tr } from './i18n.js';
 import { VERSION } from './version.js';
 import { api, attempt, channelName, desktop, findChannel, fixedLanguage, go, others, prefs, server, set, setPrefs, signOut, signedOut, state, toast, update, upload, written } from './store.js';
-import { Avatar, Dialog, Field, Form, Icon, IconButton, Toggle, closeModal, confirm, copy, html, initials, percent, pickFile, pickImage, useEffect, useRef, useState, when } from './ui.js';
+import { Avatar, Dialog, Field, Form, Icon, IconButton, Toggle, closeModal, confirm, copy, html, initials, openModal, percent, pickFile, pickImage, useEffect, useRef, useState, when } from './ui.js';
 import { VideoTab } from './camera.js';
 import { applyInput, canListen, chooseKey, isPreparing, stopChoosing, watchLevel } from './mic.js';
 import { applyOutput, call, currentTake, deleteTake, finishTake, isTesting, listening, playTake, recordTake, recorded, restartMic, stopTest, testMic } from './voice.js';
@@ -10,13 +10,15 @@ import { changeNumber, deleteAccount, replaceKeys } from './crypto.js';
 import { LONGEST, SOUNDS, setOwn, setWanted, tryOut } from './sounds.js';
 import { CHANNEL_PERMS, P, PERM_GROUPS, isPlace, permLabel, topOrder } from './perms.js';
 import { level } from './staff.js';
+import { ForumsTab, LimitsTab } from './communities.js';
 import { AppUpdate } from './updates.js';
 import { pickLogo } from './logo.js';
+import { WhatsNew } from './whatsnew.js';
 
 const onlyHere = (address) => /^(localhost|127\.0\.0\.1)$/.test(new URL(address).hostname);
 /** Someone who runs the server and opens it as localhost still gets a link that works for others, once it has a domain name. */
 const inviteBase = () => (onlyHere(server) && state.config.address) || server;
-const inviteLink = (code) => `${inviteBase()}/invite/${code}`;
+export const inviteLink = (code) => `${inviteBase()}/invite/${code}`;
 
 /** The settings pages. A section with unsaved text stays in the page while another one is shown, and Save covers them all. */
 export function Tabs({ title, tabs, huge, first, note }) {
@@ -28,7 +30,7 @@ export function Tabs({ title, tabs, huge, first, note }) {
     setKept((k) => [...k.filter((x) => x !== current && x !== name), ...(unsaved ? [current] : [])]);
     setAt(name);
   };
-  const save = async () => {
+  const save = async (close) => {
     setBusy(true);
     try {
       for (const form of box.current.querySelectorAll('form[data-unsaved]')) {
@@ -36,8 +38,10 @@ export function Tabs({ title, tabs, huge, first, note }) {
         if (!ok) { show(form.closest('[data-section]').dataset.section); setTimeout(() => form.reportValidity(), 50); return; }
       }
       if (!(await written())) return; // the message about it is already on screen
-      closeModal();
-      if (!state.guildId && !state.channelId && state.guilds.size) go([...state.guilds.keys()][0]);
+      if (close) {
+        closeModal();
+        if (!state.guildId && !state.channelId && state.guilds.size) go([...state.guilds.keys()][0]);
+      }
       toast(tr('Settings saved'));
     } finally { setBusy(false); }
   };
@@ -46,17 +50,17 @@ export function Tabs({ title, tabs, huge, first, note }) {
     <div class="tabs" role="tablist">${list.map(([name, , n]) => html`<button type="button" role="tab" aria-selected=${name === current} onClick=${() => show(name)}>${tr(name)}${n > 0 && html` <span class="badge">${n}</span>`}</button>`)}</div>
     <div class="tab-main">${list.length > 1 && html`<div class="steps">${arrow(-1, 'back', tr('Previous section'))}<h3>${tr(current)}</h3>${arrow(1, 'next', tr('Next section'))}</div>`}
       ${list.filter(([name]) => name === current || kept.includes(name)).map(([name, Body]) => html`<div class="tab-body" role="tabpanel" key=${name} data-section=${name} hidden=${name !== current}><${Body} /></div>`)}</div></div>
-    <footer class="save-bar">${note && html`<small class="versions">${note}</small>`}<button type="button" class="btn" disabled=${busy} onClick=${save}>${busy ? tr('Saving…') : tr('Save and close')}</button></footer><//>`;
+    <footer class="save-bar">${note && html`<small class="versions">${note}</small>`}<button type="button" class="btn quiet" disabled=${busy} onClick=${() => save(false)}>Save</button><button type="button" class="btn" disabled=${busy} onClick=${() => save(true)}>${busy ? tr('Saving…') : tr('Save and close')}</button></footer><//>`;
 }
 
 /* ---------- creating and joining ---------- */
 
 export function GuildDialog() {
-  const allowed = state.config.createServers === 'everyone' || level() > 1;
-  return html`<${Dialog} title="Add a community">
+  const allowed = state.info?.api >= 7 ? state.me.mayCreate : state.config.createServers === 'everyone' || level() > 1;
+  return html`<${Dialog} title="Add a community"><p>${state.config.name} is the server. It can host several communities, and each has its own channels, members, roles and admins.</p>
     ${allowed && html`<${Form} action="Create community" onSubmit=${async (f) => { const r = await api('POST', '/guilds', { name: f.get('name') }); closeModal(); go(r.id); }}>
-      <${Field} label="Name of your new community" hint="A community has its own channels, members and roles." name="name" required minlength="2" maxlength="100" defaultValue=${tr`${state.me.displayName}'s community`} autofocus /><//>`}
-    ${allowed && html`<hr />`}
+      <${Field} label="Name of your new community" hint="You become its owner. Running the server stays with its SuperAdmin." name="name" required minlength="2" maxlength="100" defaultValue=${tr`${state.me.displayName}'s community`} autofocus /><//>`}
+    ${allowed ? html`<hr />` : state.info?.api >= 7 && html`<p class="muted">To create one here, ask the SuperAdmin of this server for an invitation.</p>`}
     <${Form} action="Join" onSubmit=${async (f) => {
       const text = f.get('code').trim();
       let other = null; // the address of another White Rabbit server, or an invite to one
@@ -67,7 +71,7 @@ export function GuildDialog() {
       }
       const r = await api('POST', `/invites/${encodeURIComponent(text.split('/').pop())}`);
       closeModal();
-      go(r.id);
+      if (r.create) { state.me = { ...state.me, mayCreate: true }; openModal(GuildDialog); } else go(r.id);
     }}>
       <${Field} label="Or enter an invite link, or the address of another White Rabbit server" hint=${desktop ? tr('You stay connected to all servers. Each has an account and keys of its own, and none learns about the others.') : tr('Other addresses open in a tab of their own. The desktop app shows everything in one list.')} name="code" required placeholder=${inviteLink('AbC123')} /><//><//>`;
 }
@@ -76,6 +80,7 @@ export function JoinInvite({ code }) {
   useEffect(() => { api('GET', `/invites/${encodeURIComponent(code)}`).then(setInfo, (e) => setInfo({ error: e.message })); }, []);
   const done = () => { state.invite = null; closeModal(); };
   return html`<${Dialog} title="Invitation">${!info ? html`<p>Loading…</p>` : info.error ? html`<p>${info.error}</p><footer><button type="button" class="btn" onClick=${done}>Close</button></footer>`
+    : info.create ? html`<p>${info.create === 1 ? tr`The SuperAdmin of ${state.config.name} invites you to create a community of your own here.` : tr`The SuperAdmin of ${state.config.name} invites you to create up to ${info.create} communities of your own here.`}</p><${Form} action="Accept" onSubmit=${async () => { await api('POST', `/invites/${encodeURIComponent(code)}`); state.me = { ...state.me, mayCreate: true }; done(); openModal(GuildDialog); }} />`
     : html`<p>You're invited to <b>${info.name}</b>, which has ${info.members} ${info.members === 1 ? tr('member') : tr('members')}.</p>
       <${Form} action="Join" onSubmit=${async () => { const r = await api('POST', `/invites/${encodeURIComponent(code)}`); done(); go(r.id, null, { replace: true }); }} />`}<//>`;
 }
@@ -117,7 +122,7 @@ export function MoveChannel({ g, c }) {
     <${Field} label="Category" hint="A channel without permissions of its own takes over those of the category."><select name="parent"><option value="" selected=${!c.parentId}>${tr('No category')}</option>${g.channels.filter((x) => x.type === 'category').map((x) => html`<option value=${x.id} selected=${x.id === c.parentId}>${x.name}</option>`)}</select><//><//><//>`;
 }
 function PeoplePicker({ people }) {
-  return people.length ? html`<ul class="pick-list">${people.map((u) => html`<li><label><${Avatar} user=${u} size=${28} /><span>${u.displayName} <small>@${u.username}</small></span><input type="checkbox" name="who" value=${u.id} /></label></li>`)}</ul>` : html`<p class="muted">Add friends first, then you can start a conversation here.</p>`;
+  return people.length ? html`<ul class="pick-list">${people.map((u) => html`<li data-user=${u.id}><label><${Avatar} user=${u} size=${28} /><span>${u.displayName} <small>@${u.username}</small></span><input type="checkbox" name="who" value=${u.id} /></label></li>`)}</ul>` : html`<p class="muted">Add friends first, then you can start a conversation here.</p>`;
 }
 const friends = () => state.relationships.filter((r) => r.type === 'friend').map((r) => state.users.get(r.user.id));
 export function NewDm() {
@@ -128,7 +133,7 @@ export function AddPeople({ dm }) {
   return html`<${Dialog} title="Edit group"><${Form} action="Save" onSubmit=${async (f) => { if (f.get('name') !== dm.name) await api('PATCH', `/channels/${dm.id}`, { name: f.get('name') }); for (const id of f.getAll('who')) await api('PUT', `/dms/${dm.id}/recipients/${id}`); closeModal(); }}>
     <${Field} label="Group name" name="name" maxlength="60" defaultValue=${dm.name} placeholder=${others(dm).map((u) => u.displayName).join(', ')} />
     <h3>Add friends</h3><${PeoplePicker} people=${friends().filter((u) => !there.includes(u.id))} />
-    ${dm.ownerId === state.me.id && html`<h3>In this group</h3><ul class="plain-list">${others(dm).map((u) => html`<li><${Avatar} user=${u} size=${28} /><span>${u.displayName}</span><button type="button" class="btn quiet" onClick=${() => { closeModal(); attempt(api('DELETE', `/dms/${dm.id}/recipients/${u.id}`)); }}>Remove</button></li>`)}</ul>`}<//><//>`;
+    ${dm.ownerId === state.me.id && html`<h3>In this group</h3><ul class="plain-list">${others(dm).map((u) => html`<li data-user=${u.id}><${Avatar} user=${u} size=${28} /><span>${u.displayName}</span><button type="button" class="btn quiet" onClick=${() => { closeModal(); attempt(api('DELETE', `/dms/${dm.id}/recipients/${u.id}`)); }}>Remove</button></li>`)}</ul>`}<//><//>`;
 }
 export const LeaveServer = (g) => confirm({ title: tr`Leave ${g.name}?`, text: tr('You need a new invite to come back.'), action: tr('Leave'), onYes: () => attempt(api('POST', `/guilds/${g.id}/leave`)) });
 
@@ -265,12 +270,19 @@ function StartWithComputer() {
   useEffect(() => { desktop.autostart().then(setOn, () => {}); }, []);
   return on !== null && html`<${Toggle} label="Start White Rabbit with the computer" hint="The app opens when you sign in to this computer." checked=${on} onChange=${async (v) => { const now = await attempt(desktop.autostart(v)); setOn(now ?? on); if (now !== undefined && now !== v) toast(tr('Your system did not allow this. Look in its settings for programs that start by themselves.'), true); }} />`;
 }
+/** What the cross in the corner of the window does, for the whole desktop app. */
+function ClosingCross() {
+  const [v, setV] = useState(null);
+  useEffect(() => { desktop.closing().then(setV, () => {}); }, []);
+  return v && html`<${Field} label="When I close the window" hint=${v === 'tray' ? tr('Calls and messages go on. Open White Rabbit again from its icon beside the clock, or quit there.') : v === 'taskbar' ? tr('Calls and messages go on, and the window stays in the taskbar. To quit, use the icon beside the clock or the menu.') : tr('You leave your call, and no messages arrive until you open the app again.')}><select value=${v} onChange=${async (e) => setV(await desktop.closing(e.target.value))}>
+    <option value="quit">Quit White Rabbit</option><option value="taskbar">Minimise to the taskbar</option><option value="tray">Minimise to the icon beside the clock</option></select><//>`;
+}
 function AppTab() {
   const allowed = 'Notification' in window && Notification.permission === 'granted';
-  return html`<${AppUpdate} /><${Field} label="Theme"><select value=${prefs.theme} onChange=${(e) => setPrefs({ theme: e.target.value })}><option value="dark">Dark</option><option value="light">Light</option><option value="auto">Same as this device</option></select><//>
+  return html`<${AppUpdate} /><button type="button" class="link" onClick=${() => openModal(WhatsNew)}>What's new in version ${VERSION}</button><${Field} label="Theme"><select value=${prefs.theme} onChange=${(e) => setPrefs({ theme: e.target.value })}><option value="dark">Dark</option><option value="light">Light</option><option value="auto">Same as this device</option></select><//>
     <button type="button" class="btn quiet" onClick=${style}>Change the look</button>
     <${Toggle} label="Compact messages" hint="Hides pictures next to messages." checked=${prefs.compact} onChange=${(v) => setPrefs({ compact: v })} />
-    ${desktop?.autostart && html`<${StartWithComputer} />`}
+    ${desktop?.closing && html`<${ClosingCross} />`}${desktop?.autostart && html`<${StartWithComputer} />`}
     <${Toggle} label="Desktop notifications" hint=${allowed ? tr('For mentions and direct messages. Turn them off in your browser.') : tr('For mentions and direct messages.')} checked=${allowed} disabled=${allowed || !('Notification' in window)}
       onChange=${async () => { if ((await Notification.requestPermission()) !== 'granted') toast(tr('Your browser is blocking notifications. Allow them in the site settings.'), true); update(); }} />`;
 }
@@ -313,8 +325,8 @@ function RolesTab({ g }) {
     <${Permissions} value=${role.perms} holder=${g.perms} onChange=${(perms) => save({ perms })} />
     ${!everyone && html`<footer><button type="button" class="btn danger" onClick=${async () => { await attempt(api('DELETE', `${url}/${id}`)); setId(null); }}>Delete role</button></footer>`}</fieldset>`;
 }
-/** Who may change the name and logo of a community: its own managers, and the admins of the server who are in it. */
-export const canName = (g) => !!(g.perms & P.MANAGE_GUILD) || level() > 1;
+/** Who may change the name and logo of a community. Ranks of the server don't count in it. */
+export const canName = (g) => !!(g.perms & P.MANAGE_GUILD) || (state.info?.api < 7 && level() > 1);
 function OverviewTab({ g }) {
   const heirs = g.members.filter((m) => m.user.id !== state.me.id), owner = g.ownerId === state.me.id;
   const icon = (v) => attempt(api('PATCH', `/guilds/${g.id}`, { icon: v }));
@@ -346,7 +358,7 @@ function InvitesTab({ g }) {
 }
 function BansTab({ g }) {
   const [list, load] = useList(`/guilds/${g.id}/bans`);
-  return html`${list && !list.length && html`<p class="muted">Nobody is banned.</p>`}<ul class="plain-list">${(list ?? []).map((b) => html`<li key=${b.user.id}><${Avatar} user=${b.user} size=${30} /><span>${b.user.displayName}<small>${b.reason || tr('No reason given')}</small></span><button type="button" class="btn quiet" onClick=${async () => { await attempt(api('DELETE', `/guilds/${g.id}/bans/${b.user.id}`)); load(); }}>Unban</button></li>`)}</ul>`;
+  return html`${list && !list.length && html`<p class="muted">Nobody is banned.</p>`}<ul class="plain-list">${(list ?? []).map((b) => html`<li key=${b.user.id} data-user=${b.user.id}><${Avatar} user=${b.user} size=${30} /><span>${b.user.displayName}<small>${b.reason || tr('No reason given')}</small></span><button type="button" class="btn quiet" onClick=${async () => { await attempt(api('DELETE', `/guilds/${g.id}/bans/${b.user.id}`)); load(); }}>Unban</button></li>`)}</ul>`;
 }
 function AuditTab({ g }) {
   const [list] = useList(`/guilds/${g.id}/audit`);
@@ -357,16 +369,19 @@ export function GuildSettings({ id }) {
   useEffect(() => { if (gone) closeModal(); }, [gone]);
   if (gone) return null;
   const can = (p) => g.perms & p, tab = (T) => () => html`<${T} g=${state.guilds.get(id)} />`;
-  const [tabs] = useState(() => [canName(g) && ['Overview', tab(OverviewTab)], can(P.MANAGE_ROLES) && ['Roles', tab(RolesTab)], can(P.MANAGE_EMOJI) && ['Emoji', tab(EmojiTab)], can(P.MANAGE_GUILD) && ['Invites', tab(InvitesTab)], can(P.BAN) && ['Bans', tab(BansTab)], can(P.MANAGE_GUILD) && ['Audit log', tab(AuditTab)]]);
+  const [tabs] = useState(() => [canName(g) && ['Overview', tab(OverviewTab)], can(P.MANAGE_ROLES) && ['Roles', tab(RolesTab)], can(P.MANAGE_EMOJI) && ['Emoji', tab(EmojiTab)], can(P.MANAGE_GUILD) && state.info?.api >= 7 && ['Forum', tab(ForumsTab)], can(P.MANAGE_GUILD) && state.info?.api >= 7 && ['Limits', tab(LimitsTab)], can(P.MANAGE_GUILD) && ['Invites', tab(InvitesTab)], can(P.BAN) && ['Bans', tab(BansTab)], can(P.MANAGE_GUILD) && ['Audit log', tab(AuditTab)]]);
   return html`<${Tabs} title=${g.name} tabs=${tabs} />`;
 }
 
 /* ---------- channel settings ---------- */
 
 function ChannelOverview({ c }) {
-  const forum = c.type === 'forum', calendar = c.type === 'calendar', line = c.type === 'separator', written = c.type === 'text' || forum || calendar;
-  return html`<${Form} save onSubmit=${(f) => api('PATCH', `/channels/${c.id}`, { name: f.get('name'), ...(written && { topic: f.get('topic'), ...(!calendar && { slowmode: Number(f.get('slowmode')) }), openHistory: !!f.get('history') }) })}>
+  const forum = c.type === 'forum', calendar = c.type === 'calendar', line = c.type === 'separator', written = c.type === 'text' || forum || calendar, voice = c.type === 'voice' && state.info?.api >= 7;
+  const g = state.guilds.get(c.guildId), [afk, setAfk] = useState(g?.afk?.channelId === c.id), other = g?.afk && g.afk.channelId !== c.id && g.channels.find((x) => x.id === g.afk.channelId);
+  return html`<${Form} save onSubmit=${(f) => api('PATCH', `/channels/${c.id}`, { name: f.get('name'), ...(written && { topic: f.get('topic'), ...(!calendar && { slowmode: Number(f.get('slowmode')) }), openHistory: !!f.get('history') }), ...(voice && { afk: !!f.get('afk'), ...(f.get('afk') && { afkMinutes: Number(f.get('minutes')) }) }) })}>
     <${Field} label=${line ? tr('Text on the line (optional)') : tr('Name')} name="name" required=${!line} maxlength="60" defaultValue=${c.name} />
+    ${voice && html`<label class="toggle"><span>AFK channel<small>${other ? tr`Now it is ${other.name}. There is one in each community, so this takes its place. ` : ''}People who don't speak for a while are moved here, and nobody's microphone works in here. People who share their screen or watch a stream stay where they are.</small></span><input type="checkbox" name="afk" checked=${afk} onChange=${(e) => setAfk(e.target.checked)} /></label>
+      ${afk && html`<${Field} label="Minutes without speaking" name="minutes" type="number" min="1" max="240" required defaultValue=${g.afk?.minutes ?? 15} />`}`}
     ${written && html`<${Field} label=${forum || calendar ? tr('Description') : tr('Topic')}><textarea name="topic" rows="2" maxlength="500">${c.topic}</textarea><//>
     ${!calendar && html`<${Field} label="Slow mode" hint=${forum ? tr('How long each person waits between posts.') : tr('How long each person waits between messages.')}><select name="slowmode">${[[0, tr('Off')], [5, tr('5 seconds')], [10, tr('10 seconds')], [30, tr('30 seconds')], [60, tr('1 minute')], [300, tr('5 minutes')], [3600, tr('1 hour')]].map(([v, l]) => html`<option value=${v} selected=${v === c.slowmode}>${l}</option>`)}</select><//>`}
     <label class="toggle"><span>${calendar ? tr('New members can read earlier events') : forum ? tr('New members can read earlier posts') : tr('New members can read earlier messages')}<small>${calendar ? tr('Covers events added while this is on. Someone who has them must be online to pass on the keys.') : forum ? tr('Covers posts written while this is on. Someone who has them must be online to pass on the keys.') : tr('Covers messages sent while this is on. Someone who has them must be online to pass on the keys.')}</small></span><input type="checkbox" role="switch" name="history" defaultChecked=${c.openHistory} /></label>`}<//>`;

@@ -158,7 +158,7 @@ function save(name, content) {
   const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([content], { type: 'text/calendar' })), download: name });
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
 }
-const Person = ({ g, id, children }) => { const u = state.users.get(id); return u ? html`<li><button type="button" class="who" onClick=${(e) => openProfile(e, u, g)}><${Avatar} user=${u} size=${26} status /><span style=${{ color: colorIn(g, u) }}>${nameIn(g, u)}</span></button>${children}</li>` : null; };
+const Person = ({ g, id, children }) => { const u = state.users.get(id); return u ? html`<li><button type="button" class="who" data-user=${id} onClick=${(e) => openProfile(e, u, g)}><${Avatar} user=${u} size=${26} status /><span style=${{ color: colorIn(g, u) }}>${nameIn(g, u)}</span></button>${children}</li>` : null; };
 
 function EventDialog({ id, channelId, at }) {
   const m = state.chats.get(channelId)?.list.find((x) => x.id === id), c = findChannel(channelId), e = m?.event;

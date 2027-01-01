@@ -74,6 +74,12 @@ route('PATCH /api/channels/:c', ({ userId, params, body }) => {
     body.topic === undefined ? c.topic : str(body.topic, 'Topic', { max: 500 }),
     body.slowmode === undefined ? c.slowmode : int(body.slowmode, 'Slow mode', 0, 21600),
     body.openHistory === undefined ? c.open_history : body.openHistory === true, c.id);
+  if (body.afk !== undefined) {
+    if (c.type !== 'voice') fail(400, 'Only a voice channel can be the AFK channel.');
+    const was = get('SELECT afk_channel, afk_minutes FROM guilds WHERE id = ?', c.guild_id), minutes = body.afkMinutes === undefined ? was.afk_minutes : int(body.afkMinutes, 'Minutes', 1, 240);
+    if (body.afk === true) run('UPDATE guilds SET afk_channel = ?, afk_minutes = ? WHERE id = ?', c.id, minutes, c.guild_id); // there is only one, so it moves
+    else if (was.afk_channel === c.id) run('UPDATE guilds SET afk_channel = NULL WHERE id = ?', c.guild_id);
+  }
   const opened = body.openHistory !== undefined && body.openHistory !== !!c.open_history;
   audit(c.guild_id, userId, !opened ? 'changed the channel' : body.openHistory ? 'let new members read history in' : 'closed history to new members in', c.name);
   syncGuild(c.guild_id);

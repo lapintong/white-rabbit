@@ -157,6 +157,7 @@ try {
   await chan(ben, 'Welcome').click();
   await ben.locator('.composer').waitFor();
   await menuOf(ada, 'Ben Okafor');
+  await ada.getByRole('menuitem', { name: 'Moderation' }).click();
   await ada.getByRole('menuitem', { name: 'Silence…' }).click();
   const quiet = dialog(ada, 'Silence Ben Okafor');
   await quiet.getByLabel(/^Voice/).uncheck();
@@ -171,6 +172,7 @@ try {
   const speaks = (p) => p.evaluate(async () => (await import('/js/voice.js')).maySpeak());
   assert.equal(await speaks(ben), true);
   await menuOf(ada, 'Ben Okafor');
+  await ada.getByRole('menuitem', { name: 'Moderation' }).click();
   await ada.getByRole('menuitem', { name: 'Change the silence…' }).click();
   await quiet.getByLabel(/^Voice/).check(); await quiet.getByLabel(/^Written/).uncheck();
   await quiet.locator('select').selectOption('-1');
@@ -179,6 +181,7 @@ try {
   assert.equal(await speaks(ben), false);
   await shot(ben, 'silenced-call');
   await menuOf(ada, 'Ben Okafor');
+  await ada.getByRole('menuitem', { name: 'Moderation' }).click();
   await ada.getByRole('menuitem', { name: 'Change the silence…' }).click();
   await quiet.getByLabel(/^Voice/).uncheck();
   await can(quiet, 'Save').click();

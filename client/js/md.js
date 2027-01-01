@@ -32,7 +32,7 @@ function inline(text, ctx) {
     else if (it1 || it2) out.push(h('em', null, inline(it1 || it2, ctx)));
     else if (user) {
       const u = state.users.get(user);
-      out.push(h('button', { type: 'button', class: `mention ${user === state.me.id ? 'me' : ''}`, onClick: (e) => u && openProfile(e, u, ctx.guild) }, `@${u ? nameIn(ctx.guild, u) : tr('unknown')}`));
+      out.push(h('button', { type: 'button', 'data-user': user, class: `mention ${user === state.me.id ? 'me' : ''}`, onClick: (e) => u && openProfile(e, u, ctx.guild) }, `@${u ? nameIn(ctx.guild, u) : tr('unknown')}`));
     } else if (role) {
       const r = ctx.guild?.roles.find((x) => x.id === role);
       out.push(h('span', { class: 'mention', style: r?.color ? { color: r.color } : null }, `@${r?.name ?? tr('deleted role')}`));

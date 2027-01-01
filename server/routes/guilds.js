@@ -2,15 +2,17 @@ import { all, get, newId, randomToken, run, tx } from '../db.js';
 import { claimImage, deleteFile } from '../files.js';
 import { fail, idList, int, limit, route, str } from '../http.js';
 import { leaveVoice, memberJoined, memberLeft, syncGuild, toUser, toUsers, voiceIn } from '../gateway.js';
-import { ALL, DEFAULT, P, memberContext } from '../perms.js';
+import { needRoom, cleanLimits, isFull, limitsOf, memberCount, newLimits, storageOf } from '../limits.js';
+import { ALL, DEFAULT, P, forumRules, memberContext } from '../perms.js';
+import { permLabel } from '../../client/js/perms.js';
 import { postSystem } from './messages.js';
-import { LEVEL, levelOf, needSettled } from '../ranks.js';
-import { settings } from '../settings.js';
+import { LEVEL, levelOf, log, needSettled } from '../ranks.js';
 import * as view from '../views.js';
 
 /** The caller's standing in a guild. Outsiders get the same answer as for a guild that doesn't exist. */
 export function need(guildId, userId, perm = 0) {
   const ctx = memberContext(guildId, userId) ?? fail(404, 'No such community.');
+  if (perm && ctx.suspended) fail(403, 'This community is suspended.');
   if ((ctx.base & perm) !== perm) fail(403, "You don't have permission to do that.");
   return ctx;
 }
@@ -25,7 +27,7 @@ export function createGuild(userId, name, image) {
   const id = newId();
   tx(() => {
     const icon = image ? claimImage(image, userId) : null;
-    run('INSERT INTO guilds VALUES (?, ?, ?, ?)', id, name, icon, userId);
+    run('INSERT INTO guilds (id, name, icon, owner_id, limits) VALUES (?, ?, ?, ?, ?)', id, name, icon, userId, newLimits());
     run('INSERT INTO roles (id, guild_id, name, perms) VALUES (?, ?, ?, ?)', id, id, 'everyone', DEFAULT);
     run('INSERT INTO members (guild_id, user_id, joined) VALUES (?, ?, ?)', id, userId, Date.now());
     const add = (type, label, position, parent) => {
@@ -41,23 +43,54 @@ export function createGuild(userId, name, image) {
 }
 
 route('POST /api/guilds', ({ userId, body }) => {
-  if (settings.createServers === 'staff' && levelOf(userId) < 2) fail(403, 'Only admins can create communities here.');
-  needSettled(userId);
+  const mayCreate = levelOf(userId) === LEVEL.superadmin || get('SELECT may_create FROM users WHERE id = ?', userId).may_create > 0;
+  if (!mayCreate) fail(403, 'Only the SuperAdmin of this server can let someone create a community.');
   limit(`guild:${userId}`, 10, 3600_000);
-  const name = str(body.name, 'Community name', { min: 2 });
-  return { id: createGuild(userId, name, body.icon) };
+  const name = str(body.name, 'Community name', { min: 2 }), id = createGuild(userId, name, body.icon);
+  run('UPDATE users SET may_create = MAX(may_create - 1, 0) WHERE id = ?', userId);
+  log(userId, 'created the community', null, name);
+  toUser(userId, 'me.update', view.me(userId));
+  return { id };
+});
+
+/** Tells whoever runs a community something that they have to hear, now or when they come back. */
+export function tellAdmins(guildId, kind, by) {
+  const { name } = get('SELECT name FROM guilds WHERE id = ?', guildId), admins = all('SELECT user_id FROM members WHERE guild_id = ?', guildId).map((m) => m.user_id)
+    .filter((u) => u !== by && (memberContext(guildId, u).owner || memberContext(guildId, u).base & (P.ADMIN | P.MANAGE_GUILD)));
+  for (const u of admins) {
+    run('INSERT INTO notices VALUES (?, ?, ?, ?, ?, ?)', newId(), u, kind, name, nameOf(by), Date.now());
+    toUser(u, 'notices', view.notices(u));
+  }
+}
+route('DELETE /api/me/notices/:n', ({ userId, params }) => { run('DELETE FROM notices WHERE id = ? AND user_id = ?', params.n, userId); toUser(userId, 'notices', view.notices(userId)); });
+
+/** What a community may use and what it uses. */
+route('GET /api/guilds/:g/limits', ({ userId, params }) => {
+  need(params.g, userId, P.MANAGE_GUILD);
+  return { ...limitsOf(params.g), members: memberCount(params.g), storage: storageOf(params.g) };
 });
 
 route('PATCH /api/guilds/:g', ({ userId, params, body }) => {
-  need(params.g, userId, levelOf(userId) >= LEVEL.admin ? 0 : P.MANAGE_GUILD); // the server's admins name every community they are in
+  need(params.g, userId, P.MANAGE_GUILD);
   const g = get('SELECT * FROM guilds WHERE id = ?', params.g);
   const name = body.name === undefined ? g.name : str(body.name, 'Community name', { min: 2 });
+  if (body.icon) needRoom(g.id, [String(body.icon)]);
+  const limits = body.limits === undefined ? g.own_limits : JSON.stringify(cleanLimits(body.limits, JSON.parse(g.limits)));
+  const rules = body.forumRules === undefined ? g.forum_rules : JSON.stringify(cleanRules(g.id, body.forumRules));
   const icon = body.icon === undefined ? g.icon : body.icon === null ? null : claimImage(body.icon, userId);
-  run('UPDATE guilds SET name = ?, icon = ? WHERE id = ?', name, icon, g.id);
+  run('UPDATE guilds SET name = ?, icon = ?, own_limits = ?, forum_rules = ? WHERE id = ?', name, icon, limits, rules, g.id);
   if (icon !== g.icon) deleteFile(g.icon);
+  if (limits !== g.own_limits) audit(g.id, userId, 'changed the limits of the community');
+  if (rules !== g.forum_rules) audit(g.id, userId, 'changed who may do what in forums');
+  if (name === g.name && icon === g.icon) return syncGuild(g.id);
   audit(g.id, userId, 'updated the community', name);
   syncGuild(g.id);
 });
+
+function cleanRules(g, v) {
+  const each = (r) => forumRules(r, (n) => int(n, 'Rank', 0, 3));
+  return { all: each(v?.all), own: Object.fromEntries(Object.entries(v?.own ?? {}).filter(([c]) => get("SELECT 1 FROM channels WHERE id = ? AND guild_id = ? AND type = 'forum'", c, g)).map(([c, r]) => [c, each(r)])) };
+}
 
 route('PUT /api/guilds/:g/owner', ({ userId, params, body }) => {
   if (!need(params.g, userId).owner) fail(403, 'Only the owner can do that.');
@@ -69,6 +102,10 @@ route('PUT /api/guilds/:g/owner', ({ userId, params, body }) => {
 
 route('DELETE /api/guilds/:g', ({ userId, params }) => {
   if (!need(params.g, userId).owner) fail(403, 'Only the owner can delete the community.');
+  deleteGuild(params.g);
+});
+export function deleteGuild(g) {
+  const params = { g };
   const members = all('SELECT user_id FROM members WHERE guild_id = ?', params.g).map((m) => m.user_id);
   const images = [get('SELECT icon FROM guilds WHERE id = ?', params.g).icon, ...all('SELECT id FROM emojis WHERE guild_id = ?', params.g).map((e) => e.id),
     ...all('SELECT f.banner FROM forums f JOIN channels c ON c.id = f.channel_id WHERE c.guild_id = ?', params.g).map((f) => f.banner)];
@@ -79,7 +116,7 @@ route('DELETE /api/guilds/:g', ({ userId, params }) => {
   });
   images.forEach(deleteFile);
   toUsers(members, 'guild.remove', { id: params.g });
-});
+}
 
 /* ---------- members ---------- */
 
@@ -96,7 +133,7 @@ function needAbove(guildId, userId, target, perm) {
   const ctx = need(guildId, userId, perm);
   const other = memberContext(guildId, target);
   if (target === userId) fail(400, "You can't do that to yourself.");
-  if (other && other.weight >= ctx.weight) fail(403, 'Their highest role or rank is not below yours.');
+  if (other && other.top >= ctx.top) fail(403, 'Their highest role is not below yours.');
   return { ctx, other };
 }
 
@@ -105,6 +142,8 @@ route('POST /api/guilds/:g/leave', ({ userId, params }) => {
   removeMember(params.g, userId);
 });
 
+// Otherwise they could give themselves a role that opens a private channel.
+const VISITOR = "As a visiting SuperAdmin you can't give yourself roles or permissions. Private channels stay closed to you until someone lets you in.";
 const FOREVER = 8.64e15; // the last moment that a date can have
 /** Voice and written messages are separate choices, each with a number of minutes, 0 to lift it, or -1 until someone lifts it. */
 function silence(g, userId, u, other, wanted) {
@@ -130,6 +169,7 @@ route('PATCH /api/guilds/:g/members/:u', ({ userId, params: { g, u }, body }) =>
     }
     if (body.roles !== undefined) {
       need(g, userId, P.MANAGE_ROLES);
+      if (ctx.visiting && u === userId) fail(403, VISITOR);
       const want = new Set(idList(body.roles, 'Roles'));
       for (const r of all('SELECT id, position FROM roles WHERE guild_id = ? AND id != guild_id', g)) {
         if (want.has(r.id) === other.roleIds.has(r.id)) continue;
@@ -138,6 +178,13 @@ route('PATCH /api/guilds/:g/members/:u', ({ userId, params: { g, u }, body }) =>
         else run('DELETE FROM member_roles WHERE guild_id = ? AND user_id = ? AND role_id = ?', g, u, r.id);
       }
       audit(g, userId, 'changed the roles of', nameOf(u));
+    }
+    if (body.allow !== undefined) {
+      needAbove(g, userId, u, P.MANAGE_ROLES);
+      const before = get('SELECT allow FROM members WHERE guild_id = ? AND user_id = ?', g, u).allow, now = permBits(body.allow), changed = before ^ now;
+      if (changed & ~ctx.base) fail(403, "You can't change permissions you don't have.");
+      run('UPDATE members SET allow = ? WHERE guild_id = ? AND user_id = ?', now, g, u);
+      for (const [key, bit] of Object.entries(P)) if (changed & bit) audit(g, userId, now & bit ? `gave the permission “${permLabel(key)}” to` : `took the permission “${permLabel(key)}” from`, nameOf(u));
     }
     if (body.timeoutMinutes !== undefined) {
       needAbove(g, userId, u, P.TIMEOUT);
@@ -177,6 +224,14 @@ route('DELETE /api/guilds/:g/bans/:u', ({ userId, params: { g, u } }) => {
 
 const INVITE_OK = '(expires = 0 OR expires > ?) AND (max_uses = 0 OR uses < max_uses)';
 export const invite = (code) => get(`SELECT * FROM invites WHERE code = ? AND ${INVITE_OK}`, code, Date.now()) ?? fail(404, 'This invite is not valid or has expired.');
+/** An invite of the SuperAdmin to create communities, if it is one. It works once. */
+export const creationInvite = (code) => get('SELECT * FROM creation_invites WHERE code = ? AND (expires = 0 OR expires > ?)', code, Date.now());
+export function useCreationInvite(i, userId) {
+  run('DELETE FROM creation_invites WHERE code = ?', i.code);
+  run('UPDATE users SET may_create = may_create + ? WHERE id = ?', i.communities, userId);
+  log(userId, 'accepted the invite to create a community');
+  toUser(userId, 'me.update', view.me(userId));
+}
 
 route('GET /api/guilds/:g/invites', ({ userId, params }) => {
   need(params.g, userId, P.MANAGE_GUILD);
@@ -199,22 +254,32 @@ route('DELETE /api/invites/:code', ({ userId, params }) => {
   run('DELETE FROM invites WHERE code = ?', i.code);
 });
 route('GET /api/invites/:code', ({ params }) => {
+  const made = creationInvite(params.code);
+  if (made) return { create: made.communities };
   const g = get(`SELECT g.id, g.name, g.icon, (SELECT COUNT(*) FROM members WHERE guild_id = g.id) AS members FROM guilds g WHERE id = ?`, invite(params.code).guild_id);
   return { ...g };
 }, { open: true });
 route('POST /api/invites/:code', ({ userId, params }) => {
+  const made = creationInvite(params.code);
+  if (made) { useCreationInvite(made, userId); return { create: made.communities }; }
   const i = invite(params.code), g = i.guild_id;
   if (memberContext(g, userId)) return { id: g };
+  needOpen(g);
   if (!joinGuild(g, userId)) fail(403, 'You are banned from this community.');
   run('UPDATE invites SET uses = uses + 1 WHERE code = ?', i.code);
   return { id: g };
 });
-/** Returns false for someone who is banned there. */
-export function joinGuild(g, userId) {
+/** Fails if nobody new can come in. */
+export function needOpen(g) {
+  if (get('SELECT suspended FROM guilds WHERE id = ?', g).suspended) fail(403, 'This community is suspended.');
+  if (isFull(g)) fail(403, 'This community is full.');
+}
+/** Returns false for someone who can't come in. `visiting` is the SuperAdmin, whom neither a ban nor a limit keeps out. */
+export function joinGuild(g, userId, visiting = false) {
   if (memberContext(g, userId) || !get('SELECT 1 FROM guilds WHERE id = ?', g)) return true;
-  if (get('SELECT 1 FROM bans WHERE guild_id = ? AND user_id = ?', g, userId)) return false;
+  if (!visiting && (get('SELECT 1 FROM bans WHERE guild_id = ? AND user_id = ?', g, userId) || isFull(g))) return false;
   tx(() => {
-    run('INSERT INTO members (guild_id, user_id, joined) VALUES (?, ?, ?)', g, userId, Date.now());
+    run('INSERT INTO members (guild_id, user_id, joined, visiting) VALUES (?, ?, ?, ?)', g, userId, Date.now(), visiting);
     // Start with everything read, so old conversations don't show as new.
     run(`INSERT OR REPLACE INTO reads SELECT ?, c.id, MAX(m.id) FROM channels c JOIN messages m ON m.channel_id = c.id
          WHERE c.guild_id = ? GROUP BY c.id`, userId, g);
@@ -287,6 +352,7 @@ route('POST /api/guilds/:g/emojis', ({ userId, params: { g }, body }) => {
   if (!/^\w+$/.test(name)) fail(400, 'Emoji names can use letters, numbers and underscores.');
   if (get('SELECT 1 FROM emojis WHERE guild_id = ? AND name = ? COLLATE NOCASE', g, name)) fail(409, 'That name is taken.');
   if (get('SELECT COUNT(*) AS n FROM emojis WHERE guild_id = ?', g).n >= 200) fail(400, 'This community has the most emoji it can have.');
+  needRoom(g, [String(body.file)]);
   run('INSERT INTO emojis VALUES (?, ?, ?)', claimImage(body.file, userId, 512 * 1024), g, name);
   audit(g, userId, 'added the emoji', name);
   syncGuild(g);

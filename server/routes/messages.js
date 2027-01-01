@@ -1,15 +1,15 @@
 import { all, get, newId, run, tx } from '../db.js';
 import { deleteFile } from '../files.js';
+import { needRoom } from '../limits.js';
 import { fail, idList, limit, route } from '../http.js';
 import { presence, syncDm, toChannel, toUser } from '../gateway.js';
-import { P, channelPerms, viewers } from '../perms.js';
+import { P, channelPerms, forumAllows, viewers } from '../perms.js';
 import { needChannel } from './channels.js';
 import { audit } from './guilds.js';
 import { needSettled } from '../ranks.js';
 import { reply as forumReply, topicOf } from './forum.js';
 import { pollFrom, storePoll } from './polls.js';
 import { addEvent } from './calendar.js';
-import { forumAllows } from '../settings.js';
 import * as view from '../views.js';
 
 const canRead = (c) => (['category', 'watch', 'separator'].includes(c.type) ? fail(400, 'There are no messages in this channel.') : c);
@@ -24,6 +24,7 @@ export function messageChanged(id) {
 /** In a forum, `topic` is the topic that this replies to, or `board` is where a new one starts. */
 export function insert(c, authorId, { type = 'default', content = '', replyTo = null, files = [], everyone = false, mentioned = [], topic = null, board = null, poll = null }) {
   const id = newId();
+  needRoom(c.guild_id, files);
   tx(() => {
     run('INSERT INTO messages (id, channel_id, author_id, type, content, reply_to, created, everyone, topic_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
       id, c.id, authorId, type, content, replyTo, Date.now(), everyone, board ? id : topic);

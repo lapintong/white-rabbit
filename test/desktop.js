@@ -317,6 +317,37 @@ try {
     if (linux) assert.equal(fs.existsSync(entry), false);
     await page.keyboard.press('Escape');
   }
+  // The cross of the window, and the icon beside the clock.
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('tab', { name: 'App', exact: true }).click();
+  const cross = page.getByLabel(/^When I close the window/), win = (what) => app.evaluate(({ BaseWindow }, w) => { const b = BaseWindow.getAllWindows()[0]; return w === 'close' ? b.close() : [!!b, b?.isVisible(), b?.isMinimized()]; }, what);
+  assert.equal(await cross.inputValue(), 'quit');
+  await cross.selectOption('tray');
+  await page.getByText(/^Calls and messages go on\. Open White Rabbit again/).waitFor();
+  assert.equal(JSON.parse(fs.readFileSync(path.join(tmp, 'profile', 'settings.json'), 'utf8')).closing, 'tray');
+  await win('close');
+  await page.waitForTimeout(300);
+  assert.deepEqual((await win()).slice(0, 2), [true, false], 'the window is hidden and still there');
+  assert.equal(await page.evaluate(() => fetch('/api/info').then((r) => r.status)), 200, 'the app goes on');
+  await app.evaluate(({ app: a }) => a.emit('second-instance')); // starting it again brings the window back
+  await page.waitForTimeout(300);
+  assert.equal((await win())[1], true);
+  await cross.selectOption('taskbar');
+  await page.getByText(/^Calls and messages go on, and the window stays/).waitFor();
+  await win('close');
+  await page.waitForTimeout(300);
+  assert.equal((await win())[0], true);
+  await app.evaluate(({ app: a }) => a.emit('second-instance'));
+  await cross.selectOption('quit');
+  await page.getByText(/^You leave your call/).waitFor();
+  await page.keyboard.press('Escape');
+  await app.evaluate(({ Tray }) => { global.pictures = []; const was = Tray.prototype.setImage; Tray.prototype.setImage = function (i) { const b = i.toBitmap(); global.pictures.push([...b.subarray(Math.floor(b.length / 8) * 4, Math.floor(b.length / 8) * 4 + 3)]); return was.call(this, i); }; });
+  await page.evaluate(async () => (await import('/js/store.js')).setPrefs({ denoise: false, autoSense: false, sense: -60 })); // the strong noise reduction takes away the beeps of the test's microphone
+  await page.locator('.chan button', { hasText: 'Welcome' }).last().click(); // the microphone of the test beeps
+  for (let i = 0; i < 100 && (await app.evaluate(() => global.pictures.length)) < 2; i++) await page.waitForTimeout(100);
+  const [green, calm] = await app.evaluate(() => global.pictures);
+  assert.ok(green[1] > 120 && green[2] < 90 && calm[1] < 60, `green while someone speaks, and then no more: ${green} ${calm}`);
+  await page.getByRole('button', { name: 'Leave', exact: true }).first().click();
   const [first, changed] = [certificate('first'), certificate('changed')], secure = 'https://localhost:34790';
   const answer = (response) => app.evaluate(({ dialog }, r) => { global.asked = []; dialog.showMessageBox = async (_, o) => { global.asked.push(o.detail); return { response: r }; }; }, response);
   await serve('Hollow', first);

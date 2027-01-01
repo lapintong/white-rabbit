@@ -9,10 +9,9 @@ export const P = {
 };
 export const ALL = Object.values(P).reduce((a, b) => a | b, 0);
 export const DEFAULT = P.VIEW | P.SEND | P.ATTACH | P.REACT | P.INVITE | P.CONNECT | P.SPEAK | P.VIDEO | P.THREADS;
-// Moderators and admins of the whole server, in the communities they belong to. They never see a private channel because of
-// their rank: that would hand them its encryption keys.
-const MODERATOR = P.MANAGE_MESSAGES | P.KICK | P.BAN | P.TIMEOUT, ADMIN = MODERATOR | P.MANAGE_CHANNELS | P.INVITE | P.POLLS;
-const RANKS = { moderator: { perms: MODERATOR, weight: 1e6 }, admin: { perms: ADMIN, weight: 2e6 }, superadmin: { perms: ADMIN, weight: 3e6 } };
+// Ranks of the server count for nothing in here. Only the SuperAdmin can come into a community with the rights of its admins, and only
+// while the switch for that is on. Even then no private channel opens by itself: that would hand them its encryption keys.
+const VISITOR = ALL & ~P.ADMIN, VISITOR_TOP = 1e8;
 const DM = P.VIEW | P.SEND | P.ATTACH | P.REACT | P.CONNECT | P.SPEAK | P.VIDEO;
 
 // Answers that stay true until the database says that access changed. A running timeout or silence ends by itself, so it isn't kept.
@@ -32,7 +31,7 @@ export function memberContext(guildId, userId) {
 }
 function findContext(guildId, userId) {
   const m = get(
-    `SELECT m.timeout_until, g.owner_id, u.rank, s.voice_until, s.text_until FROM members m JOIN guilds g ON g.id = m.guild_id JOIN users u ON u.id = m.user_id
+    `SELECT m.timeout_until, m.allow, m.visiting, g.owner_id, g.suspended, u.rank, s.voice_until, s.text_until FROM members m JOIN guilds g ON g.id = m.guild_id JOIN users u ON u.id = m.user_id
      LEFT JOIN silences s ON s.guild_id = m.guild_id AND s.user_id = m.user_id
      WHERE m.guild_id = ? AND m.user_id = ?`, guildId, userId);
   if (!m) return null;
@@ -40,16 +39,17 @@ function findContext(guildId, userId) {
   const roles = all(
     `SELECT id, perms, position FROM roles WHERE guild_id = ? AND (id = guild_id OR id IN
      (SELECT role_id FROM member_roles WHERE guild_id = ? AND user_id = ?))`, guildId, guildId, userId);
-  const owner = m.owner_id === userId;
-  let base = roles.reduce((a, r) => a | r.perms, 0);
+  const owner = m.owner_id === userId, visiting = !!m.visiting && m.rank === 'superadmin' && !owner;
+  if (m.suspended) return { owner, suspended: true, base: 0, roleIds: new Set(), top: owner ? Infinity : 0, quiet: 0, extra: 0 };
+  let base = roles.reduce((a, r) => a | r.perms, m.allow);
   if (owner || base & P.ADMIN) base = ALL;
-  const rank = RANKS[m.rank], timedOut = m.timeout_until > Date.now() && base !== ALL, top = owner ? Infinity : Math.max(...roles.map((r) => r.position));
-  if (rank) base |= rank.perms;
-  const now = Date.now(), quiet = base === ALL ? 0 : (m.voice_until > now ? NO_VOICE : 0) | (m.text_until > now ? NO_TEXT : 0);
+  const top = owner ? Infinity : visiting ? VISITOR_TOP : Math.max(...roles.map((r) => r.position)), timedOut = m.timeout_until > Date.now() && base !== ALL && !visiting;
+  if (visiting) base |= VISITOR;
+  const now = Date.now(), quiet = base === ALL || visiting ? 0 : (m.voice_until > now ? NO_VOICE : 0) | (m.text_until > now ? NO_TEXT : 0);
   return {
     owner, timedOut, quiet, base: (timedOut ? base & P.VIEW : base) & ~quiet,
     roleIds: new Set(roles.map((r) => r.id)),
-    top, weight: Math.max(top, rank?.weight ?? 0), rankPerms: timedOut ? 0 : rank?.perms ?? 0, // top is about roles, weight about people
+    top, visiting, extra: visiting ? VISITOR & ~P.VIEW : 0,
   };
 }
 
@@ -68,7 +68,7 @@ function apply(ctx, guildId, overwrites) {
     else if (ctx.roleIds.has(o.role_id)) { allow |= o.allow; deny |= o.deny; }
   }
   p = (p & ~deny) | allow;
-  if (p & P.VIEW) p |= ctx.rankPerms;
+  if (p & P.VIEW) p |= ctx.extra;
   if (ctx.timedOut) p &= P.VIEW;
   p &= ~ctx.quiet;
   return p & P.VIEW ? p : 0;
@@ -90,7 +90,10 @@ function findPerms(channel, userId) {
   }
   const ctx = memberContext(channel.guild_id, userId);
   if (channel.type === 'thread') channel = get('SELECT * FROM channels WHERE id = ?', channel.parent_id);
-  return channel ? apply(ctx, channel.guild_id, overwritesFor(channel)) : 0;
+  if (!channel) return 0;
+  const p = apply(ctx, channel.guild_id, overwritesFor(channel));
+  // Nobody speaks in the AFK channel, the owner included.
+  return p & P.SPEAK && get('SELECT 1 FROM guilds WHERE id = ? AND afk_channel = ?', channel.guild_id, channel.id) ? p & ~P.SPEAK : p;
 }
 
 /** Ids of everyone who can see a channel. Callers must not change the list. */
@@ -102,3 +105,18 @@ export function viewers(channel) {
   }
   return watching.get(channel.id);
 }
+
+/** How high someone stands in a community, worked out from its own roles: 3 its owner, 2 who manages it, 1 who moderates, 0 everyone else. Keep in step with client/js/perms.js. */
+export const standing = (ctx) => (ctx.owner ? 3 : ctx.base & P.MANAGE_GUILD ? 2 : ctx.base & (P.MANAGE_MESSAGES | P.KICK | P.BAN | P.TIMEOUT) ? 1 : 0);
+
+/** What the community's roles have to allow for each thing people do in forums. */
+const FORUM = { topics: P.SEND | P.THREADS, replies: P.SEND, files: P.SEND | P.ATTACH, moderate: P.MANAGE_MESSAGES, boards: P.MANAGE_CHANNELS };
+/** The lowest standing for each of them. 0 leaves it to the roles alone. */
+export const forumRules = (v, clean) => Object.fromEntries(Object.keys(FORUM).map((k) => [k, clean(v?.[k] ?? 0)]));
+const NO_RULES = Object.fromEntries(Object.keys(FORUM).map((k) => [k, 0]));
+export function rulesOf(c) {
+  const { all = NO_RULES, own = {} } = JSON.parse(get('SELECT forum_rules FROM guilds WHERE id = ?', c.guild_id).forum_rules);
+  return own[c.id] ?? all;
+}
+/** Whether the roles and the rules of the community both let someone do this. Keep in step with client/js/perms.js. */
+export const forumAllows = (c, userId, action, perms) => (perms & FORUM[action]) === FORUM[action] && standing(memberContext(c.guild_id, userId)) >= rulesOf(c)[action];

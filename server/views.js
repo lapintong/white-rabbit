@@ -1,8 +1,9 @@
 // Turns database rows into what clients receive.
 import { reach } from './reach.js';
 import { all, get } from './db.js';
-import { P, channelPerms, memberContext } from './perms.js';
-import { publicSettings, settings } from './settings.js';
+import { limitsOf } from './limits.js';
+import { P, channelPerms, memberContext, rulesOf } from './perms.js';
+import { publicSettings } from './settings.js';
 import { presence, voiceIn } from './gateway.js';
 import { appUpdate, mayUpdate } from './update.js';
 import { restartNotice } from './restart.js';
@@ -17,7 +18,12 @@ function userView(r) {
   };
 }
 export const user = (id) => userView(get('SELECT * FROM users WHERE id = ?', id));
-export const me = (id) => ({ ...user(id), chosenStatus: get('SELECT status FROM users WHERE id = ?', id).status });
+export function me(id) {
+  const { status, may_create: n } = get('SELECT status, may_create FROM users WHERE id = ?', id), u = user(id);
+  return { ...u, chosenStatus: status, mayCreate: u.rank === 'superadmin' || n > 0 };
+}
+/** What someone still has to read, such as the SuperAdmin joining the community they run. */
+export const notices = (id) => all('SELECT id, kind, community, by_name AS byName, created FROM notices WHERE user_id = ? ORDER BY id', id).map((n) => ({ ...n }));
 
 export function members(guildId) {
   const roles = new Map();
@@ -25,9 +31,9 @@ export function members(guildId) {
     if (!roles.has(r.user_id)) roles.set(r.user_id, []);
     roles.get(r.user_id).push(r.role_id);
   }
-  return all(`SELECT m.nick, m.joined, m.timeout_until, s.voice_until, s.text_until, u.* FROM members m JOIN users u ON u.id = m.user_id
+  return all(`SELECT m.nick, m.joined, m.timeout_until, m.allow, m.visiting, s.voice_until, s.text_until, u.* FROM members m JOIN users u ON u.id = m.user_id
     LEFT JOIN silences s ON s.guild_id = m.guild_id AND s.user_id = m.user_id WHERE m.guild_id = ?`, guildId)
-    .map((r) => ({ user: userView(r), nick: r.nick, joined: r.joined, timeoutUntil: r.timeout_until, ...(r.voice_until && { noVoice: r.voice_until }), ...(r.text_until && { noText: r.text_until }), roles: roles.get(r.id) ?? [] }));
+    .map((r) => ({ user: userView(r), nick: r.nick, joined: r.joined, timeoutUntil: r.timeout_until, ...(r.allow && { allow: r.allow }), ...(r.visiting && r.rank === 'superadmin' && { visiting: true }), ...(r.voice_until && { noVoice: r.voice_until }), ...(r.text_until && { noText: r.text_until }), roles: roles.get(r.id) ?? [] }));
 }
 
 function readStates(userId, where, arg) {
@@ -49,13 +55,14 @@ export function guild(guildId, userId, memberList = members(guildId)) {
   const parents = new Set(channels.filter((c) => c.perms & P.VIEW).map((c) => c.row.parent_id));
   const visible = channels.filter((c) => c.perms & P.VIEW || parents.has(c.row.id));
   return {
-    id: g.id, name: g.name, icon: g.icon, ownerId: g.owner_id, perms: ctx.base, top: ctx.owner ? 1e9 : ctx.top,
+    id: g.id, name: g.name, icon: g.icon, ownerId: g.owner_id, perms: ctx.base, top: ctx.owner ? 1e9 : ctx.top, limits: limitsOf(guildId).limits, ...(ctx.base & P.MANAGE_GUILD && { forumRules: JSON.parse(g.forum_rules) }), ...(g.suspended && { suspended: true }),
+    ...(g.afk_channel && { afk: { channelId: g.afk_channel, minutes: g.afk_minutes } }),
     roles: all('SELECT id, name, color, perms, position, hoist, mentionable FROM roles WHERE guild_id = ? ORDER BY position DESC', guildId),
     emojis: all('SELECT id, name FROM emojis WHERE guild_id = ? ORDER BY name', guildId),
     channels: visible.map(({ row: c, perms }) => ({
       id: c.id, guildId, type: c.type, name: c.name, topic: c.topic, parentId: c.parent_id, position: c.position,
       slowmode: c.slowmode, openHistory: !!c.open_history, ownerId: c.owner_id, perms, ...reads.get(c.id),
-      ...(c.type === 'forum' && { rules: settings.forum.own[c.id] ?? settings.forum.all }),
+      ...(c.type === 'forum' && { rules: rulesOf(c) }),
       overwrites: overwrites.filter((o) => o.channel_id === c.id).map((o) => ({ roleId: o.role_id, allow: o.allow, deny: o.deny })),
     })),
     members: memberList,
@@ -97,7 +104,7 @@ export const ready = (userId, deviceId) => ({
   guilds: all('SELECT guild_id FROM members WHERE user_id = ? ORDER BY joined, guild_id', userId).map((r) => guild(r.guild_id, userId)),
   dms: all('SELECT channel_id FROM recipients WHERE user_id = ? AND closed = 0', userId).map((r) => dm(r.channel_id, userId)),
   relationships: relationships(userId),
-  config: publicSettings(), update: appUpdate(), restart: restartNotice(), staff: staffCounts(userId),
+  notices: notices(userId), config: publicSettings(), update: appUpdate(), restart: restartNotice(), staff: staffCounts(userId),
 });
 
 /** What is waiting for the moderators, for those who are one. */

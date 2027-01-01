@@ -21,7 +21,7 @@ Next, setup shows the **address** that people type to join, and can test whether
 
 Then comes the **server check**. It measures the computer, and your internet connection if you allow it, and recommends how many people the server can take, which video quality and codecs to use, and whether 4K fits. One click applies the recommendation. The speed test contacts Cloudflare, so it only runs when you press the button. You can type in your speeds instead. Repeat the check whenever you like behind the shield button, or run `./white-rabbit check` (add `--no-internet` to leave out the speed test).
 
-Your server starts with one **community**, which has a text and a voice channel called Welcome. A server can hold many communities, each with its own channels, members and roles. You can rename all of it. To let someone in, press **Invite people** at the top of the community and send them the link.
+Your server starts with one **community**, which has a text and a voice channel called Welcome. You can rename all of it. To let someone in, press **Invite people** at the top of the community and send them the link.
 
 If you missed the link, `./white-rabbit owner` shows it again (`npm run servers -- owner` in this repository, `docker compose logs` with Docker). The same command makes a new SuperAdmin if the first one's number is lost.
 
@@ -70,14 +70,25 @@ All settings are explained in [`config.example.env`](config.example.env). Copy i
 | | Moderator | Admin | SuperAdmin |
 | --- | --- | --- | --- |
 | Approve newcomers, handle reports, delete messages, kick, ban | yes | yes | yes |
-| Manage channels and members, name moderators and admins, change the name and logo of communities they are in | | yes | yes |
+| Name moderators and admins of the server | | yes | yes |
 | See the report of everyone with who invited and who approved them, and the audit log. Both can be saved as CSV. | | yes | yes |
 | Take away an admin's rank, change the server's name and logo, server settings, ports, relay, 4K streaming, file size, and limits on codecs, resolution and frame rate | | | yes |
+| Say who may create a community, set limits for each, suspend or delete one | | | yes |
 | Largest file | 500 MB, or less if the SuperAdmin lowers it | 2 GB | no limit |
 
-Members have the same file limit as moderators. Staff find all of this behind the shield button at the top left. Ranks work in the communities where that person is a member. They never open private channels or direct messages: those stay closed to anyone who wasn't let in, the SuperAdmin included.
+Members have the same file limit as moderators. Staff find all of this behind the shield button at the top left. These are ranks of the **server**. They give no power inside a community, and they never open private channels or direct messages.
 
-**Joining and bans.** New people need an invite link, and then a moderator approves them. Until then they see nothing. A ban signs the person out, cancels their invites, and can send everyone they invited back for approval. Newcomers can't send files, invite others, create communities or write to strangers for the first day. No email, phone number, internet address or device is recorded to recognize someone. A banned person can still talk somebody into inviting and approving a new account, but it shows who did. The SuperAdmin can change all of this under General, up to a fully open server.
+### One server, several communities
+
+A server hosts as many communities as you like. Each has its own owner, members, channels, roles and permissions, and its admins can't change anything about the server. People only learn about the communities they are in.
+
+- **Who creates them.** The SuperAdmin, and whoever they allow under **Run (server) > Communities**: with an invitation link for someone new, or with "Let them create a community" under People. One invitation is for one community unless you choose more.
+- **Limits.** For each community the SuperAdmin can limit the members, the storage, the largest file and the resolution and frame rate of streams. Its own admins can set lower limits in the community's settings, and not higher ones.
+- **What the SuperAdmin sees** of a community they aren't in is its name, its owner, and how many members and how much storage it has. They can suspend or delete it.
+- **Let me join any community** is a switch for the SuperAdmin, off at first. With it they can join any community with the rights of an admin. Its admins get a message each time, it goes into the community's audit log, and everyone sees them in the list of members. Private channels still need an invitation from inside, and direct messages stay closed. Turning it off ends the visits.
+- **Coming from version 1.0?** Moderators and admins of the server had power in the communities they were in. They keep it there through ordinary roles called Moderator and Admin, which the community's owner can take away.
+
+**Joining and bans.** New people need an invite link, and then a moderator approves them. Until then they see nothing. A ban signs the person out, cancels their invites, and can send everyone they invited back for approval. Newcomers can't send files, invite others or write to strangers for the first day. No email, phone number, internet address or device is recorded to recognize someone. A banned person can still talk somebody into inviting and approving a new account, but it shows who did. The SuperAdmin can change all of this under General, up to a fully open server.
 
 **Reports** say which message and why. Moderators read it only if they can open that channel, because the server can't read it.
 
@@ -87,7 +98,7 @@ Members have the same file limit as moderators. Staff find all of this behind th
 
 **The server.** The SuperAdmin opens the messages page with the top button on the left, presses the server's name and chooses "Change name and logo". It is also under General behind the shield button. The logo then replaces the picture on that top button. It also shows on the sign-in page, so anyone who opens the server's address can see it.
 
-**A community.** Right-click its button on the left, or press its name, and choose "Change name and logo". The community's owner, roles that manage the community, and the server's admins who are in it can do this.
+**A community.** Right-click its button on the left, or press its name, and choose "Change name and logo". The community's owner, and roles that manage the community can do this.
 
 Everyone sees the new name and logo right away. PNG, JPEG and WebP pictures are cut to a square that you can move and resize first. GIFs are used as they are, up to 1 MB for the server and 8 MB for a community.
 
@@ -101,7 +112,7 @@ Everyone sees the new name and logo right away. PNG, JPEG and WebP pictures are 
 
 The poll button next to the message box adds a poll to a message, in text channels and in forum topics and posts. A poll has 2 to 10 answers, allows one or several choices, and can close by itself. Everyone who can read the channel can vote, change their vote or take it back until the poll closes. The person who asked and moderators can close it early. There are no polls in direct messages.
 
-**Who can create polls.** Admins and the community's owner can, and everyone whose role has the permission **Create polls**. Tick it for a role in the community's settings, or for one channel or forum in the channel's permissions. To allow one person, give them a role that has it.
+**Who can create polls.** Admins and the community's owner can, and everyone whose role has the permission **Create polls**. Tick it for a role in the community's settings, or for one channel or forum in the channel's permissions. To allow one person, right-click their name and tick it under **Permissions**.
 
 **What stays private.** Everyone sees only the totals, never who chose what. The question and the answers are end-to-end encrypted, so the server counts votes for codes that it can't read. It stores who has voted, so that nobody votes twice, and the votes, but not which vote is whose. This has limits:
 
@@ -124,8 +135,10 @@ Events and answers are **end-to-end encrypted**. The server can read who added a
 
 ## Silence and mute
 
+- **The menu of a person** opens with a right click on a name or picture anywhere in the app. It has a volume for that person, which only you hear, and a box that sends them a direct message. Whoever may manage roles also finds **Roles** and **Permissions** there, to give or take one with a click, and **Moderation** holds the tools that you may use.
+- **AFK channel.** Tick **AFK channel** in the settings of a voice channel and choose a time. Whoever doesn't speak for that long is moved there by their own app, and nobody's microphone works in it. People who share their screen or watch a stream stay where they are. A community has one AFK channel or none.
 - **Mute for me.** Right-click anyone, whatever their rank, and choose **Mute for me** to stop hearing their voice and soundboard. It is only for you and only on this device, and they aren't told.
-- **Silence.** Moderators and admins can right-click a member with a lower rank and choose **Silence…**. Voice and written messages are separate choices, for 10 minutes up to a week or until someone lifts it. The person sees that they are silenced, and it is in the audit log. It covers one community and not direct messages. In a call the other apps stop playing a silenced voice, because the server can't look into encrypted calls.
+- **Silence.** Moderators and admins can right-click a member with a lower rank and choose **Moderation > Silence…**. Voice and written messages are separate choices, for 10 minutes up to a week or until someone lifts it. The person sees that they are silenced, and it is in the audit log. It covers one community and not direct messages. In a call the other apps stop playing a silenced voice, because the server can't look into encrypted calls.
 
 ## Direct messages
 
@@ -288,7 +301,7 @@ Added sounds are **not end-to-end encrypted**: whoever runs the server can liste
 
 ## Forum
 
-A forum is a channel with sections, topics and posts, shown in the middle of the window. The SuperAdmin adds one under **Run (server) > Forum > Add a forum**, and people who may manage channels can also choose **Forum** when they create a channel. It can have any name, and a community can have several.
+A forum is a channel with sections, topics and posts, shown in the middle of the window. People who may manage channels choose **Forum** when they create a channel, or **Community settings > Forum > Add a forum**. It can have any name, and a community can have several.
 
 - **Sections and levels.** A new forum has two levels above its topics: Category > Sub category > Topic > Post. Those who manage the forum can have 1 to 5 levels and give each of them, topics and posts another name, under **Customise forum > Levels**. The menu (three dots) beside a section adds one inside it, changes it, moves it up, down or into another one, and deletes it. For every section you choose who starts topics there: everyone, only moderators, or nobody, for one that only holds other sections. Topics are never deleted along with a section, they move to another one.
 - **Banner.** **Customise forum > Banner** puts a picture at the top of the forum. Choose a shape, zoom, and drag the picture to the part you want. It is cut and made smaller on your device, and fits every window.
@@ -297,7 +310,7 @@ A forum is a channel with sections, topics and posts, shown in the middle of the
 - **Writing.** Topics and replies can have formatting, files, quotes, mentions and reactions. Posts have a preview and can be edited.
 - **Reading.** Sections and topics with new posts are marked. Long topics are split into pages, and every post has a number that links to it.
 - **Moderation.** Moderators can pin, lock, move and delete topics, and delete posts.
-- **Permissions.** Under **Run (server) > Forum**, the SuperAdmin chooses which rank is needed to start topics, reply, attach files, moderate and set up the forum (banner, levels, titles and sections): once for all forums, or separately for one. People also need the permission from their roles in the community.
+- **Permissions.** Under **Community settings > Forum**, those who manage the community choose whether everyone, its moderators, its admins or only its owner may start topics, reply, attach files, moderate and set up the forum (banner, levels, titles and sections): once for all forums, or separately for one. People also need the permission from their roles in the community.
 - **Look.** Forums follow the look of the app. The palette button in a forum gives it a look of its own, with another template, colors and background. It is only for you and stays on your device.
 
 Titles, posts and files are **end-to-end encrypted** like messages. The server can read the names and descriptions of sections, the banner, the names of levels and the style of titles, so don't put anything private in them. It also sees who writes when and in which topic, and which topics are pinned or locked. New members can't read what was written before they joined, unless "New members can read earlier posts" is on for that forum. That covers posts written while it is on, and someone who has the keys must be online to pass them on.
@@ -312,9 +325,9 @@ In a web browser, a button opens the site in a new tab, because it doesn't allow
 
 ## Your own look
 
-Everyone chooses how their own app looks: click your name, then **Change the look**. Start from a template (Classic, Wonder, Lagoon, Citrus, Ink, Old School, Lucky, Tibz, Zeltragh, thirteen inspired by well-known games such as Diablo IV, Elite Dangerous and DCS World, or six video game styles, each in light and dark) and change colors, shapes, message style, font, text size and background while you see the result. Save it as your own template, and change or rename it whenever you like.
+Everyone chooses how their own app looks: click your name, then **Change the look**. Start from a template (Classic, Wonder, Lagoon, Citrus, Ink, Old School, Lucky, Lucky-extra, Tibz, Zeltragh, Rupture, thirteen inspired by well-known games such as Diablo IV, Elite Dangerous and DCS World, or six video game styles, each in light and dark) and change colors, shapes, message style, font, text size and background while you see the result. Save it as your own template, and change or rename it whenever you like.
 
-**Four with a theme.** Old School looks like the voice chat programs of the early 2000s and is inspired by TeamSpeak 2. Lucky is a caravan and a hedgehog at a campfire, Tibz an old camper van with curtains and red candles at the windows, and Zeltragh green domes and minarets. The drawings are our own. White Rabbit has nothing to do with TeamSpeak, and the name belongs to its owner.
+**Six with a theme.** Old School looks like the voice chat programs of the early 2000s and is inspired by TeamSpeak 2. Lucky is a caravan and a hedgehog at a campfire, Tibz an old camper van with curtains and red candles at the windows, and Lucky-extra green domes and minarets. Zeltragh is a town of cut-out paper in the snow, and Rupture a day of fishing under a rainbow, with pride. The drawings are our own. White Rabbit has nothing to do with TeamSpeak, and the name belongs to its owner.
 
 **Games.** The templates inspired by real games use our own drawings, colors and free fonts, and hold no artwork, logos or fan art. The studios' fan rules cover things like fan sites and videos, not files handed out inside an app. White Rabbit isn't made or approved by those studios, and the names belong to their owners. To see official artwork or fan art, use a picture you have as your own background: it stays on your device.
 
@@ -364,6 +377,7 @@ Versions before 0.7.0 can't update themselves, so go to the newest version by ha
 
 - **The server.** Turn on **Start this server with the computer** under **Run (server) > General**, or run `white-rabbit autostart`. It covers all servers in the folder. On Linux with systemd it starts with the computer, on Windows, Mac and other Linux systems when you sign in. Turning it off, or `white-rabbit autostart --remove`, undoes it. Docker starts its containers by itself.
 - **The app.** Turn on **Start White Rabbit with the computer** in the desktop app under Settings, App.
+- **Closing the window.** In the same place, **When I close the window** says whether the cross quits the app, minimises it to the taskbar or leaves only its icon beside the clock. That icon turns green while someone in your voice channel speaks. Some Linux desktops need an extension to show it; starting White Rabbit again always brings the window back.
 
 ### Update a server by hand
 
@@ -421,7 +435,7 @@ Once, make the key that signs updates. In a server download's folder on Windows,
 
 Save the private part as a secret called `SIGNING_KEY` in the repository's [Actions secrets](https://github.com/lapintong/white-rabbit/settings/secrets/actions), and keep a copy in a safe place. Anyone who has it can sign updates, and without it installed copies have to be updated by hand again. The public part goes into `KEYS` in `server/release.js`. To change the key, publish one release that lists both.
 
-To publish a release, raise the server version in `package.json`. If the app changed, raise it in `client/js/version.js` and `desktop/package.json` too. Then start "Build downloads". It refuses to run with an old number, or with an app that doesn't fit the server. To publish without waiting for a Mac at GitHub, untick "With the Mac files". "Add the Mac files" then builds them from the same code and adds them to that release. Until then, Mac copies are told that there is nothing for their kind of computer. When an update breaks older apps, raise `API` in `server/version.js` and `client/js/version.js`, and `OLDEST_APP`.
+To publish a release, raise the server version in `package.json`. If the app changed, raise it in `client/js/version.js` and `desktop/package.json` too. Write the patch notes in `client/js/notes.js`, in every language: the app shows them once after the update, and the workflow puts them on the release page. Then start "Build downloads". It refuses to run with an old number, or with an app that doesn't fit the server. To publish without waiting for a Mac at GitHub, untick "With the Mac files". "Add the Mac files" then builds them from the same code and adds them to that release. Until then, Mac copies are told that there is nothing for their kind of computer. Tick "As a pre-release" for a version that only those who fetch it by hand should get. Servers look for GitHub's latest release, which a pre-release never is. To offer it to everyone later, untick **Set as a pre-release** on its page. When an update breaks older apps, raise `API` in `server/version.js` and `client/js/version.js`, and `OLDEST_APP`.
 
 ## Backups
 

@@ -1,11 +1,12 @@
 // Member list, profile cards and moderation.
 import { tr } from './i18n.js';
-import { api, attempt, colorIn, guild, go, memberOf, nameIn, prefs, relation, setPrefs, silencedUntil, state, toast, togglePeople, update } from './store.js';
-import { Avatar, Dialog, Field, Form, Icon, IconButton, Toggle, closeModal, confirm, copy, html, openMenu, openModal, STATUS_LABEL, untilWhen, useEffect, useState, when } from './ui.js';
+import { api, attempt, colorIn, guild, go, memberOf, nameIn, prefs, relation, set, setPrefs, silencedUntil, state, toast, togglePeople, update } from './store.js';
+import { Avatar, Dialog, Field, Form, Icon, IconButton, Toggle, closeModal, confirm, copy, html, openMenu, openModal, percent, shownPeople, STATUS_LABEL, untilWhen, useEffect, useRef, useState, when } from './ui.js';
 import { applyOutput, call, isHushed, toggleHush } from './voice.js';
-import { P } from './perms.js';
+import { P, PERM_GROUPS, permsOf, standingOf } from './perms.js';
 import { BanPerson, LEVEL, RANK, level } from './staff.js';
-import { DmPanel } from './dms.js';
+import { DmPanel, quickMessage } from './dms.js';
+import { report } from './chat.js';
 import { UserSettings } from './settings.js';
 import { acceptKeys, markVerified, safetyCode } from './crypto.js';
 
@@ -13,9 +14,17 @@ export async function message(userId) {
   const r = await attempt(api('POST', '/dms', { userIds: [userId] }));
   if (r) { state.modals = []; go(null, r.id); }
 }
-const roleTop = (g, m) => (g.ownerId === m.user.id ? Infinity : Math.max(0, ...g.roles.filter((r) => m.roles.includes(r.id)).map((r) => r.position)));
-/** A rank on the whole server counts above every role. */
-const topOf = (g, m) => Math.max(roleTop(g, m), LEVEL[state.users.get(m.user.id)?.rank ?? ''] * 1e6);
+const roleTop = (g, m) => (g.ownerId === m.user.id ? Infinity : m.visiting ? 1e8 : Math.max(0, ...g.roles.filter((r) => m.roles.includes(r.id)).map((r) => r.position)));
+/** Until 1.0 a rank on the server counted above every role. */
+const topOf = (g, m) => (state.info?.api >= 7 ? roleTop(g, m) : Math.max(roleTop(g, m), LEVEL[state.users.get(m.user.id)?.rank ?? ''] * 1e6));
+const STANDING = ['Member', 'Moderator', 'Admin', 'Owner'];
+/** What someone is in a community, from its own roles. Only the SuperAdmin is named everywhere, so that nobody overlooks who runs the server. */
+export function standingIn(g, u) {
+  const rank = state.users.get(u.id)?.rank ?? u.rank ?? '', m = memberOf(g, u.id);
+  if (!m || rank === 'superadmin' || !(state.info?.api >= 7)) return { level: LEVEL[rank] + (rank === 'superadmin'), cls: rank, label: tr(RANK[rank]) };
+  const n = standingOf(g, m);
+  return { level: n, cls: ['', 'moderator', 'admin', 'owner'][n], label: tr(STANDING[n]) };
+}
 
 function NickDialog({ g, m }) {
   return html`<${Dialog} title="Change nickname"><${Form} action="Save" onSubmit=${async (f) => { await api('PATCH', `/guilds/${g.id}/members/${m.user.id}`, { nick: f.get('nick') }); closeModal(); }}>
@@ -49,28 +58,72 @@ function BanDialog({ g, m }) {
     <${Field} label="Reason (optional)" name="reason" maxlength="300" autofocus /><//><//>`;
 }
 
-export function memberItems(user, g) {
-  const m = memberOf(g, user.id), me = memberOf(g, state.me.id), self = user.id === state.me.id, rel = relation(user.id);
-  const above = m && me && topOf(g, me) > topOf(g, m), can = (p) => g && (g.perms & p) === p;
+/** How loud this person is for you. It stays on this device, and they are not told. */
+function VolumePiece({ id, name }) {
+  const v = prefs.volumes[id] ?? 1, off = isHushed(id);
+  return html`<label><span>${off ? tr('Volume (muted for you)') : tr('Volume for you')}<b>${percent(v)}</b></span><input type="range" min="0" max="1" step="0.05" value=${v} aria-label=${tr`Volume of ${name}`} aria-valuetext=${percent(v)}
+    onInput=${(e) => { setPrefs({ volumes: { ...prefs.volumes, [id]: Number(e.target.value) } }); applyOutput(); }} /></label>`;
+}
+/** A direct message without leaving the page. It is sealed like any other. */
+function WritePiece({ id, name }) {
+  const ref = useRef(), [busy, setBusy] = useState(false);
+  const send = async (e) => {
+    e.preventDefault();
+    const text = ref.current.value.trim();
+    if (!text || busy) return;
+    setBusy(true);
+    try { await quickMessage(id, text); toast(tr`Sent to ${name}`); set({ menu: null }); } catch (x) { report(x); setBusy(false); }
+  };
+  return html`<form class="menu-write" onSubmit=${send}><input ref=${ref} type="text" maxlength="4000" autocomplete="off" disabled=${busy} placeholder=${tr`Message @${name}`} aria-label=${tr`Message @${name}`} /><button class="icon-btn" disabled=${busy} title=${tr('Send')} aria-label=${tr('Send')}><${Icon} name="send" size=${16} /></button></form>`;
+}
+/** The roles below one's own, with a tick on those that the person has. */
+function roleItems(g, m, top) {
+  const url = `/guilds/${g.id}/members/${m.user.id}`, list = g.roles.filter((r) => r.id !== g.id && (r.position < top || m.roles.includes(r.id)));
+  return list.map((r) => { const on = m.roles.includes(r.id), fixed = r.position >= top; return [html`<i class="swatch" style=${{ background: r.color || 'var(--faint)' }}></i>${r.name}`, () => attempt(api('PATCH', url, { roles: on ? m.roles.filter((x) => x !== r.id) : [...m.roles, r.id] })),
+    { check: on, keep: true, disabled: fixed, title: fixed ? tr('This role is not below yours.') : undefined }]; });
+}
+/** Permissions for this person alone. What their roles allow already is ticked, and only the roles can take it away. */
+function permissionItems(g, m) {
+  const own = m.allow ?? 0, byRole = permsOf(g, { ...m, allow: 0 });
+  return PERM_GROUPS.flatMap(([, list], i) => [...(i ? [null] : []), ...list.map(([key, label]) => { const bit = P[key], given = !!(byRole & bit), lacking = !(g.perms & bit);
+    return [tr(label), () => attempt(api('PATCH', `/guilds/${g.id}/members/${m.user.id}`, { allow: own ^ bit })), { check: given || !!(own & bit), keep: true, disabled: given || lacking, side: given ? tr('by role') : undefined, title: given ? tr('One of their roles allows this.') : lacking ? tr("You don't have this permission yourself.") : undefined }]; })]);
+}
+/** Whether a direct message would be accepted: from friends and from people in the same community. */
+const reachable = (id) => relation(id) === 'friend' || [...state.guilds.values()].some((g) => g.memberMap.has(id));
+
+export function memberItems(user, { id: guildId } = {}) {
+  const g = state.guilds.get(guildId), m = memberOf(g, user.id), me = memberOf(g, state.me.id), self = user.id === state.me.id, rel = relation(user.id), name = nameIn(g, user), u = state.users.get(user.id) ?? user;
+  const above = m && me && topOf(g, me) > topOf(g, m), can = (p) => g && (g.perms & p) === p, over = above && !self, assigns = m && can(P.MANAGE_ROLES);
   const relate = (method, type) => () => attempt(api(method, `/relationships/${user.id}`, type && { type }));
+  const moderation = [
+    over && can(P.TIMEOUT) && (m.timeoutUntil > Date.now()
+      ? [tr('End timeout'), () => attempt(api('PATCH', `/guilds/${g.id}/members/${user.id}`, { timeoutMinutes: 0 })), { icon: 'clock' }]
+      : [tr('Time out'), () => openModal(TimeoutDialog, { g, m }), { icon: 'clock', danger: true }]),
+    over && can(P.TIMEOUT) && state.info?.api >= 6 && [silencedUntil(m, 'noVoice') || silencedUntil(m, 'noText') ? tr('Change the silence…') : tr('Silence…'), () => openModal(SilenceDialog, { g, m }), { icon: 'micoff', danger: true }],
+    over && can(P.KICK) && [tr('Kick'), () => confirm({ title: tr`Kick ${name}?`, text: tr('They can come back with a new invite.'), action: tr('Kick'), onYes: () => attempt(api('DELETE', `/guilds/${g.id}/members/${user.id}`)) }), { icon: 'exit', danger: true }],
+    over && can(P.BAN) && [tr('Ban'), () => openModal(BanDialog, { g, m }), { icon: 'shield', danger: true }],
+    !self && level() > LEVEL[u.rank ?? ''] && [tr`Ban from ${state.config.name}`, () => openModal(BanPerson, { user }), { icon: 'shield', danger: true }],
+  ].filter(Boolean);
+  // Visitors can't give themselves roles: one of them could open a private channel.
+  const mayAssign = assigns && !(self && me.visiting), top = me ? roleTop(g, me) : 0, roles = mayAssign && g.roles.some((r) => r.id !== g.id && r.position < top);
   return [
     [tr('Profile'), () => openModal(Profile, { user, g }), { icon: 'user' }],
     !self && [tr('Message'), () => message(user.id), { icon: 'chat' }],
     !self && (!rel || rel === 'incoming') && [rel ? tr('Accept friend request') : tr('Add friend'), async () => { await api('PUT', `/relationships/${user.id}`, { type: 'friend' }).then(() => !rel && toast(tr('Friend request sent'))).catch((e) => toast(e.message, true)); }, { icon: 'adduser' }],
     !self && [tr('Verify security keys'), () => openModal(VerifyDialog, { user }), { icon: 'shield' }],
     [tr('Copy username'), () => copy(user.username), { icon: 'copy' }],
-    !self && [isHushed(user.id) ? tr('Hear them again') : tr('Mute for me'), () => { toggleHush(user.id); toast(isHushed(user.id) ? tr`You no longer hear ${nameIn(g, user)}. They are not told.` : tr`You hear ${nameIn(g, user)} again.`); }, { icon: isHushed(user.id) ? 'volume' : 'volumeoff' }],
     m && (self || (above && can(P.MANAGE_ROLES))) && [tr('Change nickname'), () => openModal(NickDialog, { g, m }), { icon: 'edit' }],
     !self && null,
+    !self && { Piece: VolumePiece, key: 'volume', id: user.id, name },
+    !self && [isHushed(user.id) ? tr('Hear them again') : tr('Mute for me'), () => { toggleHush(user.id); toast(isHushed(user.id) ? tr`You no longer hear ${name}. They are not told.` : tr`You hear ${name} again.`); }, { icon: isHushed(user.id) ? 'volume' : 'volumeoff' }],
+    null,
+    roles && [tr('Roles'), () => { const now = state.guilds.get(g.id); return roleItems(now, memberOf(now, user.id) ?? m, top); }, { sub: true, icon: 'crown' }],
+    over && can(P.MANAGE_ROLES) && state.info?.api >= 7 && [tr('Permissions'), () => { const now = state.guilds.get(g.id); return permissionItems(now, memberOf(now, user.id) ?? m); }, { sub: true, icon: 'sliders' }],
+    moderation.length > 0 && [tr('Moderation'), () => moderation, { sub: true, icon: 'shield', danger: true }],
+    null,
     !self && rel === 'friend' && [tr('Remove friend'), relate('DELETE'), { danger: true }],
     !self && (rel === 'blocked' ? [tr('Unblock'), relate('DELETE')] : [tr('Block'), relate('PUT', 'blocked'), { danger: true }]),
-    above && !self && can(P.TIMEOUT) && (m.timeoutUntil > Date.now()
-      ? [tr('End timeout'), () => attempt(api('PATCH', `/guilds/${g.id}/members/${user.id}`, { timeoutMinutes: 0 })), { icon: 'clock' }]
-      : [tr('Time out'), () => openModal(TimeoutDialog, { g, m }), { icon: 'clock', danger: true }]),
-    above && !self && can(P.TIMEOUT) && state.info?.api >= 6 && [silencedUntil(m, 'noVoice') || silencedUntil(m, 'noText') ? tr('Change the silence…') : tr('Silence…'), () => openModal(SilenceDialog, { g, m }), { icon: 'micoff', danger: true }],
-    above && !self && can(P.KICK) && [tr('Kick'), () => confirm({ title: tr`Kick ${nameIn(g, user)}?`, text: tr('They can come back with a new invite.'), action: tr('Kick'), onYes: () => attempt(api('DELETE', `/guilds/${g.id}/members/${user.id}`)) }), { icon: 'exit', danger: true }],
-    above && !self && can(P.BAN) && [tr('Ban'), () => openModal(BanDialog, { g, m }), { icon: 'shield', danger: true }],
-    !self && level() > LEVEL[state.users.get(user.id)?.rank ?? ''] && [tr`Ban from ${state.config.name}`, () => openModal(BanPerson, { user }), { icon: 'shield', danger: true }],
+    !self && rel !== 'blocked' && reachable(user.id) && { Piece: WritePiece, key: 'write', id: user.id, name },
   ];
 }
 function VerifyDialog({ user }) {
@@ -83,22 +136,27 @@ function VerifyDialog({ user }) {
     <footer>${info.changed && html`<button type="button" class="btn quiet" onClick=${async () => { await acceptKeys(user.id); load(); }}>Accept without comparing</button>`}
       ${info.verified && !info.changed ? html`<p>You verified them.</p>` : html`<button type="button" class="btn" onClick=${async () => { await attempt(markVerified(user.id)); load(); }}>The codes match</button>`}</footer>`}<//>`;
 }
-export const memberMenu = (e, user, g) => openMenu(e, memberItems(user, g));
+export const memberMenu = (e, user, g) => openMenu(e, () => memberItems(user, g));
+/** Wherever someone's name or picture stands, a right click on it opens their menu. */
+addEventListener('contextmenu', (e) => {
+  const id = e.target.closest?.('[data-user]')?.dataset.user, user = id && (state.users.get(id) ?? shownPeople.get(id));
+  if (user && state.phase === 'ready' && user.username) memberMenu(e, user, guild());
+});
 export const openProfile = (e, user, g) => { e?.stopPropagation(); openModal(Profile, { user, g }); };
 
 function Profile({ user, g }) {
   g = g && state.guilds.get(g.id);
   const u = state.users.get(user.id) ?? user, m = memberOf(g, u.id), me = memberOf(g, state.me.id), self = u.id === state.me.id;
-  const rank = tr(RANK[u.rank || '']), roles = m ? g.roles.filter((r) => r.id !== g.id && m.roles.includes(r.id)) : [];
-  const mine = me ? roleTop(g, me) : 0, canRoles = m && (g.perms & P.MANAGE_ROLES);
+  const mine = me ? roleTop(g, me) : 0, stands = standingIn(g, u), rank = [(u.rank || (m && stands.level > 0)) && stands.label, m && u.rank && u.rank !== 'superadmin' && state.info?.api >= 7 && tr`${tr(RANK[u.rank])} of the server`].filter(Boolean).join(' · '), roles = m ? g.roles.filter((r) => r.id !== g.id && m.roles.includes(r.id)) : [];
+  const canRoles = m && (g.perms & P.MANAGE_ROLES) && !(self && me.visiting);
   const give = (id) => attempt(api('PATCH', `/guilds/${g.id}/members/${u.id}`, { roles: m.roles.includes(id) ? m.roles.filter((r) => r !== id) : [...m.roles, id] }));
   const addable = canRoles ? g.roles.filter((r) => r.id !== g.id && r.position < mine && !m.roles.includes(r.id)) : [];
   const mutual = [...state.guilds.values()].filter((x) => x.memberMap.has(u.id));
   const here = call.channelId && state.voice.get(u.id)?.channelId === call.channelId;
   return html`<${Dialog} title=${u.displayName}>
     <div class="profile">
-      <div class="profile-top"><${Avatar} user=${u} size=${84} status />
-        <div><strong>${nameIn(g, u)}</strong><span class="muted">@${u.username}${u.rank && ` · ${rank}`}</span><span>${u.customStatus || tr(STATUS_LABEL[u.status])}</span></div></div>
+      <div class="profile-top" data-user=${u.id}><${Avatar} user=${u} size=${84} status />
+        <div><strong>${nameIn(g, u)}</strong><span class="muted">@${u.username}${rank && ` · ${rank}`}</span><span>${u.customStatus || tr(STATUS_LABEL[u.status])}</span></div></div>
       ${u.bio && html`<section><h3>About</h3><p class="prewrap">${u.bio}</p></section>`}
       ${u.tags?.length > 0 && html`<section><h3>Tags</h3><div class="chips">${u.tags.map((t) => html`<span class="chip tag">${t}</span>`)}</div></section>`}
       ${m && (roles.length > 0 || addable.length > 0) && html`<section><h3>Roles</h3><div class="chips">
@@ -119,7 +177,7 @@ function Profile({ user, g }) {
 function memberMenuInDialog(e, u, g) {
   const { left: x, top: y } = e.currentTarget.getBoundingClientRect();
   closeModal();
-  setTimeout(() => { state.menu = { x, y, items: memberItems(u, g).slice(1).filter((i) => i === null || i) }; update(); });
+  setTimeout(() => { state.menu = { x, y, items: () => memberItems(u, g).slice(1) }; update(); });
 }
 
 /* ---------- the column on the right ---------- */
@@ -127,11 +185,11 @@ function memberMenuInDialog(e, u, g) {
 const people = new Intl.Collator();
 /** Everyone in the community, or in all of the person's communities on the friends page: the pseudonym and the rank, nothing else. */
 export function MemberList() {
-  const g = guild(), c = state.dms.get(state.channelId), rank = (u) => LEVEL[u.rank ?? ''];
+  const g = guild(), c = state.dms.get(state.channelId), rank = (u) => standingIn(g, u);
   const row = (u) => html`<li key=${u.id}><button type="button" class=${`person ${u.status === 'offline' ? 'off' : 'here'}`} onClick=${(e) => openProfile(e, u, g)} onContextMenu=${(e) => memberMenu(e, u, g)}>
-    <${Avatar} user=${u} size=${32} status /><span><b style=${{ color: colorIn(g, u.id) }}>${nameIn(g, u)}</b><small class=${`rank ${u.rank ?? ''}`}>${tr(RANK[u.rank ?? ''])}</small></span></button></li>`;
+    <${Avatar} user=${u} size=${32} status /><span><b style=${{ color: colorIn(g, u.id) }}>${nameIn(g, u)}</b><small class=${`rank ${rank(u).cls}`}>${rank(u).label}</small></span></button></li>`;
   const section = (name, users) => {
-    const sorted = users.sort((a, b) => rank(b) - rank(a) || people.compare(nameIn(g, a), nameIn(g, b)));
+    const sorted = users.sort((a, b) => rank(b).level - rank(a).level || people.compare(nameIn(g, a), nameIn(g, b)));
     return users.length > 0 && html`<h3>${name} · ${users.length}</h3><ul>${sorted.slice(0, 300).map(row)}</ul>`;
   };
   const isHere = (u) => u.status !== 'offline', user = (u) => state.users.get(u.id) ?? u;

@@ -9,6 +9,7 @@ import { choose, heard, language, setLanguage, tr } from './client/js/i18n.js';
 import { autostart, refreshAutostart, setAutostart } from './autostart.js';
 import { forget, talkKey } from './talk-key.js';
 import { canUpdate, tidy, updateApp } from './updater.js';
+import { closing, comeBack, keepOpen, lightTray, makeTray, readClosing, setClosing } from './tray.js';
 import { askWatch, closeWatch, isWatch, isWatchView, leaveWatch, placeWatch, watchFocused } from './watch.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -36,12 +37,13 @@ const originFor = (address) => `app://${new URL(address).host.replace(':', '--')
 
 /* ---------- window and views ---------- */
 
-const save = () => fs.writeFileSync(settingsFile(), JSON.stringify({ servers: servers.map((s) => s.address), active, pins, look }));
+const save = () => fs.writeFileSync(settingsFile(), JSON.stringify({ servers: servers.map((s) => s.address), active, pins, look, closing: closing() }));
 function load() {
   let saved = {};
   try { saved = JSON.parse(fs.readFileSync(settingsFile(), 'utf8')); } catch { /* the first start */ }
   pins = saved.pins ?? {};
   look = saved.look ?? null;
+  readClosing(saved.closing);
   for (const text of saved.servers ?? [saved.server]) {
     try { const address = checkAddress(text); if (!find(address)) servers.push({ address, view: null, report: null }); } catch { /* not an address */ }
   }
@@ -63,7 +65,7 @@ function addView(url, server) {
   view.setBackgroundColor('#11201f');
   win.contentView.addChildView(view);
   view.webContents.on('page-title-updated', () => title());
-  for (const gone of ['did-navigate', 'destroyed', 'render-process-gone']) view.webContents.on(gone, () => { forget(view.webContents); leaveWatch(view); });
+  for (const gone of ['did-navigate', 'destroyed', 'render-process-gone']) view.webContents.on(gone, () => { forget(view.webContents); lightTray(view, false); leaveWatch(view); });
   view.webContents.loadURL(url);
   return view;
 }
@@ -96,7 +98,8 @@ function open() {
   win.on('resize', fit);
   win.contentView.on('bounds-changed', fit);
   win.on('focus', () => { if (!watchFocused()) shown()?.webContents.focus(); });
-  win.on('close', closeWatch);
+  win.on('close', (e) => { if (!keepOpen(e, win)) closeWatch(); });
+  for (const end of ['query-session-end', 'session-end']) win.on(end, () => app.quit()); // Windows is shutting down
   win.on('closed', () => {
     win = null;
     for (const s of servers) { removeView(s.view); Object.assign(s, { view: null, report: null }); }
@@ -222,8 +225,7 @@ ipcMain.handle('remove', (e, address) => { if (from(e)) remove(address); });
 ipcMain.handle('open', (e, address, guildId) => {
   const s = find(address);
   if (!from(e) || !s || !win) return;
-  if (win.isMinimized()) win.restore();
-  win.show();
+  comeBack(win);
   show(address);
   if (guildId !== undefined) s.view.webContents.send('event', { type: 'go', guildId });
 });
@@ -241,6 +243,9 @@ ipcMain.on('report', (e, report) => {
 ipcMain.handle('talk-key', (e, code) => (from(e) && (code === null || /^\w{1,30}$/.test(code)) ? talkKey(e.sender, code) : null));
 /** The page asks for the update and lends its sign-in, because only members get the file. What is installed is decided by the signature alone. */
 ipcMain.handle('autostart', (e, on) => (from(e) ? (typeof on === 'boolean' ? setAutostart(on) : autostart()) : null));
+/** What the cross of the window does: 'quit', 'taskbar' or 'tray'. */
+ipcMain.handle('closing', (e, choice) => { if (!from(e)) return null; if (choice !== undefined) { setClosing(choice); save(); } return closing(); });
+ipcMain.on('speaking', (e, on) => { const s = from(e); if (s) lightTray(s.view, on === true); });
 ipcMain.handle('update', (e, token) => {
   const s = from(e);
   if (!s || typeof token !== 'string') return;
@@ -279,9 +284,10 @@ app.on('web-contents-created', (_, contents) => {
     return { action: 'deny' };
   });
 });
-app.on('second-instance', () => { if (win?.isMinimized()) win.restore(); win?.focus(); });
+const bring = () => (win ? comeBack(win) : app.isReady() && open());
+app.on('second-instance', bring);
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
-app.on('activate', () => { if (!win && app.isReady()) open(); });
+app.on('activate', bring);
 
 const front = () => watchFocused() ?? shown()?.webContents;
 const zoom = (by) => { const c = front(); if (c) c.zoomLevel = by && c.zoomLevel + by; };
@@ -300,7 +306,7 @@ function menu() {
   ]));
 }
 /** The person's own choice, or else the system's language. What a SuperAdmin sets for a server only counts in that server's view. */
-const speak = async () => { if (await setLanguage(choose(look?.lang, app.getPreferredSystemLanguages())) && app.isReady()) menu(); };
+const speak = async () => { if (await setLanguage(choose(look?.lang, app.getPreferredSystemLanguages())) && app.isReady()) { menu(); makeTray(bring); } };
 
 app.whenReady().then(async () => {
   load();
@@ -321,5 +327,6 @@ app.whenReady().then(async () => {
     } catch (e) { console.error('screen share', e); done(null); }
   }, { useSystemPicker: true });
   menu();
+  makeTray(bring);
   open();
 });

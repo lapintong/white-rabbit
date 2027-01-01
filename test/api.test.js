@@ -90,8 +90,13 @@ async function user(name = `user${++n}`, extra = {}) {
   u.login = login;
   return u;
 }
+/** Only the SuperAdmin can let someone create a community. */
+async function create(u, name = 'Test') {
+  if (u !== owner) await owner.put(`/staff/people/${u.id}/communities`, { communities: 1 });
+  return u.post('/guilds', { name });
+}
 async function guild(owner, ...others) {
-  const { id } = await owner.post('/guilds', { name: 'Test' });
+  const { id } = await create(owner);
   for (const o of others) await o.post(`/invites/${(await owner.post(`/guilds/${id}/invites`)).code}`);
   const g = await latest(owner, id);
   return { id, text: g.channels.find((c) => c.type === 'text').id, voice: g.channels.find((c) => c.type === 'voice').id };
@@ -210,29 +215,186 @@ test('joining needs an invite and approval, and a ban reaches everything it shou
   await owner.patch('/staff/settings', { registration: 'open' });
 });
 
-test('moderators and admins act where they are members, without seeing private channels', async () => {
+test('ranks of the server count for nothing inside a community', async () => {
   const [a, admin, mod, b] = [await user(), await user(), await user(), await user()];
   const g = await guild(a, admin, mod, b);
   await owner.put(`/staff/people/${admin.id}/rank`, { rank: 'admin' });
   await owner.put(`/staff/people/${mod.id}/rank`, { rank: 'moderator' });
-  const { id: secret } = await a.post(`/guilds/${g.id}/channels`, { type: 'text', name: 'secret', private: true });
-  await admin.get(`/channels/${secret}/messages`, 404);
-  await admin.put(`/channels/${secret}/overwrites/${g.id}`, { allow: 1, deny: 0 }, 404);
-  await admin.post(`/guilds/${g.id}/channels`, { type: 'text', name: 'news' });
-  await mod.post(`/guilds/${g.id}/channels`, { type: 'text', name: 'x' }, 403);
+  await admin.post(`/guilds/${g.id}/channels`, { type: 'text', name: 'news' }, 403);
+  await admin.patch(`/guilds/${g.id}`, { name: 'Renamed' }, 403);
   const m = await b.post(`/channels/${g.text}/messages`, { sealed: seal('rude') });
-  await mod.del(`/channels/${g.text}/messages/${m.id}`);
-  const hidden = await a.post(`/channels/${secret}/messages`, { sealed: seal('x') }), seen = await b.post(`/channels/${g.text}/messages`, { sealed: seal('spam') });
+  await mod.del(`/channels/${g.text}/messages/${m.id}`, 403);
+  await mod.del(`/guilds/${g.id}/members/${b.id}`, 403);
+  await a.patch('/staff/settings', { name: 'Mine' }, 403); // and owning a community counts for nothing on the server
+  await a.get('/staff/communities', 403);
+  await a.get('/staff/people', 403);
+  // What members report still reaches the server's moderators, if they can open that channel.
+  const { id: secret } = await a.post(`/guilds/${g.id}/channels`, { type: 'text', name: 'secret', private: true });
+  const hidden = await a.post(`/channels/${secret}/messages`, { sealed: seal('x') });
   await b.post('/reports', { messageId: hidden.id, reason: 'spam' }, 404);
-  await a.post('/reports', { messageId: seen.id, reason: 'spam' });
+  await a.post('/reports', { messageId: m.id, reason: 'spam' });
   const [report] = (await mod.get('/staff/reports')).filter((r) => r.target.id === b.id);
-  assert.equal(report.message.sealed.ciphertext, 'spam');
+  assert.equal(report.message.sealed.ciphertext, 'rude');
   await b.post(`/staff/reports/${report.id}/delete`, {}, 403);
   await mod.post(`/staff/reports/${report.id}/delete`);
-  await b.wait('message.delete', (x) => x.id === seen.id);
-  await b.del(`/guilds/${g.id}/members/${mod.id}`, 403);
-  await mod.del(`/guilds/${g.id}/members/${a.id}`, 403); // the owner of the community stays
-  await mod.del(`/guilds/${g.id}/members/${b.id}`);
+  await b.wait('message.delete', (x) => x.id === m.id);
+  await a.patch(`/guilds/${g.id}`, { name: 'Renamed by its owner' });
+  assert.ok(!(await owner.get('/staff/log')).some((l) => /Renamed/.test(JSON.stringify(l))), 'what happens inside stays in the log of the community');
+});
+
+test('only the SuperAdmin lets people create communities, and they learn nothing about the others', async () => {
+  const [a, admin] = [await user(), await user()];
+  await owner.put(`/staff/people/${admin.id}/rank`, { rank: 'admin' });
+  await a.post('/guilds', { name: 'Mine' }, 403);
+  await admin.post('/guilds', { name: 'Mine' }, 403);
+  await admin.put(`/staff/people/${a.id}/communities`, { communities: 1 }, 403);
+  await admin.post('/staff/creation-invites', {}, 403);
+  await owner.put(`/staff/people/${a.id}/communities`, { communities: 1 });
+  assert.equal((await a.wait('me.update', (m) => m.mayCreate)).mayCreate, true);
+  await a.post('/guilds', { name: 'Mine' });
+  await a.wait('me.update', (m) => !m.mayCreate);
+  await a.post('/guilds', { name: 'Another' }, 403);
+  // A link makes an account right away, even on a server that is closed or wants to approve people.
+  await owner.patch('/staff/settings', { registration: 'closed' });
+  const { code } = await owner.post('/staff/creation-invites', { note: 'for Zed' }), zed = await user('zed', { invite: code });
+  await owner.patch('/staff/settings', { registration: 'open' });
+  assert.deepEqual([zed.ready.guilds.length, zed.ready.me.mayCreate], [0, true]);
+  assert.equal((await fetch(`${base}/api/invites/${code}`)).status, 404, 'it works once');
+  const { id } = await zed.post('/guilds', { name: "Zed's place" });
+  await zed.get(`/guilds/${id}/audit`);
+  const again = await owner.post('/staff/creation-invites', { communities: 2 });
+  assert.deepEqual(await (await fetch(`${base}/api/invites/${again.code}`)).json(), { create: 2 });
+  assert.deepEqual(await a.post(`/invites/${again.code}`), { create: 2 });
+  await a.post('/guilds', { name: 'Two' });
+  const gone = await owner.post('/staff/creation-invites');
+  assert.ok((await owner.get('/staff/communities')).invites.some((i) => i.code === gone.code));
+  await owner.del(`/staff/creation-invites/${gone.code}`);
+  assert.equal((await fetch(`${base}/api/invites/${gone.code}`)).status, 404);
+});
+
+test('the SuperAdmin limits communities, and their admins can only go lower', async () => {
+  const [a, b, c] = [await user(), await user(), await user()], g = await guild(a, b), url = `/staff/communities/${g.id}`;
+  const upload = async (u, bytes) => (await (await fetch(`${base}/api/uploads?name=x.bin`, { method: 'POST', headers: { authorization: `Bearer ${u.token}`, 'content-type': 'image/png' }, body: crypto.randomBytes(bytes) })).json()).id;
+  const write = async (bytes, status) => a.post(`/channels/${g.text}/messages`, { sealed: seal('f'), attachments: [await upload(a, bytes)] }, status);
+  await a.patch(url, { limits: {} }, 403);
+  await owner.patch(url, { limits: { height: 999 } }, 400);
+  await owner.patch(url, { limits: { members: 2, fileMb: 2, storageMb: 4, height: 1080, fps: 30 } });
+  assert.deepEqual((await latest(a, g.id)).limits, { members: 2, storageMb: 4, fileMb: 2, height: 1080, fps: 30 });
+  const { code } = await a.post(`/guilds/${g.id}/invites`);
+  await c.post(`/invites/${code}`, {}, 403);
+  assert.equal((await auth('register', { login: newLogin(), invite: code })).status, 403, 'no account for a full community');
+  await a.patch(`/guilds/${g.id}`, { limits: { fileMb: 3 } }, 400);
+  await b.patch(`/guilds/${g.id}`, { limits: { fileMb: 1 } }, 403);
+  await a.patch(`/guilds/${g.id}`, { limits: { fileMb: 1, height: 720 } });
+  assert.deepEqual((await latest(b, g.id)).limits, { members: 2, storageMb: 4, fileMb: 1, height: 720, fps: 30 });
+  await write(2.5 * 1048576, 413);
+  await a.patch(`/guilds/${g.id}`, { limits: {} });
+  await write(2.5 * 1048576); // 2 MB and what sealing adds
+  await write(2 * 1048576, 413); // the storage
+  const use = await a.get(`/guilds/${g.id}/limits`);
+  assert.deepEqual([use.members, use.storage], [2, 2.5 * 1048576]);
+  const row = (await owner.get('/staff/communities')).communities.find((x) => x.id === g.id);
+  assert.deepEqual(Object.keys(row).sort(), ['icon', 'id', 'joined', 'limits', 'members', 'name', 'owner', 'storage', 'suspended'], 'nothing else about it is shown');
+  assert.deepEqual([row.joined, row.members, row.owner.id], [null, 2, a.id]);
+  await owner.patch('/staff/settings', { communityLimits: { members: 5 } });
+  const next = await guild(a);
+  assert.equal((await latest(a, next.id)).limits.members, 5);
+  await owner.patch('/staff/settings', { communityLimits: {} });
+});
+
+test('the SuperAdmin joins any community only with the switch on, and its admins hear about it', async () => {
+  const [a, helper, b] = [await user(), await user(), await user()], g = await guild(a, helper, b), join = (s) => owner.post(`/staff/communities/${g.id}/join`, {}, s);
+  const { id: role } = await a.post(`/guilds/${g.id}/roles`, { name: 'Helpers' });
+  await a.patch(`/guilds/${g.id}/roles/${role}`, { perms: P.ADMIN });
+  await a.patch(`/guilds/${g.id}/members/${helper.id}`, { roles: [role] });
+  const { id: secret } = await a.post(`/guilds/${g.id}/channels`, { type: 'text', name: 'secret', private: true });
+  await join(403);
+  await helper.patch('/staff/settings', { visits: true }, 403);
+  await owner.patch('/staff/settings', { visits: true });
+  await helper.post(`/staff/communities/${g.id}/join`, {}, 403);
+  await a.put(`/guilds/${g.id}/bans/${owner.id}`);
+  await join();
+  for (const u of [a, helper]) assert.deepEqual((await u.wait('notices', (n) => n.length)).map((n) => [n.kind, n.community]), [['visit', 'Test']]);
+  await b.quiet('notices');
+  const seen = await latest(owner, g.id), all = seen.members.find((m) => m.user.id === owner.id);
+  assert.equal(all.visiting, true, 'everyone sees them in the list');
+  assert.ok((await a.get(`/guilds/${g.id}/audit`)).some((l) => l.action.startsWith('joined with the rights of an admin')));
+  // The rights of an admin, but no private channel, and no way to open one.
+  await owner.post(`/guilds/${g.id}/channels`, { type: 'text', name: 'from-the-superadmin' });
+  await owner.patch(`/guilds/${g.id}/members/${b.id}`, { timeoutMinutes: 5 });
+  await owner.get(`/channels/${secret}/messages`, 404);
+  assert.ok(!seen.channels.some((c) => c.id === secret) && !viewersOf(await latest(a, g.id), (await latest(a, g.id)).channels.find((c) => c.id === secret)).includes(owner.id));
+  await owner.patch(`/guilds/${g.id}/members/${owner.id}`, { roles: [role] }, 403);
+  await owner.patch(`/guilds/${g.id}/members/${owner.id}`, { allow: P.ADMIN }, 400);
+  await owner.patch(`/guilds/${g.id}/roles/${role}`, { perms: P.ADMIN | P.KICK | P.VIEW });
+  await owner.patch(`/guilds/${g.id}/roles/${g.id}`, { perms: P.ADMIN }, 403);
+  await owner.del(`/guilds/${g.id}`, 403);
+  const [notice] = (await new User(a.token).connect()).ready.notices; // kept until it is read
+  await a.del(`/me/notices/${notice.id}`);
+  assert.equal((await new User(a.token).connect()).ready.notices.length, 0);
+  await owner.patch('/staff/settings', { visits: false });
+  assert.equal(await latest(owner, g.id), undefined, 'the switch ends the visit');
+  // A SuperAdmin who was a member before stays one, without the rights.
+  await a.del(`/guilds/${g.id}/bans/${owner.id}`);
+  await owner.post(`/invites/${(await a.post(`/guilds/${g.id}/invites`)).code}`);
+  await owner.patch('/staff/settings', { visits: true });
+  await join();
+  await owner.post(`/guilds/${g.id}/channels`, { type: 'text', name: 'two' });
+  await owner.patch('/staff/settings', { visits: false });
+  await owner.post(`/guilds/${g.id}/channels`, { type: 'text', name: 'three' }, 403);
+});
+
+test('the SuperAdmin suspends and deletes a community without seeing inside', async () => {
+  const [a, b] = [await user(), await user()], g = await guild(a, b), url = `/staff/communities/${g.id}`;
+  await a.patch(url, { suspended: true }, 403);
+  await owner.patch(url, { suspended: true });
+  assert.equal((await a.wait('notices', (n) => n.length))[0].kind, 'suspended');
+  const seen = await latest(a, g.id);
+  assert.deepEqual([seen.suspended, seen.channels.length, seen.perms], [true, 0, 0]);
+  await a.get(`/channels/${g.text}/messages`, 404);
+  await a.patch(`/guilds/${g.id}`, { name: 'Free' }, 403);
+  await owner.patch(url, { suspended: false });
+  await b.get(`/channels/${g.text}/messages`);
+  await owner.call('DELETE', url, { name: 'Wrong' }, 400);
+  await owner.call('DELETE', url, { name: 'Test' });
+  await b.wait('guild.remove', (x) => x.id === g.id);
+  assert.ok((await new User(a.token).connect()).ready.notices.some((n) => n.kind === 'deleted'));
+});
+
+test('a permission for one person, without a role', async () => {
+  const [a, helper, b] = [await user(), await user(), await user()], g = await guild(a, helper, b), one = (u, by, allow, s) => by.patch(`/guilds/${g.id}/members/${u.id}`, { allow }, s);
+  await one(b, helper, P.KICK, 403);
+  await one(helper, a, P.MANAGE_ROLES | P.MANAGE_MESSAGES);
+  const m = await b.post(`/channels/${g.text}/messages`, { sealed: seal('x') });
+  await helper.del(`/channels/${g.text}/messages/${m.id}`);
+  await one(b, helper, P.BAN, 403); // only what they have themselves
+  await one(helper, helper, P.BAN, 400);
+  assert.ok((await a.get(`/guilds/${g.id}/audit`)).some((l) => l.action === 'gave the permission “Delete and pin messages” to' && l.target === helper.name));
+  // Message keys go to whoever can see a channel, so both sides have to work that out alike.
+  const { id: closed } = await a.post(`/guilds/${g.id}/channels`, { type: 'text', name: 'closed', private: true });
+  await one(b, a, P.ADMIN);
+  const now = await latest(a, g.id), c = now.channels.find((x) => x.id === closed);
+  assert.deepEqual(viewersOf(now, c).sort(), [a.id, b.id].sort());
+  await b.get(`/channels/${closed}/messages`);
+  await one(b, a, 0);
+  await b.get(`/channels/${closed}/messages`, 404);
+});
+
+test('the AFK channel: one in each community, and nobody speaks in it', async () => {
+  const [a, b] = [await user(), await user()], g = await guild(a, b), { id: quiet } = await a.post(`/guilds/${g.id}/channels`, { type: 'voice', name: 'Away' });
+  await b.patch(`/channels/${quiet}`, { afk: true }, 403);
+  await a.patch(`/channels/${g.text}`, { afk: true }, 400);
+  await a.patch(`/channels/${quiet}`, { afk: true, afkMinutes: 0 }, 400);
+  await a.patch(`/channels/${quiet}`, { afk: true, afkMinutes: 5 });
+  assert.deepEqual((await latest(b, g.id)).afk, { channelId: quiet, minutes: 5 });
+  a.send('voice.join', { channelId: quiet });
+  assert.equal((await a.wait('voice.state', (v) => v.channelId === quiet && !v.left)).canSpeak, false, 'the owner included');
+  await a.patch(`/channels/${g.voice}`, { afk: true });
+  assert.deepEqual((await latest(b, g.id)).afk, { channelId: g.voice, minutes: 5 }, 'it moves');
+  await a.patch(`/channels/${quiet}`, { afk: false });
+  assert.equal((await latest(b, g.id)).afk.channelId, g.voice);
+  await a.del(`/channels/${g.voice}`);
+  assert.equal((await latest(b, g.id)).afk, undefined);
 });
 
 test('the SuperAdmin can set one language for everyone', async () => {
@@ -256,10 +418,8 @@ test('only the SuperAdmin changes settings, and they take effect', async () => {
   await admin.put('/staff/network', { port: 1, stunPort: 1 }, 403);
   await owner.patch('/staff/settings', { codecs: ['AV1'] }, 400);
   await owner.patch('/staff/settings', { iceServers: [{ urls: 'javascript:x' }] }, 400);
-  await owner.patch('/staff/settings', { codecs: ['VP9', 'VP8'], streamHeight: 1080, streamFps: 30, screen: false, createServers: 'staff', newcomerHours: 2 });
+  await owner.patch('/staff/settings', { codecs: ['VP9', 'VP8'], streamHeight: 1080, streamFps: 30, screen: false, newcomerHours: 2 });
   assert.deepEqual((await b.wait('config', (v) => v.streamHeight === 1080)).codecs, ['VP9', 'VP8']);
-  await b.post('/guilds', { name: 'More' }, 403);
-  await admin.post('/guilds', { name: 'More' });
   await c.post(`/guilds/${g.id}/invites`, {}, 403);
   await owner.put(`/staff/people/${c.id}/trusted`, { trusted: true });
   await c.post(`/guilds/${g.id}/invites`);
@@ -267,7 +427,7 @@ test('only the SuperAdmin changes settings, and they take effect', async () => {
   await b.wait('voice.joined');
   b.send('voice.update', { screen: 'x', cam: 'y' });
   assert.equal((await b.wait('voice.state', (v) => v.cam === 'y')).screen, null);
-  await owner.patch('/staff/settings', { screen: true, createServers: 'everyone', newcomerHours: 0 });
+  await owner.patch('/staff/settings', { screen: true, newcomerHours: 0 });
   await admin.post('/staff/check', { up: 100, down: 100 }, 403);
   await owner.post('/staff/check', { up: -1, down: 1 }, 400);
   const { advice } = await owner.post('/staff/check', { up: 20, down: 100 });
@@ -287,7 +447,7 @@ test('deleting an account erases who it was', async () => {
   await befriend(a, b);
   await b.patch('/me', { bio: 'traceable bio' });
   await b.post(`/channels/${g.text}/messages`, { sealed: seal('bye') });
-  const own = await b.post('/guilds', { name: 'Mine' });
+  const own = await create(b, 'Mine');
   await b.post('/me/delete', { login: b.login }, 400);
   await b.del(`/guilds/${own.id}`);
   await b.post('/me/delete', { login: a.login }, 403);
@@ -463,7 +623,7 @@ test('threads follow their parent channel', async () => {
   await a.get(`/channels/${id}/messages`, 404);
 });
 
-test('names and logos: the SuperAdmin sets those of the server, admins those of communities they are in', async () => {
+test('names and logos: the SuperAdmin sets those of the server, whoever manages a community those of their own', async () => {
   const [admin, maker, member] = [await user(), await user(), await user()], g = await guild(maker, admin, member), other = await guild(maker);
   await owner.put(`/staff/people/${admin.id}/rank`, { rank: 'admin' });
   const up = async (u, type = 'image/png', size = 10) => (await (await fetch(`${base}/api/uploads?name=logo`, { method: 'POST', headers: { authorization: `Bearer ${u.token}`, 'content-type': type }, body: Buffer.alloc(size, 1) })).json()).id;
@@ -483,7 +643,8 @@ test('names and logos: the SuperAdmin sets those of the server, admins those of 
   await member.wait('config', (c) => c.icon === null);
 
   await member.patch(`/guilds/${g.id}`, { name: 'Mine' }, 403);
-  await admin.patch(`/guilds/${g.id}`, { name: 'Night Garden', icon: await up(admin) });
+  await admin.patch(`/guilds/${g.id}`, { name: 'Night Garden' }, 403);
+  await maker.patch(`/guilds/${g.id}`, { name: 'Night Garden', icon: await up(maker) });
   await member.wait('guild.sync', (x) => x.name === 'Night Garden' && x.icon);
   await admin.patch(`/guilds/${other.id}`, { name: 'Mine' }, 404);
   await admin.get(`/guilds/${g.id}/audit`, 403);
@@ -990,26 +1151,23 @@ test('forum: levels, banner and titles that admins choose', async () => {
   assert.equal(await exists(two), 404, 'the banner goes with the forum');
 });
 
-test('forum: the SuperAdmin decides which rank each thing needs', async () => {
+test('forum: whoever manages the community decides how high someone has to stand for each thing', async () => {
   const boss = await user('rulesboss'), ann = await user('rulesann'), g = await guild(boss, ann);
   const make = async (name) => (await boss.post(`/guilds/${g.id}/channels`, { type: 'forum', name })).id;
-  const [one, two] = [await make('One'), await make('Two')], rules = (o) => ({ topics: 0, replies: 0, files: 0, moderate: 0, boards: 0, ...o });
-  await ann.patch('/staff/settings', { forum: { all: rules(), own: {} } }, 403);
-  await owner.patch('/staff/settings', { forum: { all: rules({ topics: 9 }), own: {} } }, 400);
-  await owner.patch('/staff/settings', { forum: { all: rules({ topics: 1 }), own: { [two]: rules({ replies: 2 }), nowhere: rules() } } });
-  const { settings, forums } = await owner.get('/staff/settings');
-  assert.deepEqual(Object.keys(settings.forum.own), [two]);
-  assert.ok(forums.some((x) => x.id === one && x.community === 'Test' && x.name === 'One'));
-  assert.equal((await latest(ann, g.id)).channels.find((c) => c.id === one).rules.topics, 1);
+  const [one, two] = [await make('One'), await make('Two')], rules = (o) => ({ topics: 0, replies: 0, files: 0, moderate: 0, boards: 0, ...o }), set = (u, forumRules, s) => u.patch(`/guilds/${g.id}`, { forumRules }, s);
+  await set(ann, { all: rules(), own: {} }, 403);
+  await set(boss, { all: rules({ topics: 9 }), own: {} }, 400);
+  await set(boss, { all: rules({ topics: 1 }), own: { [two]: rules({ replies: 2 }), nowhere: rules() } });
+  const rule = async (id) => (await latest(ann, g.id)).channels.find((c) => c.id === id).rules;
+  assert.deepEqual([(await rule(one)).topics, (await rule(two)).topics, (await rule(two)).replies], [1, 0, 2]);
   const board = async (f) => (await ann.get(`/channels/${f}/forum`)).boards.find((b) => b.topicsHere).id, [b1, b2] = [await board(one), await board(two)];
   await ann.post(`/channels/${one}/topics`, { board: b1, sealed: seal('x') }, 403);
   const t = await ann.post(`/channels/${two}/topics`, { board: b2, sealed: seal('x') });
   await ann.post(`/channels/${two}/messages`, { topic: t.id, sealed: seal('x') }, 403);
-  await owner.put(`/staff/people/${ann.id}/rank`, { rank: 'admin' });
+  await owner.put(`/staff/people/${ann.id}/rank`, { rank: 'admin' }); // a rank of the server changes nothing in here
+  await ann.post(`/channels/${two}/messages`, { topic: t.id, sealed: seal('x') }, 403);
+  await boss.patch(`/guilds/${g.id}/members/${ann.id}`, { allow: P.MANAGE_GUILD });
   await ann.post(`/channels/${two}/messages`, { topic: t.id, sealed: seal('x') });
-  await ann.post(`/channels/${one}/topics`, { board: b1, sealed: seal('x') });
-  await owner.put(`/staff/people/${ann.id}/rank`, { rank: '' });
-  await owner.patch('/staff/settings', { forum: { all: rules(), own: {} } });
   await ann.post(`/channels/${one}/topics`, { board: b1, sealed: seal('x') });
 });
 
@@ -1031,7 +1189,7 @@ test('data from 0.7.3 opens in this version with everything in it', async () => 
   db.exec('PRAGMA foreign_keys = OFF; DROP TABLE topics; DROP TABLE boards; DROP TABLE topic_reads; DROP INDEX messages_topic; ALTER TABLE messages DROP COLUMN topic_id;');
   const { sql } = db.prepare("SELECT sql FROM sqlite_master WHERE name = 'channels'").get();
   db.exec('DROP TABLE channels'); db.exec(sql.replace(",'forum','watch','separator','calendar'", ''));
-  db.exec(`INSERT INTO users (id, username, display_name, login_hash) VALUES ('1', 'a', 'A', 'x'); INSERT INTO guilds VALUES ('2', 'G', NULL, '1');
+  db.exec(`INSERT INTO users (id, username, display_name, login_hash) VALUES ('1', 'a', 'A', 'x'); INSERT INTO guilds (id, name, owner_id) VALUES ('2', 'G', '1');
     INSERT INTO channels (id, guild_id, type, name, position) VALUES ('3', '2', 'category', 'Cat', 0); INSERT INTO channels (id, guild_id, type, name, parent_id, position, open_history) VALUES ('4', '2', 'text', 'talk', '3', 1, 1);
     INSERT INTO messages (id, channel_id, author_id, content, created) VALUES ('5', '4', '1', '{}', 1);`);
   assert.throws(() => db.exec("INSERT INTO channels (id, type) VALUES ('9', 'forum')"));
@@ -1058,6 +1216,30 @@ test('data from 0.7.3 opens in this version with everything in it', async () => 
   next.exec("PRAGMA foreign_keys = ON; DELETE FROM channels WHERE id = '9'");
   assert.equal(next.prepare('SELECT COUNT(*) AS n FROM boards').get().n, 0);
   next.close();
+  fs.rmSync(old, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+});
+
+test('data from 1.0.0: the staff of the server keeps its powers as roles, and the rules of forums move into the communities', async () => {
+  const old = fs.mkdtempSync(path.join(os.tmpdir(), 'white-rabbit-old-')), { DatabaseSync } = await import('node:sqlite'), file = path.join(old, 'white-rabbit.db');
+  const once = async () => { const [p] = await boot({ DATA_DIR: old, STUN_PORT: '34789' }); p.removeAllListeners('exit'); await new Promise((r) => { p.on('exit', r); p.kill(); }); };
+  await once();
+  const db = new DatabaseSync(file), rules = { topics: 1, replies: 0, files: 0, moderate: 0, boards: 0 };
+  for (const column of ['limits', 'own_limits', 'suspended', 'forum_rules', 'afk_channel', 'afk_minutes']) db.exec(`ALTER TABLE guilds DROP COLUMN ${column}`);
+  db.exec(`ALTER TABLE members DROP COLUMN allow; ALTER TABLE members DROP COLUMN visiting; ALTER TABLE users DROP COLUMN may_create; DROP TABLE notices; DROP TABLE creation_invites;
+    INSERT INTO users (id, username, display_name, login_hash, rank) VALUES ('1', 'a', 'A', 'a', 'superadmin'), ('2', 'b', 'B', 'b', 'admin'), ('3', 'c', 'C', 'c', 'moderator'), ('4', 'd', 'D', 'd', '');
+    INSERT INTO guilds VALUES ('10', 'One', NULL, '1'), ('11', 'Two', NULL, '4'); INSERT INTO roles (id, guild_id, name, perms) VALUES ('10', '10', 'everyone', 1), ('11', '11', 'everyone', 1);
+    INSERT INTO members (guild_id, user_id, joined) VALUES ('10', '1', 1), ('10', '2', 1), ('10', '3', 1), ('11', '4', 1), ('11', '1', 1);
+    INSERT INTO channels (id, guild_id, type, name) VALUES ('20', '10', 'forum', 'F');`);
+  db.prepare("INSERT OR REPLACE INTO settings VALUES ('settings', ?)").run(JSON.stringify({ name: 'Old', createServers: 'everyone', forum: { all: rules, own: { 20: { ...rules, topics: 2 } } } }));
+  db.close();
+  await once();
+  await once(); // and only the first time
+  const now = new DatabaseSync(file), roles = now.prepare("SELECT r.guild_id AS g, r.name, r.perms, r.position, m.user_id AS u FROM roles r JOIN member_roles m ON m.role_id = r.id ORDER BY g, u").all().map((x) => ({ ...x }));
+  assert.deepEqual(roles.map((x) => [x.g, x.u, x.name]), [['10', '2', 'Admin'], ['10', '3', 'Moderator'], ['11', '1', 'Admin']]);
+  assert.ok(roles[0].perms & P.MANAGE_CHANNELS && roles[0].perms & P.MANAGE_GUILD && !(roles[0].perms & (P.ADMIN | P.VIEW)) && roles[1].perms & P.KICK && roles[0].position > roles[1].position);
+  assert.deepEqual(JSON.parse(now.prepare("SELECT forum_rules FROM guilds WHERE id = '10'").get().forum_rules), { all: rules, own: { 20: { ...rules, topics: 2 } } });
+  assert.deepEqual(now.prepare('PRAGMA foreign_key_check').all(), []);
+  now.close();
   fs.rmSync(old, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 

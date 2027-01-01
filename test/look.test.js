@@ -49,6 +49,6 @@ test('every template uses settings that exist, and has a drawing for them', () =
   assert.equal(new Set(TEMPLATES.map((t) => t.id)).size, TEMPLATES.length);
   for (const t of TEMPLATES) for (const [key, allowed] of Object.entries(CHOICES)) assert.ok(allowed.includes(t[key]), `${t.name}: ${key}`);
   for (const background of CHOICES.background) if (background !== 'plain') assert.match(rules({ ...TEMPLATES[1], background }, 'dark')[1], /--wall: url\("data:image\/svg/, background);
-  for (const banner of CHOICES.banner) if (!['hills', 'off'].includes(banner)) assert.ok(art.includes(`  ${banner}: (a, b)`), banner);
+  for (const banner of CHOICES.banner) if (!['hills', 'off'].includes(banner)) assert.ok(art.includes(`\n  ${banner}: (`), banner);
   for (const v of Object.values(CHOICES).flat()) assert.ok(names.includes(` ${v}: '`), v);
 });

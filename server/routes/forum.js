@@ -6,9 +6,9 @@ import { all, get, newId, run, tx } from '../db.js';
 import { claimImage, deleteFile } from '../files.js';
 import { toChannel } from '../gateway.js';
 import { fail, idList, int, limit, route, str } from '../http.js';
-import { P, channelPerms } from '../perms.js';
+import { P, channelPerms, forumAllows } from '../perms.js';
+import { needRoom } from '../limits.js';
 import { needSettled } from '../ranks.js';
-import { forumAllows } from '../settings.js';
 import { cleanSetup, cleanStyle } from '../titles.js';
 import { audit } from './guilds.js';
 import { needChannel } from './channels.js';
@@ -217,6 +217,7 @@ route('PATCH /api/channels/:c/forum', ({ userId, params, body }) => {
   const same = body.banner === undefined || (body.banner && body.banner.id === old.banner?.id);
   const size = same ? old.size : body.banner ? { width: int(body.banner.width, 'Width', 1, 4000), height: int(body.banner.height, 'Height', 1, 4000) } : undefined;
   tx(() => {
+    if (!same && body.banner) needRoom(c.guild_id, [String(body.banner.id)]);
     const banner = same ? old.banner?.id ?? null : body.banner ? claimImage(body.banner.id, userId, 4 * 1048576) : null;
     run('INSERT INTO forums VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET banner = excluded.banner, setup = excluded.setup', c.id, banner, JSON.stringify({ ...next, size }));
   });
@@ -224,7 +225,3 @@ route('PATCH /api/channels/:c/forum', ({ userId, params, body }) => {
   audit(c.guild_id, userId, 'changed the look of the forum', c.name);
   changed(c);
 });
-
-/** For the SuperAdmin: every forum on this server. Names are readable to whoever runs it anyway, posts are not. */
-export const allForums = () => all(`SELECT c.id, c.name, g.id AS guildId, g.name AS community, (SELECT COUNT(*) FROM topics WHERE channel_id = c.id) AS topics,
-  (SELECT COUNT(*) FROM messages WHERE channel_id = c.id) AS posts FROM channels c JOIN guilds g ON g.id = c.guild_id WHERE c.type = 'forum' ORDER BY g.name, c.position, c.id`).map((r) => ({ ...r }));

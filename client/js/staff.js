@@ -1,10 +1,10 @@
 // Running the server: for moderators, admins and the SuperAdmin.
 import { LANGUAGES, decimal, heard, locale, tr } from './i18n.js';
 import { VERSION } from './version.js';
-import { api, attempt, findChannel, go, state, toast } from './store.js';
+import { api, attempt, findChannel, state, toast } from './store.js';
 import { Avatar, Dialog, Field, Form, Icon, Toggle, closeModal, confirm, copy, html, openMenu, openModal, useEffect, useRef, useState, when } from './ui.js';
-import { ChannelDialog, ChannelSettings, Tabs } from './settings.js';
-import { P } from './perms.js';
+import { Tabs } from './settings.js';
+import { Communities } from './communities.js';
 import { handOver, open } from './crypto.js';
 import { Message } from './chat.js';
 import { RATES, SIZES } from './share.js';
@@ -35,7 +35,7 @@ function Requests() {
   const act = async (u, method, path, body) => { await attempt(api(method, `/staff/people/${u.id}/${path}`, body)); load(); };
   return html`<p>These people have an account but can't see or do anything until someone lets them in.</p>
     ${list && !list.length && html`<p class="muted">Nobody is waiting.</p>`}
-    <ul class="plain-list">${(list ?? []).map((r) => html`<li key=${r.user.id}><${Avatar} user=${r.user} size=${34} /><span>${r.user.displayName} <small class="inline">@${r.user.username}</small>
+    <ul class="plain-list">${(list ?? []).map((r) => html`<li key=${r.user.id} data-user=${r.user.id}><${Avatar} user=${r.user} size=${34} /><span>${r.user.displayName} <small class="inline">@${r.user.username}</small>
       <small>${r.invitedBy ? tr`Invited by ${at(r.invitedBy)}` : tr('No invite')}${r.server ? tr` to ${r.server}` : ''}, ${when(r.created)}${r.returning ? tr('. Was a member before.') : ''}</small></span>
       <button type="button" class="btn" onClick=${() => act(r.user, 'POST', 'approve')}>Approve</button>
       <button type="button" class="btn quiet" onClick=${() => (r.returning ? openModal(BanPerson, { user: r.user, after: load }) : act(r.user, 'POST', 'refuse'))}>${r.returning ? tr('Ban') : tr('Refuse')}</button></li>`)}</ul>`;
@@ -56,7 +56,7 @@ export function BanPerson({ user, after }) {
 }
 function Bans() {
   const [list, load] = useList('/staff/bans');
-  return html`${list && !list.length && html`<p class="muted">Nobody is banned.</p>`}<ul class="plain-list">${(list ?? []).map((b) => html`<li key=${b.user.id}><${Avatar} user=${b.user} size=${30} /><span>${b.user.displayName} <small class="inline">@${b.user.username}</small><small>${b.reason || tr('No reason given')}. Banned by ${at(b.by) || tr('someone')}.</small></span>
+  return html`${list && !list.length && html`<p class="muted">Nobody is banned.</p>`}<ul class="plain-list">${(list ?? []).map((b) => html`<li key=${b.user.id} data-user=${b.user.id}><${Avatar} user=${b.user} size=${30} /><span>${b.user.displayName} <small class="inline">@${b.user.username}</small><small>${b.reason || tr('No reason given')}. Banned by ${at(b.by) || tr('someone')}.</small></span>
     <button type="button" class="btn quiet" onClick=${async () => { await attempt(api('DELETE', `/staff/people/${b.user.id}/ban`)); load(); }}>Unban</button></li>`)}</ul>`;
 }
 
@@ -90,6 +90,7 @@ function personItems(p, load, showInvited) {
     p.invited > 0 && [tr('Show who they invited'), () => showInvited(p), { icon: 'users' }],
     rank('admin'), rank('moderator'), p.rank && rank(''),
     over && !p.rank && p.standing === 'active' && [p.trusted ? tr('Treat as newcomer again') : tr('Trust now'), do_('PUT', 'trusted', { trusted: !p.trusted }), { icon: 'check' }],
+    over && level() === 3 && p.standing === 'active' && [p.mayCreate ? tr('No longer let them create a community') : tr('Let them create a community'), do_('PUT', 'communities', { communities: p.mayCreate ? 0 : 1 }), { icon: 'users' }],
     over && null,
     over && [tr('Reset name and picture'), () => confirm({ title: tr`Reset the profile of ${p.displayName}?`, text: tr('They get a random name, and their picture and texts are removed.'), action: tr('Reset'), onYes: do_('POST', 'reset-profile') }), { icon: 'edit', danger: true }],
     over && (p.standing === 'banned' ? [tr('Unban'), do_('DELETE', 'ban')] : [tr('Ban'), () => openModal(BanPerson, { user: p, after: load }), { icon: 'shield', danger: true }]),
@@ -105,7 +106,7 @@ function People() {
   return html`<div class="report-bar"><input type="search" aria-label="Search people" placeholder="Name, inviter, approver, rank…" value=${q} onInput=${(e) => setQ(e.target.value)} /><button type="button" class="btn quiet" onClick=${save}>Save as CSV</button></div>
     <p class="muted">${by ? html`Invited by ${at(by)}. <button type="button" class="link" onClick=${() => setBy(null)}>Show everyone</button>` : `${shown.length} ${shown.length === 1 ? tr('person') : tr('people')}`}</p>
     <div class="table"><table><thead><tr><th>Person</th><th>Rank</th><th>Invited by</th><th>Approved by</th><th>Joined</th><th aria-label="Actions"></th></tr></thead><tbody>
-    ${shown.map((p) => html`<tr key=${p.id}><td><span class="who"><${Avatar} user=${p} size=${28} /><span>${p.displayName}<small>@${p.username}</small></span></span></td>
+    ${shown.map((p) => html`<tr key=${p.id}><td><span class="who" data-user=${p.id}><${Avatar} user=${p} size=${28} /><span>${p.displayName}<small>@${p.username}</small></span></span></td>
       <td>${p.standing === 'active' ? tr(RANK[p.rank]) : html`<b class=${p.standing}>${tr(STANDING[p.standing])}</b>`}</td><td>${at(p.invitedBy) || '–'}</td><td>${at(p.approvedBy) || (p.rank === 'superadmin' ? '–' : p.standing === 'pending' ? '–' : tr('Automatic'))}</td><td>${day(p.approvedAt ?? p.created)}</td>
       <td><button type="button" class="icon-btn" aria-label=${tr`Actions for ${p.displayName}`} onClick=${(e) => { const items = personItems(p, load, setBy); items.some(Boolean) ? openMenu(e, items) : toast(tr('There is nothing you can change here.')); }}><${Icon} name="more" size=${18} /></button></td></tr>`)}</tbody></table></div>`;
 }
@@ -121,12 +122,12 @@ function Log() {
   const load = async () => { const r = await attempt(api('GET', `/staff/log?before=${list.at(-1)?.id ?? ''}`)); if (r) { setList([...list, ...r]); setMore(r.length === 200); } };
   useEffect(() => { load(); }, []);
   // What people wrote themselves, such as the reason of a ban, stays as it is.
-  const detail = (l) => (['banned', 'refused', 'deleted a sound of'].includes(l.action) ? l.detail : l.action === 'set' ? l.detail.split(', ').map(heard).join(', ') : heard(l.detail)) ?? '';
-  const line = (l) => `${at(l.by)} ${heard(l.action)} ${at(l.target)}${l.target && l.detail ? tr(': ') : ''}${detail(l)}${l.server ? tr` in ${l.server}` : ''}`;
+  const detail = (l) => (['banned', 'refused', 'deleted a sound of', 'created the community', 'joined the community', 'deleted the community', 'suspended the community', 'reopened the community', 'set the limits of the community', 'made an invite to create a community'].includes(l.action) ? l.detail : l.action === 'set' ? l.detail.split(', ').map(heard).join(', ') : heard(l.detail)) ?? '';
+  const line = (l) => `${at(l.by)} ${heard(l.action)} ${at(l.target)}${l.target && l.detail ? tr(': ') : ''}${detail(l)}`;
   const shown = list.filter((l) => line(l).toLowerCase().includes(q.toLowerCase()));
-  return html`<div class="report-bar"><input type="search" aria-label="Search the log" placeholder="Person, action or community…" value=${q} onInput=${(e) => setQ(e.target.value)} />
-      <button type="button" class="btn quiet" onClick=${() => csv('white-rabbit-log', [['When', 'By', 'Action', 'Person', 'Detail', 'Community'].map((x) => tr(x)), ...shown.map((l) => [new Date(l.created).toISOString(), l.by?.username, heard(l.action), l.target?.username, detail(l), l.server])])}>Save as CSV</button></div>
-    <ul class="plain-list">${shown.map((l) => html`<li key=${l.id}><span>${line(l)}<small>${when(l.created)}</small></span></li>`)}</ul>
+  return html`<div class="report-bar"><input type="search" aria-label="Search the log" placeholder="Person or action…" value=${q} onInput=${(e) => setQ(e.target.value)} />
+      <button type="button" class="btn quiet" onClick=${() => csv('white-rabbit-log', [['When', 'By', 'Action', 'Person', 'Detail'].map((x) => tr(x)), ...shown.map((l) => [new Date(l.created).toISOString(), l.by?.username, heard(l.action), l.target?.username, detail(l)])])}>Save as CSV</button></div>
+    <p class="muted">This is about the server. What happens inside a community is in its own audit log, for whoever manages it.</p><ul class="plain-list">${shown.map((l) => html`<li key=${l.id}><span>${line(l)}<small>${when(l.created)}</small></span></li>`)}</ul>
     ${more && html`<button type="button" class="btn quiet" onClick=${load}>Load older</button>`}`;
 }
 
@@ -158,10 +159,9 @@ function General() {
     <p class="muted">The logo is on the server's button at the top left, and on the sign-in page. Anyone who opens this server's address can see it.</p>
     <${Form} save onSubmit=${(f) => save({ name: f.get('name') })}><${Field} label="Name of this server" name="name" required maxlength="60" defaultValue=${o.name} /><//>
     <${Field} label="New accounts" hint="Approval is the only choice that keeps a banned person from simply making another account.">${pick([['approval', tr('With an invite, after approval')], ['invite', tr('With an invite')], ['open', tr('Open to everyone')], ['closed', tr('Closed')]], o.registration, (registration) => put({ registration }))}<//>
-    <${Field} label="Newcomers" hint="Until then they can't send files, invite people, create communities or write to strangers. Moderators can trust someone sooner.">${pick([[0, tr('No limits')], [1, tr('Limited for 1 hour')], [24, tr('Limited for 1 day')], [168, tr('Limited for 1 week')], [720, tr('Limited for 30 days')]], o.newcomerHours, (v) => put({ newcomerHours: Number(v) }))}<//>
+    <${Field} label="Newcomers" hint="Until then they can't send files, invite people or write to strangers. Moderators can trust someone sooner.">${pick([[0, tr('No limits')], [1, tr('Limited for 1 hour')], [24, tr('Limited for 1 day')], [168, tr('Limited for 1 week')], [720, tr('Limited for 30 days')]], o.newcomerHours, (v) => put({ newcomerHours: Number(v) }))}<//>
     <${Field} label="Language for everyone" hint="With one language set, nobody can choose another in their own settings.">${pick([['choice', tr('Each person chooses')], ...Object.entries(LANGUAGES)], o.language ?? 'choice', (language) => put({ language }))}<//>
-    <${Field} label="Who can create communities">${pick([['everyone', tr('Everyone')], ['staff', tr('Admins only')]], o.createServers, (createServers) => put({ createServers }))}<//>
-    <${Field} label="Largest file for members" hint="Admins can send up to 2 GB. You have no limit.">${pick([...new Set([10, 25, 50, 100, 250, 500, o.maxUploadMb])].sort((a, b) => a - b).map((v) => [v, tr`${v} MB`]), o.maxUploadMb, (v) => put({ maxUploadMb: Number(v) }))}<//>
+    <${Field} label="Largest file for members" hint="Admins of the server can send up to 2 GB. You have no limit. A community can have a lower one.">${pick([...new Set([10, 25, 50, 100, 250, 500, o.maxUploadMb])].sort((a, b) => a - b).map((v) => [v, tr`${v} MB`]), o.maxUploadMb, (v) => put({ maxUploadMb: Number(v) }))}<//>
     ${state.info?.api >= 6 && html`<${Autostart} />`}`;
 }
 function Streaming() {
@@ -177,31 +177,6 @@ function Streaming() {
     <h3>Video codecs</h3><p class="muted">Each device picks the best of these that it can handle. New calls use the change.</p>
     ${Object.entries(CODECS).map(([k, label]) => html`<${Toggle} key=${k} label=${label} checked=${o.codecs.includes(k)} onChange=${(on) => put({ codecs: on ? [...o.codecs, k] : o.codecs.filter((c) => c !== k) })} />`)}
     <p class="muted">Calls are encrypted between people, so the server can't look inside. The White Rabbit apps follow these limits, but a modified app could ignore them.</p>`;
-}
-/* ---------- forums ---------- */
-
-const FORUM_RULES = { topics: 'Start topics', replies: 'Reply', files: 'Attach files', moderate: 'Pin, lock, move and delete posts of others', boards: 'Set up the forum: banner, levels, titles and sections' };
-const RANKS_NEEDED = ['Everyone the roles allow', 'Moderators and above', 'Admins and above', 'Only the SuperAdmin'];
-const ForumRules = ({ rules, onChange }) => html`<div class="rules">${Object.entries(FORUM_RULES).map(([k, label]) => html`<label key=${k}><span>${tr(label)}</span>${pick(RANKS_NEEDED.map((r, i) => [i, tr(r)]), rules[k], (v) => onChange({ ...rules, [k]: Number(v) }))}</label>`)}</div>`;
-function AddForum() {
-  const list = [...state.guilds.values()].filter((g) => g.perms & P.MANAGE_CHANNELS);
-  if (!list.length) return html`<p class="muted">Join or create a community first, then you can add a forum to it.</p>`;
-  const open = (g) => { closeModal(); openModal(ChannelDialog, { g, kind: 'forum' }); };
-  return html`<footer><button type="button" class="btn" onClick=${(e) => (list.length === 1 ? open(list[0]) : openMenu(e, list.map((g) => [g.name, () => open(g)])))}><${Icon} name="plus" size=${17} /> Add a forum</button></footer>`;
-}
-function Forums() {
-  const [s, save] = useSettings();
-  if (!s) return html`<p>Loading…</p>`;
-  const { all, own } = s.settings.forum, put = (forum) => attempt(save({ forum: { all, own, ...forum } }));
-  return html`<p>People need the permission from their roles in the community, and the rank you choose here. Moderators and admins are the ranks under People.</p>
-    <h3>In all forums</h3><${ForumRules} rules=${all} onChange=${(rules) => put({ all: rules })} />
-    <h3>Forums on this server</h3>${!s.forums.length && html`<p class="muted">There is no forum yet.</p>`}
-    <ul class="forums">${s.forums.map((f) => { const c = findChannel(f.id), rules = own[f.id]; return html`<li key=${f.id}><div class="forum-row"><${Icon} name="forum" /><span><b>${f.name}</b><small>${f.community} · ${f.topics === 1 ? tr('1 topic') : tr`${f.topics} topics`} · ${f.posts === 1 ? tr('1 post') : tr`${f.posts} posts`}</small></span>
-        ${c && html`<button type="button" class="btn quiet" onClick=${() => { closeModal(); go(c.guildId, c.id); }}>Open</button>`}${c && c.perms & P.MANAGE_ROLES ? html`<button type="button" class="btn quiet" onClick=${() => openModal(ChannelSettings, { id: c.id })}>Settings and roles</button>` : null}</div>
-      <${Toggle} label="Its own rules" hint="Off, it follows the rules for all forums." checked=${!!rules} onChange=${(on) => { const next = { ...own }; if (on) next[f.id] = all; else delete next[f.id]; put({ own: next }); }} />
-      ${rules && html`<${ForumRules} rules=${rules} onChange=${(r) => put({ own: { ...own, [f.id]: r } })} />`}</li>`; })}</ul>
-    <${AddForum} />
-    <h3>Who can read</h3><p class="muted">Posts are end-to-end encrypted, so the people who can see a forum are the ones who get its keys. That is set by role under “Settings and roles”. Even you only read forums that you can see. The server knows the banner, the names of sections and how titles look, who posts and when, and what is pinned or locked.</p>`;
 }
 function Network() {
   const [s, save, setS] = useSettings();
@@ -445,4 +420,4 @@ function Address() {
 export const waitingCount = () => (state.staff ? state.staff.requests + state.staff.reports : 0);
 export const StaffDialog = ({ open: first }) => html`<${Tabs} title=${tr`Run ${state.config.name}`} huge first=${first} note=${tr`Server version ${state.staff?.version ?? tr('unknown')} · App version ${VERSION}`} tabs=${[
   ['Requests', Requests, state.staff?.requests], ['Reports', Reports, state.staff?.reports], level() >= 2 && ['People', People], ['Bans', Bans], level() >= 2 && ['Audit log', Log],
-  level() === 3 && ['Address', Address], level() === 3 && ['Server check', ServerCheck], level() === 3 && ['General', General], level() === 3 && ['Forum', Forums], level() === 3 && ['Streaming', Streaming], level() === 3 && ['Network', Network], mayUpdate() && ['Updates', ServerUpdate]]} />`;
+  level() === 3 && ['Communities', Communities], level() === 3 && ['Address', Address], level() === 3 && ['Server check', ServerCheck], level() === 3 && ['General', General], level() === 3 && ['Streaming', Streaming], level() === 3 && ['Network', Network], mayUpdate() && ['Updates', ServerUpdate]]} />`;

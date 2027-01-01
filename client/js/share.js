@@ -1,6 +1,6 @@
 // Choosing how to stream a screen, and what that costs.
 import { decimal, tr } from './i18n.js';
-import { getToken, inVoice, prefs, server, setPrefs, state } from './store.js';
+import { findChannel, getToken, inVoice, prefs, server, setPrefs, state } from './store.js';
 import { Dialog, Field, Form, Icon, closeModal, html, openModal, useEffect, useRef, useState } from './ui.js';
 import { perViewer, recommend, speedTest } from './speed.js';
 import { StaffDialog, level } from './staff.js';
@@ -20,9 +20,14 @@ export function warnings({ height, fps, style, hardware: wanted, direct }, viewe
   return out;
 }
 
-/** The choice, cut down to what this server allows. */
+/** The most that this server and the community of the call allow. f is 0 without a limit. */
+export function most() {
+  const { streamHeight, streamFps } = state.config, { height, fps } = state.guilds.get(findChannel(call.channelId)?.guildId)?.limits ?? {};
+  return { h: Math.min(streamHeight, height ?? Infinity), f: Math.min(streamFps || Infinity, fps ?? Infinity) % Infinity || 0 };
+}
+/** The choice, cut down to what is allowed. */
 export const within = (o) => {
-  const { streamHeight: h, streamFps: f } = state.config;
+  const { h, f } = most();
   return { ...o, height: Math.min(o.height, h), fps: f ? Math.min(o.fps || f, f) : o.fps };
 };
 const NEAR = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/;
@@ -33,7 +38,7 @@ function SpeedTest({ o, viewers, speed, onDone }) {
   const start = async () => {
     setBusy(true); setProblem(null);
     try {
-      const { streamHeight: top, streamFps: topRate } = state.config, chips = [];
+      const { h: top, f: topRate } = most(), chips = [];
       for (const height of [2160, 1440, 1080, 720]) for (const fps of [60, 30, 15]) if (o.hardware !== false && await canEncode({ height, fps })) chips.push(`${height}/${fps}`);
       const s = await speedTest(getToken());
       if (!there.current) return;
@@ -47,7 +52,7 @@ function SpeedTest({ o, viewers, speed, onDone }) {
     <small role="status">${problem ? html`<span class="error">${problem}</span>` : busy ? tr('Calls may stutter meanwhile.') : speed && best ? html`You send ${mbit(speed.up)} Mbit/s to the server, and it sends ${mbit(speed.down)} Mbit/s back. For ${viewers > 1 ? tr`${viewers} viewers` : tr('one viewer')}, <b>${best.height}p at ${best.fps} frames</b> ${best.tight ? tr('is the least demanding choice, but may still be too much') : tr('fits')}. You can change it.${near ? tr(" You are close to the server, so this doesn't show how fast its internet connection is.") : ''}` : tr('Tests your connection to this server only, and fills in the resolution and frames.')}</small></div>`;
 }
 export function ShareDialog({ live }) {
-  const { streamHeight: top, streamFps: rateLimit } = state.config; // the server's own limits
+  const { h: top, f: rateLimit } = most();
   const [o, setO] = useState({ ...within(prefs.share), direct: !!live && !!current().direct }), [hardware, setHardware] = useState(), [speed, setSpeed] = useState(null);
   const put = (patch) => setO({ ...o, ...patch }), viewers = Math.max(0, inVoice(call.channelId).length - 1);
   useEffect(() => { let on = true; setHardware(undefined); canEncode(o).then((v) => on && setHardware(v)); return () => { on = false; }; }, [o.height, o.fps]);
@@ -60,7 +65,7 @@ export function ShareDialog({ live }) {
     <label class="toggle"><span>Share the computer's sound too<small>For films, games and music. It depends on your system and on what you share.</small></span><input type="checkbox" role="switch" checked=${o.sound} onChange=${(e) => put({ sound: e.target.checked })} /></label>`}
     <div class="two"><${Field} label="Resolution"><select value=${o.height} onChange=${(e) => put({ height: Number(e.target.value) })}>${Object.entries(SIZES).reverse().map(([v, l]) => html`<option value=${v} disabled=${v > top}>${l}${v > top ? tr(', off on this server') : ''}</option>`)}</select><//>
     <${Field} label="Frames"><select value=${o.fps} onChange=${(e) => put({ fps: Number(e.target.value) })}>${[0, 60, 30, 15].filter((v) => !rateLimit || (v && v <= rateLimit)).map((v) => html`<option value=${v}>${tr(RATES[v])}</option>`)}</select><//></div>
-    ${top < 2160 && html`<p class="muted">${level() === 3 ? html`This server allows up to ${SIZES[top]}. <button type="button" class="link" onClick=${() => { closeModal(); openModal(StaffDialog, { open: 'Streaming' }); }}>Allow more</button>` : tr`This server allows up to ${SIZES[top]}. Its owner can change that.`}</p>`}
+    ${top < 2160 && html`<p class="muted">${top < state.config.streamHeight ? tr`This community allows up to ${SIZES[top]}.` : level() === 3 ? html`This server allows up to ${SIZES[top]}. <button type="button" class="link" onClick=${() => { closeModal(); openModal(StaffDialog, { open: 'Streaming' }); }}>Allow more</button>` : tr`This server allows up to ${SIZES[top]}. Its owner can change that.`}</p>`}
     <${SpeedTest} o=${o} viewers=${viewers} speed=${speed} onDone=${(s, best) => { setSpeed(s); put(best); }} />
     <fieldset class="choice"><legend>Best for</legend>${radio('style', 'motion', o.style, null, tr('Games and video'))}${radio('style', 'detail', o.style, null, tr('Text and detail'))}</fieldset>
     <label class="toggle"><span>Hardware encoding<small>${hardware === false ? tr("This device's graphics card can't do it at this quality, so the processor does.") : tr('Your graphics card prepares the video, which leaves the processor to your game. Best left on.')}</small></span><input type="checkbox" role="switch" checked=${o.hardware !== false} onChange=${(e) => put({ hardware: e.target.checked })} /></label>

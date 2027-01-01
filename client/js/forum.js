@@ -7,15 +7,16 @@ import { Avatar, Dialog, Field, Form, Icon, IconButton, closeModal, confirm, cop
 import { Attachment, LOCKED, MuteButton, PendingFiles, Reactions, SearchBox, SearchPanel, Sealed, emojiBySlug, focused, grow, mentionsIn, pickEmoji, react, report, useFiles } from './chat.js';
 import { openAll, seal, wantHistory } from './crypto.js';
 import { Markdown, decode, encode, said } from './md.js';
-import { MembersButton, SideMembers, memberMenu, openProfile } from './members.js';
+import { MembersButton, SideMembers, memberMenu, openProfile, standingIn } from './members.js';
 import { LookCard } from './lookpanel.js';
 import { lookIn } from './look.js';
 import { PendingPoll, PollCard, canPoll, draftPoll, dropPoll, forServer, inMessage, writePoll } from './poll.js';
-import { P, forumCan } from './perms.js';
-import { RANK, ReportDialog, level } from './staff.js';
+import { P, forumCan, standing } from './perms.js';
+import { ReportDialog, level } from './staff.js';
 import { CustomiseForum, StyleEditor, barStyle, kindOf, titleStyle } from './forumsetup.js';
 
-const may = (c, action) => forumCan(c, action, level());
+/** A rank on the server counted until 1.0, and how high someone stands in the community since then. */
+const may = (c, action) => { const g = state.guilds.get(c.guildId); return forumCan(c, action, state.info?.api >= 7 ? standing(g.ownerId === state.me.id, g.perms) : level()); };
 const here = (c, at = '') => go(c.guildId, c.id, { at });
 
 /** The place inside a forum as it stands in the address: b… is a board, t… a topic, then maybe a page or the post to show. */
@@ -282,7 +283,7 @@ function Post({ c, g, m, first, n, count, fresh, target, locked, onReply, word }
   return html`${fresh && html`<li class="divider new"><span>New posts</span></li>`}
   <li class=${`post ${target ? 'target' : ''} ${prefs.forumAuthor === 'top' ? 'top-author' : ''}`} data-id=${m.id}>
     <aside><button type="button" tabindex="-1" aria-hidden="true" onClick=${(e) => openProfile(e, m.author, g)}><${Avatar} user=${user} size=${prefs.forumAuthor === 'top' ? 40 : 64} status /></button>
-      <div><${Name} user=${m.author} g=${g} /><small class=${`rank ${user.rank ?? ''}`}>${tr(RANK[user.rank ?? ''])}</small><small>${word.own ? `${count} ${count === 1 ? word.one : word.many}` : count === 1 ? tr('1 post') : tr`${count} posts`}</small>${member && html`<small>${tr`Since ${dayOf(member.joined)}`}</small>`}</div></aside>
+      <div><${Name} user=${m.author} g=${g} /><small class=${`rank ${standingIn(g, user).cls}`}>${standingIn(g, user).label}</small><small>${word.own ? `${count} ${count === 1 ? word.one : word.many}` : count === 1 ? tr('1 post') : tr`${count} posts`}</small>${member && html`<small>${tr`Since ${dayOf(member.joined)}`}</small>`}</div></aside>
     <article>
       <header><time title=${fullTime(m.created)}>${when(m.created)}</time>${m.edited && html`<small title=${fullTime(m.edited)}>edited</small>`}<button type="button" class="link number" title="Copy link" onClick=${() => copy(linkTo(c, m))}>#${n}</button></header>
       ${m.replyTo && !editing && html`<blockquote class="quoted">${m.replyTo.deleted ? html`<i>Original message was deleted</i>` : html`<button type="button" class="link" onClick=${() => here(c, `t${m.topicId}-p${m.replyTo.id}`)}>${tr`${nameIn(g, m.replyTo.author)} wrote`}</button><p>${m.replyTo.locked ? tr('Message you can’t open') : said(m.replyTo, g).slice(0, 400) || tr('Attachment')}</p>`}</blockquote>`}

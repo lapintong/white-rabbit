@@ -30,6 +30,8 @@ async function person(name, at) {
   return page;
 }
 const manage = async (p, tab) => { await p.getByRole('button', { name: /^Run / }).click(); await p.getByRole('tab', { name: tab, exact: true }).click(); };
+/** The settings of the community on screen. */
+const community = async (p, tab) => { await p.locator('.guild-name').click(); await p.getByRole('menuitem', { name: 'Community settings' }).click(); await p.getByRole('tab', { name: tab, exact: true }).click(); };
 const chan = (p, name) => p.locator('.chan button', { hasText: name }).first();
 const text = (p) => p.locator('.writer textarea').last();
 const post = (p, t) => p.locator('.post', { hasText: t }).last();
@@ -64,8 +66,8 @@ try {
   await ada.locator('.members').waitFor();
   await shot(ada, 'members');
 
-  say('the SuperAdmin adds a forum from the Forum section');
-  await manage(ada, 'Forum');
+  say('a forum is added from the settings of the community');
+  await community(ada, 'Forum');
   await ada.getByText('There is no forum yet.').waitFor();
   await ada.getByRole('button', { name: 'Add a forum' }).click();
   assert.equal(await ada.getByLabel('Name', { exact: true }).inputValue(), 'Forum');
@@ -180,8 +182,7 @@ try {
   await ben.getByRole('button', { name: 'Mark all as read' }).waitFor({ state: 'detached' });
 
   say('rules by rank');
-  await manage(ada, 'Forum');
-  await ada.locator('.forums').getByText('28 topics').waitFor();
+  await community(ada, 'Forum');
   await ada.getByLabel('Its own rules').check();
   await ada.locator('.forums .rules label', { hasText: 'Start topics' }).locator('select').selectOption({ label: 'Moderators and above' });
   await shot(ada, 'forum-rules');

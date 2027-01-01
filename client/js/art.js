@@ -10,6 +10,11 @@ export function Rabbit({ hue }) {
   const [fur, ear] = FUR[hue % FUR.length], dark = fur === '#5a3b33' || fur === '#3f3a44';
   return html`<svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" fill=${`hsl(${hue} 55% 58%)`} />${head(fur, ear, dark ? '#fff' : '#23181c')}</svg>`;
 }
+/** Colors of their own that still go darker with a dark look. */
+const own = (color, share = 14) => `color-mix(in srgb, ${color}, var(--ground) ${share}%)`;
+/** A piece of colored paper: its shadow lies a little lower and to the right. */
+const paper = (d, color) => html`<path d=${d} fill="#1b1320" opacity=".28" transform="translate(1.8 2.2)" /><path d=${d} fill=${own(color)} />`;
+const PRIDE = ['#e40303', '#ff8c00', '#ffed00', '#0f9a3c', '#2b55c4', '#8a35a0'];
 /** What stands behind the rabbit, drawn in a box of 400 by 100 that sits on the horizon. */
 const BACKDROPS = {
   arcade: (a, b) => html`<path fill=${b} shape-rendering="crispEdges" d="M0 100V60h30V40h30v30h30V20h40v50h20V50h50v20h30V10h40v50h30V40h40v30h30V30h30v70z" /><path fill=${a} shape-rendering="crispEdges" d="M98 30h8v8h-8zM114 30h8v8h-8zM98 48h8v8h-8zM238 20h8v8h-8zM254 38h8v8h-8zM238 56h8v8h-8zM12 72h8v8h-8zM318 52h8v8h-8zM380 44h8v8h-8zM170 62h8v8h-8z" />`,
@@ -43,6 +48,27 @@ const BACKDROPS = {
     return html`<g fill=${a}><circle cx="58" cy="-8" r="1.5" /><circle cx="78" cy="12" r="1.3" /><circle cx="224" cy="6" r="1.5" /><circle cx="262" cy="-10" r="1.4" /><circle cx="372" cy="2" r="1.5" /></g><g transform="translate(57 35) scale(.66)">${tower(14, 14)}${tower(102, 20)}<path fill=${b} d="M22 104V72h14q-4-22 22-34 26 12 22 34h16v32z" /><path fill=${a} d="M57 38h2v-7h-2zM50 104V88q0-6 8-11 8 5 8 11v16z" /><path fill="none" stroke=${a} stroke-width="2" d="M61 23a4.5 4.5 0 1 0 0 6.4M37 72h43" /></g>
     <g transform="translate(16 17) scale(.83)">${tower(236, 4)}${tower(388, 4)}<path fill=${b} d="M244 104V62h24q-10-34 44-60 54 26 44 60h24v42z" /><g fill=${b}><path d="M246 62q-3-13 11-20 14 7 11 20zM356 62q-3-13 11-20 14 7 11 20z" /></g><path fill=${a} d="M311 2h2v-9h-2zM256.3 42h1.400v-6h-1.400zM366.3 42h1.400v-6h-1.400z" /><g fill="none" stroke=${a} stroke-width="2"><path d="M316-17a5.5 5.5 0 1 0 0 8" /><path stroke-width="1.6" d="M270 62h84" /></g>
     <g fill=${a}><path d="M298 104V82q0-10 14-18 14 8 14 18v22zM268 104V86q0-7 8-12 8 5 8 12v18zM340 104V86q0-7 8-12 8 5 8 12v18zM250 90v-8q0-4 4-7 4 3 4 7v8zM366 90v-8q0-4 4-7 4 3 4 7v8z" /></g></g>`; },
+  papertown: () => { const pine = (x, y, k) => html`<g transform=${`translate(${x} ${y}) scale(${k})`}>${paper('M-3 34h7v12h-7z', '#6b4226')}${paper('M0-12l17 24-7-1 12 24h-43l11-24-7 1z', '#1f6b4a')}${paper('M0-12l9 13-6 3-4-3-5 4-3-4zM-14 19l6-8 5 4 5-4 5 4 5-3 4 7-6 2-5-3-5 4-6-4-4 3z', '#ffffff')}</g>`;
+    const house = (x, wall, roof, door) => html`<g transform=${`translate(${x} 48)`}>${paper('M1 16l44-1 1 38-46 1z', wall)}${paper('M-6 18L8-3l31-1 14 21z', roof)}${paper('M-4 15L9-4l29-1 7 10-8 4-7-3-7 5-8-4-8 5-6-3z', '#ffffff')}${paper('M7 24h10v9H7z', '#ffe27a')}${paper('M27 26l11-.5.500 27H27z', door)}</g>`;
+    return html`<path d="M-100-100h600v320h-600z" fill=${own('#8fd3e0', 30)} /><circle cx="306" cy="6" r="17" fill=${own('#ffd23f')} />
+      ${paper('M-20 92L34 12l20 22 22-38 46 74 26-30 42 52z', '#5f8fb0')}${paper('M34 12l20 22 22-38 17 27-9 3-7-7-8 10-9-5-10 12-11-9-12 6-6-5z', '#ffffff')}
+      ${paper('M188 96l56-80 22 26 34-52 40 60 18-22 62 72z', '#4f7c9f')}${paper('M300-10l20 30-9 5-8-8-9 9-8-8-7 5zM244 16l15 18-8 4-7-6-8 6-7-4z', '#ffffff')}
+      ${paper('M-30 84q60-16 130-5t130-3 210 6v140h-470z', '#f4fbff')}
+      ${pine(52, 46, 0.9)}${house(68, '#c8232c', '#7a4a2b', '#1c9a96')}${pine(122, 54, 0.7)}${pine(222, 52, 0.8)}${house(238, '#1c9a96', '#c8232c', '#7a4a2b')}${house(296, '#f0b92d', '#7a4a2b', '#c8232c')}${pine(360, 46, 0.95)}
+      <g fill="#ffffff">${[[20, -4], [62, -12], [98, 6], [128, -10], [214, -8], [236, 8], [270, -12], [338, 22], [352, -8], [384, 10], [84, 30], [226, 34], [46, 24]].map(([x, y]) => html`<circle cx=${x} cy=${y} r="2" />`)}</g>`; },
+  rainbow: () => html`${['#4b2a7d', '#83358f', '#c9417f', '#f26b5e', '#ff9d4d', '#ffc857'].map((c, i) => html`<path d=${`M-100 ${[-200, -6, 12, 28, 42, 54][i]}h600v240h-600z`} fill=${own(c)} />`)}
+      <circle cx="204" cy="66" r="30" fill=${own('#fff0b0', 6)} />
+      <g fill="none" stroke-width="5.500">${PRIDE.map((c, i) => html`<path d=${`M${64 + i * 5.5} 70a${138 - i * 5.5} ${84 - i * 5.5} 0 0 1 ${276 - i * 11} 0`} stroke=${own(c, 6)} />`)}</g>
+      <path d="M-100 68h110q24-12 46-3t50 3h178q24-10 46-5t170 5v160h-600z" fill=${own('#3a2a6b')} /><path d="M-100 70h600v160h-600z" fill=${own('#3f4fa8')} />
+      <g fill="none" stroke-linecap="round" stroke-width="2.600">${[[178, 75, 52, '#ffe08a'], [188, 82, 34, '#ffb07a'], [20, 78, 30, '#ff8ac4'], [330, 77, 36, '#ff8ac4'], [232, 92, 26, '#9fd0ff'], [60, 96, 30, '#9fd0ff'], [352, 94, 26, '#9fd0ff']].map(([x, y, w, c]) => html`<path d=${`M${x} ${y}h${w}`} stroke=${own(c)} />`)}</g>
+      <g transform="translate(232 32)"><path d="M70-28v60" stroke="#f6ead8" stroke-width="2.600" /><g transform="translate(71.500 -28)">${PRIDE.map((c, i) => html`<path d=${`M0 ${i * 3.6}h31v3.600H0z`} fill=${c} />`)}<path d="M0 0l15 10.800L0 21.600z" fill="#111" /><path d="M0 2.800l11.200 8L0 18.800z" fill="#7a4a21" /><path d="M0 5.400l7.600 5.400L0 16.200z" fill="#74d7ee" /><path d="M0 7.600l4.500 3.200L0 14z" fill="#ffafc8" /></g>
+        <path d="M14 30q42 9 84-1l-10 19H28z" fill="#b5532c" /><path d="M14 30q42 9 84-1l-2.500 5q-40 8-79 1z" fill="#ffe9cf" />
+        <path d="M56 24L10-10" stroke="#f6ead8" stroke-width="2.200" stroke-linecap="round" /><path d="M10-10q-10 20-8 42" stroke="#ffffff" stroke-width="1" fill="none" />
+        <g transform="translate(26 -9) scale(.66)">${head('#fff7ea', '#ff8ac4', '#23181c')}<path d="M12 64q20-9 40 0z" fill="#2aa6a0" /></g>
+</g>
+      <g transform="translate(232 62)"><path d="M0 0q7 4 6 13t-6 11q-6-3-6-11T0 0z" fill="#ff5aa8" /><path d="M-5.500 9h11.400l-.300 4H-6zM-5.500 17h10l-2 4h-6z" fill="#ffed00" /></g>
+      <g transform="translate(95 48) rotate(-24)"><path d="M-26 0Q-8-19 18-3L33-14Q28 0 33 14L18 4Q-8 18-26 0z" fill="#ffffff" />${PRIDE.map((c, i) => html`<path d=${`M${-13 + i * 5.2} ${[-9.5, -10.8, -10.4, -9, -7, -4.5][i]}q3 9 0 ${[18, 20, 19.5, 17, 13, 8.5][i]}h4.600q3-9 0-${[20, 19.5, 17, 13, 8.5, 6][i]}z`} fill=${c} />`)}<circle cx="-18" cy="-2" r="2.200" fill="#23181c" /></g>
+      <g fill="none" stroke="#cfe6ff" stroke-width="2.200" stroke-linecap="round"><path d="M70 82q12-6 26 0M62 88q20-8 42 0M66 70l-4-8M100 76l8-6" /></g>`,
 };
 /** Scenes that play at night: a dark sky, and the highlight color for the lights. */
 const NIGHT = ['crypt', 'cockpit', 'mansion', 'patrol', 'riviera', 'campfire', 'van', 'minarets'];

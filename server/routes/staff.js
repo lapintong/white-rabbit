@@ -1,17 +1,17 @@
 // Running the server: approving people, ranks, bans, reports, the audit log and the settings.
-import { all, get, newId, run, tx } from '../db.js';
+import { all, get, newId, randomToken, run, tx } from '../db.js';
 import { needLogin } from '../auth.js';
 import { claimImage, deleteFile } from '../files.js';
-import { FileReply, fail, limit, route, str } from '../http.js';
-import { admit, broadcast, devicesChanged, disconnect, leaveVoice, staffChanged, syncGuild, userChanged } from '../gateway.js';
+import { FileReply, fail, int, limit, route, str } from '../http.js';
+import { admit, broadcast, devicesChanged, disconnect, leaveVoice, staffChanged, syncGuild, toUser, userChanged } from '../gateway.js';
 import { LEVEL, levelOf, log, makeOwner, needLevel, needOver, needOwnerCode } from '../ranks.js';
 import { changeDomain, changeNetwork, changeSettings, describe, network, ownRelay, publicSettings, changeWebPorts, chooseCertificate, forgetDns, setLogo, settings } from '../settings.js';
 import { addressReport, changeCaddy, closeRouter, onReach, openFirewall, openRouter, portReport, reach, setReach, testReach } from '../reach.js';
 import { P, channelPerms } from '../perms.js';
-import { joinGuild, removeMember } from './guilds.js';
+import { audit, deleteGuild, joinGuild, removeMember, tellAdmins } from './guilds.js';
 import { eraseAccount, resetProfile } from './users.js';
 import { removeMessage } from './messages.js';
-import { allForums } from './forum.js';
+import { cleanLimits, limitsOf, memberCount, storageOf } from '../limits.js';
 import * as view from '../views.js';
 import { allowUpdates, appDownload, appUpdate, autoUpdateNow, callOffUpdate, forbidUpdates, hurryUpdate, installUpdate, lookForUpdate, mayUpdate, updateReport } from '../update.js';
 import { autostart } from '../reach.js';
@@ -56,7 +56,7 @@ route('GET /api/staff/people', ({ userId }) => {
   needLevel(userId, ADMIN);
   return all(`SELECT u.*, (SELECT COUNT(*) FROM members WHERE user_id = u.id) AS servers, (SELECT COUNT(*) FROM users i WHERE i.invited_by = u.id AND i.standing != 'deleted') AS invited
     FROM users u WHERE standing != 'deleted' ORDER BY u.id`).map((u) => ({
-    id: u.id, username: u.username, displayName: u.display_name, avatar: u.avatar, rank: u.rank, standing: u.standing, trusted: !!u.trusted, reason: u.ban_reason,
+    id: u.id, username: u.username, displayName: u.display_name, avatar: u.avatar, rank: u.rank, standing: u.standing, ...(levelOf(userId) === SUPERADMIN && { mayCreate: u.may_create }), trusted: !!u.trusted, reason: u.ban_reason,
     created: u.created, approvedAt: u.approved_at, invitedBy: person(u.invited_by), approvedBy: person(u.approved_by), servers: u.servers, invited: u.invited,
   }));
 });
@@ -67,7 +67,6 @@ route('PUT /api/staff/people/:u/rank', ({ userId, params: { u }, body }) => {
   run('UPDATE users SET rank = ? WHERE id = ?', rank, u);
   log(userId, LEVEL[rank] > LEVEL[row.rank] ? 'promoted' : 'demoted', u, rank ? `to ${rank}` : 'to member');
   userChanged(u);
-  for (const m of all('SELECT guild_id FROM members WHERE user_id = ?', u)) syncGuild(m.guild_id);
   staffChanged();
 });
 route('PUT /api/staff/people/:u/trusted', ({ userId, params: { u }, body }) => {
@@ -157,19 +156,101 @@ route('POST /api/staff/reports/:r/:action', ({ userId, params: { r, action } }) 
   staffChanged();
 });
 
+/* ---------- communities ---------- */
+
+// One server hosts many communities, which don't know about each other. The SuperAdmin decides who may create one and how large it may
+// get, and sees no more of it than this: its name, who runs it, and how much it uses. No channels, no messages, no list of members.
+const community = (id) => get('SELECT * FROM guilds WHERE id = ?', id) ?? fail(404, 'No such community.');
+route('GET /api/staff/communities', ({ userId }) => {
+  needLevel(userId, SUPERADMIN);
+  return {
+    communities: all('SELECT * FROM guilds ORDER BY id').map((g) => ({
+      id: g.id, name: g.name, icon: g.icon, owner: person(g.owner_id), members: memberCount(g.id), storage: storageOf(g.id), limits: limitsOf(g.id).most, suspended: !!g.suspended,
+      joined: get('SELECT visiting FROM members WHERE guild_id = ? AND user_id = ?', g.id, userId)?.visiting ?? null, // null: not in it, 0: as a member, more: with admin rights
+    })),
+    invites: all('SELECT code, communities, note, expires FROM creation_invites WHERE expires = 0 OR expires > ? ORDER BY rowid', Date.now()).map((i) => ({ ...i })),
+  };
+});
+route('PATCH /api/staff/communities/:g', ({ userId, params: { g }, body }) => {
+  needLevel(userId, SUPERADMIN);
+  const c = community(g);
+  if (body.limits !== undefined) {
+    const limits = cleanLimits(body.limits);
+    run('UPDATE guilds SET limits = ? WHERE id = ?', JSON.stringify(limits), g);
+    log(userId, 'set the limits of the community', null, c.name);
+    audit(g, userId, 'set the limits of this community, as the SuperAdmin');
+  }
+  if (body.suspended !== undefined && !!body.suspended !== !!c.suspended) {
+    if (body.suspended) tellAdmins(g, 'suspended', userId); // while the server still knows them as admins
+    run('UPDATE guilds SET suspended = ? WHERE id = ?', body.suspended === true, g);
+    if (!body.suspended) tellAdmins(g, 'reopened', userId);
+    log(userId, body.suspended ? 'suspended the community' : 'reopened the community', null, c.name);
+    audit(g, userId, body.suspended ? 'suspended this community, as the SuperAdmin' : 'reopened this community, as the SuperAdmin');
+  }
+  syncGuild(g);
+});
+route('DELETE /api/staff/communities/:g', ({ userId, params: { g }, body }) => {
+  needLevel(userId, SUPERADMIN);
+  const c = community(g);
+  if (body?.name !== c.name) fail(400, 'Type the name of the community to delete it.');
+  tellAdmins(g, 'deleted', userId);
+  deleteGuild(g);
+  log(userId, 'deleted the community', null, c.name);
+});
+/** Only while the switch for it is on. Whoever runs the community hears about it each time. */
+route('POST /api/staff/communities/:g/join', ({ userId, params: { g } }) => {
+  needLevel(userId, SUPERADMIN);
+  const c = community(g);
+  if (!settings.visits) fail(403, 'Turn on “Let me join any community” first.');
+  const inside = get('SELECT visiting FROM members WHERE guild_id = ? AND user_id = ?', g, userId);
+  if (inside?.visiting || c.owner_id === userId) return { id: g };
+  if (inside) run('UPDATE members SET visiting = 2 WHERE guild_id = ? AND user_id = ?', g, userId); // stays a member afterwards
+  else joinGuild(g, userId, true);
+  audit(g, userId, 'joined with the rights of an admin, as the SuperAdmin');
+  log(userId, 'joined the community', null, c.name);
+  tellAdmins(g, 'visit', userId);
+  syncGuild(g);
+  return { id: g };
+});
+/** When the switch goes off or the server changes hands, whoever came in through it leaves again, and members are only members. */
+function endVisits() {
+  for (const m of all('SELECT guild_id, user_id, visiting FROM members WHERE visiting > 0')) {
+    audit(m.guild_id, m.user_id, 'gave up the rights of an admin, as the SuperAdmin');
+    if (m.visiting === 1 && get('SELECT owner_id FROM guilds WHERE id = ?', m.guild_id).owner_id !== m.user_id) removeMember(m.guild_id, m.user_id);
+    else { run('UPDATE members SET visiting = 0 WHERE guild_id = ? AND user_id = ?', m.guild_id, m.user_id); syncGuild(m.guild_id); }
+  }
+}
+/** A link for one person. With it they can make an account, without seeing that there are other communities. */
+route('POST /api/staff/creation-invites', ({ userId, body }) => {
+  needLevel(userId, SUPERADMIN);
+  const days = int(body.days ?? 7, 'Expiry', 0, 365), communities = int(body.communities ?? 1, 'Communities', 1, 100), code = randomToken(12);
+  run('INSERT INTO creation_invites VALUES (?, ?, ?, ?, ?)', code, userId, communities, str(body.note ?? '', 'Note', { max: 60 }), days ? Date.now() + days * 86_400_000 : 0);
+  log(userId, 'made an invite to create a community', null, body.note ?? '');
+  return { code };
+});
+route('DELETE /api/staff/creation-invites/:code', ({ userId, params }) => { needLevel(userId, SUPERADMIN); run('DELETE FROM creation_invites WHERE code = ?', params.code); });
+/** The same for someone who has an account already. 0 takes it back. */
+route('PUT /api/staff/people/:u/communities', ({ userId, params: { u }, body }) => {
+  const row = needOver(userId, u, SUPERADMIN), n = int(body.communities, 'Communities', 0, 100);
+  if (row.standing !== 'active') fail(400, 'Only active members can create communities.');
+  run('UPDATE users SET may_create = ? WHERE id = ?', n, u);
+  log(userId, n ? 'let someone create a community:' : 'stopped someone from creating communities:', u);
+  toUser(u, 'me.update', view.me(u));
+});
+
 /* ---------- audit log ---------- */
 
 route('GET /api/staff/log', ({ userId, query }) => {
   needLevel(userId, ADMIN);
   const before = query.get('before') || '~';
-  return all(`SELECT id, by_id, action, target_id, detail, NULL AS guild_id, created FROM staff_log WHERE id < ?1
-    UNION ALL SELECT id, user_id, action, NULL, target, guild_id, created FROM audit WHERE id < ?1 ORDER BY id DESC LIMIT 200`, before)
-    .map((l) => ({ id: l.id, by: person(l.by_id), action: l.action, target: person(l.target_id), detail: l.detail, server: get('SELECT name FROM guilds WHERE id = ?', l.guild_id)?.name ?? null, created: l.created }));
+  // What happens inside communities is in their own logs, for whoever manages them.
+  return all('SELECT * FROM staff_log WHERE id < ? ORDER BY id DESC LIMIT 200', before)
+    .map((l) => ({ id: l.id, by: person(l.by_id), action: l.action, target: person(l.target_id), detail: l.detail, created: l.created }));
 });
 
 /* ---------- the SuperAdmin's settings ---------- */
 
-const current = () => ({ settings, network: network(), forums: allForums() });
+const current = () => ({ settings, network: network() });
 route('GET /api/staff/settings', ({ userId }) => { needLevel(userId, SUPERADMIN); return current(); });
 route('PATCH /api/staff/settings', ({ userId, body }) => {
   needLevel(userId, SUPERADMIN);
@@ -178,7 +259,7 @@ route('PATCH /api/staff/settings', ({ userId, body }) => {
   if (changed.length) { log(userId, 'set', null, changed.map(describe).join(', ')); broadcast('config', publicSettings()); }
   if (changed.includes('adminUpdates')) staffChanged();
   if (changed.includes('autoUpdate') && settings.autoUpdate) autoUpdateNow();
-  if (changed.includes('forum')) for (const { guild_id: g } of all("SELECT DISTINCT guild_id FROM channels WHERE type = 'forum'")) syncGuild(g);
+  if (changed.includes('visits') && !settings.visits) endVisits();
   return current();
 });
 /** Everyone sees the logo, also before they sign in. */
@@ -302,6 +383,7 @@ route('GET /api/update/app/:kind/file', async ({ userId, params: { kind } }) => 
 route('POST /api/staff/hand-over', ({ userId, body }) => {
   needOver(userId, String(body.to), SUPERADMIN);
   needLogin(userId, body.login);
+  endVisits();
   makeOwner(body.to);
   for (const id of [userId, body.to]) userChanged(id);
   staffChanged();
@@ -310,6 +392,7 @@ route('POST /api/staff/hand-over', ({ userId, body }) => {
 route('POST /api/owner', ({ userId, body }) => {
   limit(`owner:${userId}`, 10, 600_000);
   needOwnerCode(body.code);
+  endVisits();
   makeOwner(userId);
   admit(userId);
   userChanged(userId);

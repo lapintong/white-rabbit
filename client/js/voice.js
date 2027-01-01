@@ -3,7 +3,9 @@ import { heard, tr } from './i18n.js';
 import { openSignal, sealSignal } from './crypto.js';
 import { audioContext, openMic, recordMic } from './mic.js';
 import { SCALES, adjust, screenBitrate, steady } from './steady.js';
-import { emit, findChannel, getToken, on, prefs, sendLive, server, setPrefs, state, toast, update } from './store.js';
+import { P } from './perms.js';
+import { notify } from './ui.js';
+import { desktop, emit, findChannel, getToken, go, on, prefs, sendLive, server, setPrefs, state, toast, update } from './store.js';
 
 const LIMIT = 8; // each person uploads once per listener, so larger calls strain home connections
 export const call = {
@@ -37,10 +39,35 @@ setInterval(() => {
     const silent = id === state.me?.id ? call.mute : state.voice.get(id)?.mute || state.voice.get(id)?.canSpeak === false;
     if (level > 0.012 && !silent) m.until = Date.now() + 300;
     const on = m.until > Date.now();
+    if (on && id === state.me?.id) spoke = Date.now();
     if (on !== call.speaking.has(id)) { on ? call.speaking.add(id) : call.speaking.delete(id); changed = true; }
   }
-  if (changed) update();
+  if (changed) { lamp(); update(); }
 }, 100);
+/** The icon of the desktop app beside the clock turns green while someone in the call speaks. */
+let lit = false;
+function lamp() {
+  const on = [...call.speaking].some((id) => !id.endsWith('|board'));
+  if (on !== lit) { lit = on; desktop?.speaking?.(on); }
+}
+
+/* ---------- away ---------- */
+
+// Each app measures the silence of its own person and moves them by itself, so the server doesn't learn when someone speaks.
+let spoke = 0;
+const watches = () => !!call.screen || findChannel(state.channelId)?.type === 'watch' || [...state.voice.values()].some((v) => v.channelId === call.channelId && v.userId !== state.me.id && v.screen && isWatching(v.userId));
+setInterval(() => {
+  const c = call.channelId && !call.joining && findChannel(call.channelId), g = c?.guildId && state.guilds.get(c.guildId), away = g?.afk && findChannel(g.afk.channelId);
+  if (!away || away.id === c.id || watches()) spoke = Date.now(); // the time starts again after a stream
+  else if (Date.now() - spoke >= g.afk.minutes * 60_000 && away.perms & P.CONNECT) {
+    spoke = Date.now();
+    if (state.channelId === c.id) go(g.id, away.id);
+    join(away.id);
+    const text = tr`You were moved to ${away.name}, because you haven't spoken for ${g.afk.minutes} min.`;
+    toast(text);
+    notify(away.name, text, 'afk', () => go(g.id, away.id));
+  }
+}, 2000);
 
 /* ---------- joining and leaving ---------- */
 
@@ -67,6 +94,7 @@ export async function join(channelId, { video = false } = {}) {
   }
   call.joining = false;
   call.channelId = channelId;
+  spoke = Date.now();
   call.mute ||= !mic;
   applyMute();
   if (mic) meter(state.me.id, mic);
@@ -99,6 +127,7 @@ function cleanup() {
   if (call.problem) call.mute = false; // it was only muted for lack of a microphone
   Object.assign(call, { channelId: null, cam: null, screen: null, problem: null, dialing: false, live: null });
   call.speaking.clear();
+  lamp();
   left.clear();
   update();
 }
@@ -728,6 +757,7 @@ function drop(userId) {
     meters.get(id)?.source.disconnect();
     meters.delete(id);
     call.speaking.delete(id);
+    lamp();
   }
 }
 export const connectionTo = (userId) => peers.get(userId)?.pc.connectionState;
