@@ -220,6 +220,55 @@ CREATE TABLE IF NOT EXISTS event_replies (
   sealed TEXT NOT NULL, PRIMARY KEY (message_id, user_id)
 ) WITHOUT ROWID;
 `);
+// Ids are time-ordered and padded, so comparing them as strings compares them by age.
+const EPOCH = Date.UTC(2024, 0, 1);
+let last = 0;
+export function newId() {
+  // 'roles' is in the list because moving to 1.1 makes some.
+  last ||= Math.max(...['messages', 'users', 'staff_log', 'audit', 'reports', 'sounds', 'roles'].map((t) => Number(db.prepare(`SELECT MAX(id) AS m FROM ${t}`).get().m ?? 0)));
+  last = Math.max(last + 1, (Date.now() - EPOCH) * 4096);
+  return String(last).padStart(16, '0');
+}
+
+// Since 1.1 communities stand apart from the server that hosts them: with limits set by the SuperAdmin and lower ones of their own, an
+// AFK channel, permissions for single people, and ranks of the server that no longer count inside them.
+if (!db.prepare("SELECT 1 FROM pragma_table_info('guilds') WHERE name = 'limits'").get()) {
+  db.exec(`BEGIN IMMEDIATE;
+    ALTER TABLE guilds ADD COLUMN limits TEXT NOT NULL DEFAULT '{}'; ALTER TABLE guilds ADD COLUMN own_limits TEXT NOT NULL DEFAULT '{}';
+    ALTER TABLE guilds ADD COLUMN suspended INTEGER NOT NULL DEFAULT 0; ALTER TABLE guilds ADD COLUMN forum_rules TEXT NOT NULL DEFAULT '{}';
+    ALTER TABLE guilds ADD COLUMN afk_channel TEXT REFERENCES channels ON DELETE SET NULL; ALTER TABLE guilds ADD COLUMN afk_minutes INTEGER NOT NULL DEFAULT 15;
+    ALTER TABLE members ADD COLUMN allow INTEGER NOT NULL DEFAULT 0; ALTER TABLE members ADD COLUMN visiting INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE users ADD COLUMN may_create INTEGER NOT NULL DEFAULT 0;`);
+  // The server's staff keeps what it could do in the communities it is in, as an ordinary role that each community can change or delete.
+  const MODERATOR = 1024 | 32768 | 65536 | 131072, ADMIN = MODERATOR | 16 | 2048 | 16384 | 524288;
+  for (const [ranks, name, perms] of [["'moderator'", 'Moderator', MODERATOR], ["'admin','superadmin'", 'Admin', ADMIN]]) {
+    for (const { id } of db.prepare(`SELECT DISTINCT g.id FROM guilds g JOIN members m ON m.guild_id = g.id AND m.user_id != g.owner_id JOIN users u ON u.id = m.user_id WHERE u.rank IN (${ranks})`).all()) {
+      const role = newId();
+      db.prepare('INSERT INTO roles (id, guild_id, name, perms, position) SELECT ?1, ?2, ?3, ?4, MAX(position) + 1 FROM roles WHERE guild_id = ?2').run(role, id, name, perms);
+      db.prepare(`INSERT INTO member_roles SELECT m.guild_id, m.user_id, ? FROM members m JOIN guilds g ON g.id = m.guild_id AND m.user_id != g.owner_id JOIN users u ON u.id = m.user_id WHERE m.guild_id = ? AND u.rank IN (${ranks})`).run(role, id);
+    }
+  }
+  // The same for the rules of forums, which were the SuperAdmin's.
+  const old = JSON.parse(db.prepare("SELECT value FROM settings WHERE key = 'settings'").get()?.value ?? '{}').forum;
+  if (old) {
+    for (const { id } of db.prepare('SELECT id FROM guilds').all()) {
+      const own = Object.fromEntries(Object.entries(old.own).filter(([c]) => db.prepare('SELECT 1 FROM channels WHERE id = ? AND guild_id = ?').get(c, id)));
+      db.prepare('UPDATE guilds SET forum_rules = ? WHERE id = ?').run(JSON.stringify({ all: old.all, own }), id);
+    }
+  }
+  db.exec('COMMIT');
+}
+db.exec(`
+-- Links with which the SuperAdmin lets one person create communities.
+CREATE TABLE IF NOT EXISTS creation_invites (
+  code TEXT PRIMARY KEY, creator_id TEXT NOT NULL REFERENCES users ON DELETE CASCADE, communities INTEGER NOT NULL, note TEXT NOT NULL DEFAULT '', expires INTEGER NOT NULL DEFAULT 0
+);
+-- What someone has to hear even if they were offline, until they have read it.
+CREATE TABLE IF NOT EXISTS notices (
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users ON DELETE CASCADE, kind TEXT NOT NULL, community TEXT NOT NULL, by_name TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS notices_user ON notices (user_id);
+`);
 
 const cache = new Map();
 function stmt(sql) {
@@ -264,14 +313,6 @@ export function tx(fn) {
 }
 
 export const closeDb = () => db.close();
-
-// Ids are time-ordered and padded, so comparing them as strings compares them by age.
-const EPOCH = Date.UTC(2024, 0, 1);
-let last = Math.max(...['messages', 'users', 'staff_log', 'audit', 'reports', 'sounds'].map((t) => Number(get(`SELECT MAX(id) AS m FROM ${t}`).m ?? 0)));
-export function newId() {
-  last = Math.max(last + 1, (Date.now() - EPOCH) * 4096);
-  return String(last).padStart(16, '0');
-}
 
 export const randomToken = (bytes = 32) => crypto.randomBytes(bytes).toString('base64url');
 export const filePath = (id) => path.join(config.dataDir, 'files', id);

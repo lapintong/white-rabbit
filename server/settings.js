@@ -6,7 +6,7 @@ import { PROVIDERS } from './dns.js';
 import { allowsLetsEncrypt, webPorts } from './ports.js';
 import { get, run } from './db.js';
 import { fail, int, str } from './http.js';
-import { P } from './perms.js';
+import { cleanLimits } from './limits.js';
 
 /** How much power each rank has. */
 export const LEVEL = { '': 0, moderator: 1, admin: 2, superadmin: 3 };
@@ -30,7 +30,7 @@ function relays(v) {
 const checks = {
   name: (v) => str(v, 'Name', { min: 1, max: 60 }),
   registration: oneOf(REGISTRATION, 'new accounts'), language: oneOf(Object.keys(LANGUAGES), 'language for everyone'),
-  createServers: oneOf(['everyone', 'staff'], 'who can create communities'),
+  visits: flag('Joining communities'), communityLimits: (v) => cleanLimits(v),
   newcomerHours: (v) => int(v, 'Newcomer time', 0, 24 * 365),
   maxUploadMb: (v) => int(v, 'File size', 1, 500),
   adminUpdates: flag('Server updates by admins'), autoUpdate: flag('Automatic server updates'),
@@ -43,21 +43,14 @@ const checks = {
     return CODECS.filter((c) => v.includes(c));
   },
   iceServers: relays, hideAddresses: flag('Hiding addresses'),
-  forum: (v) => ({
-    all: forumRules(v?.all),
-    own: Object.fromEntries(Object.entries(v?.own ?? {}).filter(([id]) => get("SELECT 1 FROM channels WHERE id = ? AND type = 'forum'", id)).map(([id, r]) => [id, forumRules(r)])),
-  }),
 };
-/** The lowest rank for each thing people do in forums. 0 leaves it to the roles of the community. */
-const FORUM = { topics: P.SEND | P.THREADS, replies: P.SEND, files: P.SEND | P.ATTACH, moderate: P.MANAGE_MESSAGES, boards: P.MANAGE_CHANNELS };
-const forumRules = (v) => Object.fromEntries(Object.keys(FORUM).map((k) => [k, int(v?.[k], 'Rank', 0, 3)]));
 export const settings = {
-  name: config.name, icon: null, registration: config.registration, language: 'choice', createServers: 'everyone', newcomerHours: 24, maxUploadMb: config.maxUploadMb,
-  forum: { all: { topics: 0, replies: 0, files: 0, moderate: 0, boards: 0 }, own: {} },
+  name: config.name, icon: null, registration: config.registration, language: 'choice', visits: false, communityLimits: {}, newcomerHours: 24, maxUploadMb: config.maxUploadMb,
   adminUpdates: false, autoUpdate: false,
   camera: true, screen: true, stream4k: false, streamHeight: 1440, streamFps: 0, codecs: CODECS, iceServers: config.iceServers, hideAddresses: true,
   ...JSON.parse(get("SELECT value FROM settings WHERE key = 'settings'")?.value ?? '{}'),
 };
+for (const key of ['createServers', 'forum']) delete settings[key]; // until 1.0. Communities have rules of their own now.
 
 /** Applies the changes that are valid and returns the names of what changed. */
 export function changeSettings(patch) {
@@ -75,16 +68,11 @@ export function setLogo(icon) {
   run("INSERT OR REPLACE INTO settings VALUES ('settings', ?)", JSON.stringify(settings));
   return before;
 }
-/** Whether the community's roles and the SuperAdmin's rules both let someone do this. Keep in step with client/js/perms.js. */
-export function forumAllows(c, userId, action, perms) {
-  if ((perms & FORUM[action]) !== FORUM[action]) return false;
-  return LEVEL[get('SELECT rank FROM users WHERE id = ?', userId).rank] >= (settings.forum.own[c.id] ?? settings.forum.all)[action];
-}
 export const ownRelay = () => !!settings.iceServers?.some((x) => /^turns?:/.test(x.urls));
 /** For the audit log: what a setting was changed to. Relay passwords stay out of it. */
-const LABELS = { name: 'name', registration: 'new accounts', language: 'language for everyone', createServers: 'who can create communities', newcomerHours: 'newcomer hours', maxUploadMb: 'largest file in MB', adminUpdates: 'server updates by admins', autoUpdate: 'automatic server updates', camera: 'cameras', screen: 'screen streaming', stream4k: '4K streaming', streamHeight: 'highest resolution', streamFps: 'highest frame rate', codecs: 'video codecs', iceServers: 'call relay', hideAddresses: 'hiding internet addresses in calls' };
+const LABELS = { name: 'name', registration: 'new accounts', language: 'language for everyone', visits: 'joining any community with admin rights', communityLimits: 'limits of new communities', newcomerHours: 'newcomer hours', maxUploadMb: 'largest file in MB', adminUpdates: 'server updates by admins', autoUpdate: 'automatic server updates', camera: 'cameras', screen: 'screen streaming', stream4k: '4K streaming', streamHeight: 'highest resolution', streamFps: 'highest frame rate', codecs: 'video codecs', iceServers: 'call relay', hideAddresses: 'hiding internet addresses in calls' };
 export function describe(key) {
-  if (key === 'forum') return 'forum permissions';
+  if (key === 'communityLimits') return LABELS[key];
   const v = settings[key];
   const text = key === 'iceServers' ? v?.map((x) => x.urls).join(' ') || 'none' : Array.isArray(v) ? v.join(' ') : typeof v === 'boolean' ? (v ? 'on' : 'off') : key === 'streamFps' && !v ? 'no limit' : key === 'language' ? LANGUAGES[v] : v;
   return `${LABELS[key]} to ${text}`;
@@ -92,7 +80,7 @@ export function describe(key) {
 /** What every signed-in person's app needs to know. */
 export const publicSettings = () => ({
   name: settings.name, icon: settings.icon, address: publicAddress(), maxUpload: settings.maxUploadMb * 1048576, iceServers: settings.iceServers, stunPort: config.stunPort, hideAddresses: settings.hideAddresses, language: settings.language,
-  createServers: settings.createServers, camera: settings.camera, screen: settings.screen, streamHeight: settings.stream4k ? 2160 : Math.min(settings.streamHeight, 1440), streamFps: settings.streamFps, codecs: settings.codecs,
+  createServers: 'staff', visits: settings.visits, camera: settings.camera, screen: settings.screen, streamHeight: settings.stream4k ? 2160 : Math.min(settings.streamHeight, 1440), streamFps: settings.streamFps, codecs: settings.codecs,
 });
 
 /* ---------- ports, which only change at the next start ---------- */

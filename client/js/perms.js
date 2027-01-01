@@ -5,6 +5,7 @@ export const P = {
   MANAGE_GUILD: 16384, KICK: 32768, BAN: 65536, TIMEOUT: 131072, ADMIN: 262144,
   POLLS: 524288,
 };
+export const ALL = Object.values(P).reduce((a, b) => a | b, 0);
 export const PERM_GROUPS = [
   ['General', [
     ['VIEW', 'View channels'], ['INVITE', 'Create invites'], ['MANAGE_CHANNELS', 'Manage channels'], ['MANAGE_ROLES', 'Manage roles and permissions'],
@@ -30,7 +31,15 @@ export function topOrder(channels) {
   return [...first, ...list.filter((c) => !first.includes(c))];
 }
 
-/** What the community's roles have to allow for each thing people do in forums. The SuperAdmin can ask for a rank as well. */
+/** How high someone stands in a community, worked out from its own roles: 3 its owner, 2 who manages it, 1 who moderates, 0 everyone else. Keep in step with server/perms.js. */
+export const standing = (owner, perms) => (owner ? 3 : perms & P.MANAGE_GUILD ? 2 : perms & (P.MANAGE_MESSAGES | P.KICK | P.BAN | P.TIMEOUT) ? 1 : 0);
+/** What the roles of a member and the permissions given to them alone allow in the whole community. */
+export function permsOf(g, m) {
+  const p = g.roles.reduce((a, r) => (r.id === g.id || m.roles.includes(r.id) ? a | r.perms : a), m.allow ?? 0);
+  return m.user.id === g.ownerId || p & P.ADMIN ? ALL : m.visiting ? p | (ALL & ~P.ADMIN) : p;
+}
+export const standingOf = (g, m) => standing(m.user.id === g.ownerId, permsOf(g, m));
+/** What the community's roles have to allow for each thing people do in forums. Its admins can ask for a standing as well. */
 const FORUM = { topics: P.SEND | P.THREADS, replies: P.SEND, files: P.SEND | P.ATTACH, moderate: P.MANAGE_MESSAGES, boards: P.MANAGE_CHANNELS };
 export const forumCan = (c, action, level) => (c.perms & FORUM[action]) === FORUM[action] && level >= (c.rules?.[action] ?? 0);
 
@@ -39,11 +48,9 @@ export function viewersOf(g, c) {
   if (c.type === 'thread') c = g.channels.find((x) => x.id === c.parentId);
   if (!c) return [];
   const own = c.overwrites.length ? c.overwrites : g.channels.find((x) => x.id === c.parentId)?.overwrites ?? [];
-  const everyone = g.roles.find((r) => r.id === g.id);
   return g.members.filter((m) => {
-    const roles = g.roles.filter((r) => m.roles.includes(r.id));
-    let p = roles.reduce((a, r) => a | r.perms, everyone.perms);
-    if (m.user.id === g.ownerId || p & P.ADMIN) return true;
+    let p = permsOf(g, m);
+    if (p === ALL) return true;
     let allow = 0, deny = 0;
     for (const o of own) {
       if (o.roleId === g.id) p = (p & ~o.deny) | o.allow;
