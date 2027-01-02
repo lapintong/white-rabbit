@@ -2,6 +2,7 @@
 import { decimal, language, locale, localize, tr } from './i18n.js';
 import { html as build, h, useEffect, useLayoutEffect, useMemo, useRef, useState } from '../vendor/preact.js';
 import icons from '../vendor/icons.js';
+export { icons };
 import { attempt, desktop, prefs, server, set, state, toast, update, upload } from './store.js';
 import { Rabbit } from './art.js';
 
@@ -16,6 +17,17 @@ export const Icon = ({ name, size = 20 }) =>
 
 export const IconButton = ({ icon, label, onClick, on, danger, size, disabled }) =>
   html`<button type="button" class=${`icon-btn ${on ? 'on' : ''} ${danger ? 'danger' : ''}`} title=${label} aria-label=${label} aria-pressed=${on} disabled=${disabled} onClick=${onClick}><${Icon} name=${icon} size=${size} /></button>`;
+
+/** A phone, or a window as narrow as one. */
+const narrow = matchMedia('(max-width: 760px)');
+narrow.addEventListener('change', () => update());
+export const onPhone = () => narrow.matches;
+/** Buttons of a page's top bar: { icon, label, onClick, on }. On a phone they wait behind one button, so that the name of the page has room. */
+export function Extras({ items }) {
+  const list = items.filter(Boolean);
+  if (!narrow.matches || list.length < 2) return list.map((i) => html`<${IconButton} key=${i.icon} ...${i} />`);
+  return html`<${IconButton} icon="more" label="More" on=${list.some((i) => i.on)} onClick=${(e) => openMenu(e, list.map(({ icon, label, onClick }) => [label, onClick, { icon }]))} />`;
+}
 
 const hue = (id) => (Number(id.slice(-6)) * 47) % 360;
 export const initials = (name) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => [...w][0]).join('').toUpperCase();
@@ -38,10 +50,10 @@ export const STATUS_LABEL = { online: 'Online', idle: 'Idle', dnd: 'Do not distu
 export const openModal = (Component, props = {}) => set({ modals: [...state.modals, { Component, props, key: Math.random() }], menu: null });
 export const closeModal = () => set({ modals: state.modals.slice(0, -1) });
 
-export function Dialog({ title, children, wide, huge, bare }) {
+export function Dialog({ title, children, wide, huge, bare, cls = '' }) {
   const ref = useRef();
   useEffect(() => { ref.current.showModal(); }, []);
-  return html`<dialog ref=${ref} class=${`${wide ? 'wide' : ''} ${huge ? 'huge' : ''} ${bare ? 'bare' : ''}`} aria-label=${title}
+  return html`<dialog ref=${ref} class=${`${wide ? 'wide' : ''} ${huge ? 'huge' : ''} ${bare ? 'bare' : ''} ${cls}`} aria-label=${title}
     onCancel=${(e) => { if (e.target === ref.current) { e.preventDefault(); closeModal(); } }}
     onMouseDown=${(e) => e.target === ref.current && closeModal()}>
     <div class="dialog-body">
@@ -50,6 +62,8 @@ export function Dialog({ title, children, wide, huge, bare }) {
     </div>
   </dialog>`;
 }
+/** Says at the top of a page what it covers. The two never mix: a community has the highlight color, the server its own. */
+export const Scope = ({ g, title, children }) => html`<div class=${`scope ${g ? '' : 'of-server'}`}><span class="scope-mark">${g ? (g.icon ? html`<img src=${`/files/${g.icon}`} alt="" />` : initials(g.name)) : html`<${Icon} name="shield" size=${20} />`}</span><div><b>${title ?? g?.name ?? state.config.name}</b><small>${children}</small></div></div>`;
 export const Modals = () => state.modals.map(({ Component, props, key }) => h(Component, { ...props, key }));
 
 function ConfirmDialog({ title, text, action, onYes }) {
@@ -96,7 +110,7 @@ export async function pickImage() {
 export function notify(heading, body, tag, open) {
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
   try {
-    const n = new Notification(heading, { body, tag, icon: '/icon.svg' });
+    const n = new Notification(heading, { body, tag, icon: '/icon.svg', silent: state.quiet });
     n.onclick = () => { window.focus(); desktop?.open(server); open(); n.close(); };
   } catch { /* phones only allow these from a service worker */ }
 }

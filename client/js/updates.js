@@ -123,7 +123,7 @@ export function ServerUpdate() {
   if (!r) return html`<p>Loading…</p>`;
   const allow = async () => setR(await api('POST', '/staff/update/check', { agreed: true }));
   const put = async (patch) => { if (await attempt(api('PATCH', '/staff/settings', patch))) setR(await api('GET', '/staff/update')); };
-  const admins = owner && html`<${Toggle} label="Admins can update the server" hint="They see this page and the Server Update button. Only you can change the settings here." checked=${r.admins} onChange=${(adminUpdates) => put({ adminUpdates })} />`;
+  const admins = owner && html`<${Toggle} label="Server managers can update the server" hint="They see this page and the Server Update button. Only you can change the settings here." checked=${r.admins} onChange=${(adminUpdates) => put({ adminUpdates })} />`;
   if (!r.agreed) {
     if (!owner) return html`<p class="big">Version <b>${r.version}</b></p><p>The SuperAdmin hasn't allowed this server to look for updates yet.</p>`;
     return html`<p>This server has version <b>${r.version}</b>. White Rabbit can look for new versions, install them, and give your users the app that belongs to them.</p>

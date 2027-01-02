@@ -1,7 +1,7 @@
 // The message list, composer, emoji picker, search and pins.
 import { language, tr } from './i18n.js';
 import { api, attempt, channelName, chat, closePanel, colorIn, findChannel, go, guild, isMuted, jumpTo, loadChat, markRead, memberOf, nameIn, others, prefs, relation, sendLive, set, silencedUntil, state, toast, toggleMuted, unread, update, uploadSealed, inVoice } from './store.js';
-import { Avatar, Dialog, Field, Form, Icon, IconButton, closeModal, confirm, dayOf, fileSize, fullTime, h, html, openMenu, openModal, pickFile, timeOf, useEffect, useLayoutEffect, untilWhen, useRef, useState, when } from './ui.js';
+import { Avatar, Dialog, Field, Form, Icon, IconButton, closeModal, confirm, dayOf, fileSize, fullTime, h, html, openMenu, openModal, pickFile, timeOf, useEffect, useLayoutEffect, untilWhen, useRef, useState, when, Extras, onPhone } from './ui.js';
 import { Component } from '../vendor/preact.js';
 import { acceptKeys, openAll, openFile, seal } from './crypto.js';
 import { Markdown, customEmoji, decode, encode, said } from './md.js';
@@ -13,6 +13,7 @@ import { ReportDialog } from './staff.js';
 import { DmFace } from './dms.js';
 import { lookIn } from './look.js';
 import { LookCard } from './lookpanel.js';
+import { Previews, withPreviews } from './previews.js';
 import { PendingPoll, PollCard, canPoll, draftPoll, dropPoll, forServer, inMessage, writePoll } from './poll.js';
 
 const base = (m) => `/channels/${m.channelId}/messages/${m.id}`;
@@ -93,7 +94,13 @@ function actions(m, c) {
 function ImageDialog({ file, src }) {
   return html`<${Dialog} title=${file.name} bare><img class="full-image" src=${src} alt=${file.name} onClick=${closeModal} /><p class="caption"><a href=${src} download=${file.name}>Save picture</a></p><//>`;
 }
-const PICTURE = /^image\/(png|jpeg|gif|webp|avif)$/, VIDEO = /^video\/(mp4|webm)$/, SOUND = /^audio\/(mpeg|ogg|wav|webm|mp4)$/;
+export const PICTURE = /^image\/(png|jpeg|gif|webp|avif)$/, VIDEO = /^video\/(mp4|webm)$/, SOUND = /^audio\/(mpeg|ogg|wav|webm|mp4)$/;
+/** A picture that stands in the text of a post. It is as wide as its author chose, and has its height before it is loaded. */
+export function Placed({ file: f, src: given, side, width }) {
+  const [src, setSrc] = useState(given ?? null), [error, setError] = useState('');
+  useEffect(() => { if (!given) openFile(f, f.mime).then(setSrc, (e) => setError(e.message)); }, []);
+  return html`<span class="pic" data-side=${side} style=${{ width: `${width}%` }}>${error ? `${f.name}: ${error}` : html`<button type="button" aria-label=${tr`Open ${f.name}`} disabled=${!src} onClick=${() => openModal(ImageDialog, { file: f, src })}><img src=${src ?? 'data:,'} alt=${src ? f.name : ''} width=${f.width || null} height=${f.height || null} /></button>`}</span>`;
+}
 export function Attachment({ file: f }) {
   const kind = PICTURE.test(f.mime) ? 'image' : VIDEO.test(f.mime) ? 'video' : SOUND.test(f.mime) ? 'audio' : 'file';
   const [src, setSrc] = useState(null), [error, setError] = useState(''), [part, setPart] = useState(null);
@@ -119,7 +126,7 @@ function Editor({ m, g }) {
     const content = encode(ref.current.value, g, emojiBySlug).trim();
     if (content === m.content) return set({ editing: null });
     if (!content && !m.attachments.length && !m.ask) return askRemove(null, m);
-    try { await api('PATCH', base(m), { sealed: await seal(findChannel(m.channelId), 'message', { body: content, edits: m.id, ...(m.ask && { poll: m.ask }), ...(m.attachments.length && { files: m.attachments }), ...(m.replyTo && { replyTo: m.replyTo.id }) }) }); set({ editing: null }); } catch (e) { report(e); }
+    try { await api('PATCH', base(m), { sealed: await seal(findChannel(m.channelId), 'message', { body: content, ...(await withPreviews(findChannel(m.channelId), content, m.previews)), edits: m.id, ...(m.ask && { poll: m.ask }), ...(m.attachments.length && { files: m.attachments }), ...(m.replyTo && { replyTo: m.replyTo.id }) }) }); set({ editing: null }); } catch (e) { report(e); }
   };
   return html`<div class="editor"><textarea ref=${ref} aria-label="Edit message" maxlength="4000" defaultValue=${decode(m.content, g)} onInput=${(e) => grow(e.target)}
     onKeyDown=${(e) => { if (e.key === 'Escape') { e.stopPropagation(); set({ editing: null }); } else if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); save(); } }}></textarea>
@@ -155,6 +162,7 @@ export class Message extends Component {
         ${m.locked ? html`<p class="locked"><${Icon} name="lock" size=${14} /> ${tr(LOCKED[m.locked])}</p>` : editing ? html`<${Editor} m=${m} g=${g} />` : m.content && lookIn(m.content) ? html`<${LookCard} look=${lookIn(m.content)} />` : m.content && html`<${Markdown} text=${m.content} guild=${g} everyone=${m.everyone} />`}
         ${m.ask && !m.locked && html`<${PollCard} m=${m} c=${c} readonly=${readonly} />`}
         ${m.edited && !editing && html`<small class="edited" title=${fullTime(m.edited)}>edited</small>`}
+        ${!editing && html`<${Previews} m=${m} />`}
         ${m.attachments.length > 0 && html`<div class="attachments">${m.attachments.map((f) => html`<${Attachment} key=${f.id} file=${f} />`)}</div>`}
         ${m.thread && html`<button type="button" class="thread-link" onClick=${() => go(c.guildId, m.thread.id)}><${Icon} name="thread" size=${16} /> ${m.thread.name}</button>`}
         <${Reactions} m=${m} g=${g} readonly=${readonly} />
@@ -235,18 +243,23 @@ function MessageList({ c, g }) {
 /* ---------- composer ---------- */
 
 /** Files that are being encrypted and sent while someone is still writing. */
-export function useFiles(allowed) {
+/** `others` are files that were there before and count as well. `inText` says which of the pictures in the text are still there. */
+export function useFiles(allowed, others = 0, inText = () => true) {
   const [files, setFiles] = useState([]);
   const add = (list) => {
-    if (!allowed) return toast(tr("You can't attach files here."), true);
-    for (const file of list) {
+    if (!allowed) { toast(tr("You can't attach files here."), true); return []; }
+    const room = 10 - others - files.filter((f) => !f.placed || inText(f)).length, items = [];
+    if (list.length > room) toast(tr('You can attach up to 10 files.'), true);
+    for (const file of [...list].slice(0, Math.max(0, room))) {
       const item = { file, key: Math.random(), url: file.type.startsWith('image/') ? URL.createObjectURL(file) : null };
       const stop = new AbortController();
       item.stop = () => stop.abort();
       item.done = uploadSealed(file, (part) => setFiles((f) => f.map((x) => (x.key === item.key ? Object.assign(x, { part }) : x))), stop.signal);
       item.done.catch((e) => { if (!stop.signal.aborted) toast(e.message, true); setFiles((f) => f.filter((x) => x !== item)); });
-      setFiles((f) => (f.length >= 10 ? (toast(tr('You can attach up to 10 files.'), true), f) : [...f, item]));
+      items.push(item);
     }
+    setFiles((f) => [...f, ...items]);
+    return items;
   };
   const clear = () => { files.forEach((f) => f.url && URL.revokeObjectURL(f.url)); setFiles([]); };
   return { files, add, clear, setFiles };
@@ -275,7 +288,7 @@ function Composer({ c, g }) {
     setBusy(true);
     try {
       const sent = await Promise.all(files.map((f) => f.done)), replyTo = state.replies.get(c.id)?.id, body = encode(text, g, emojiBySlug).trim();
-      const sealed = await seal(c, 'message', { body, ...inMessage(poll), ...(sent.length && { files: sent }), ...(replyTo && { replyTo }) });
+      const sealed = await seal(c, 'message', { body, ...(await withPreviews(c, body)), ...inMessage(poll), ...(sent.length && { files: sent }), ...(replyTo && { replyTo }) });
       await api('POST', `/channels/${c.id}/messages`, { sealed, attachments: sent.map((f) => f.id), replyTo, mentions: mentionsIn(body), ...forServer(poll) });
       if (poll) dropPoll(c.id);
       // Keep anything typed while the message was on its way.
@@ -430,9 +443,22 @@ function ThreadsDialog({ c }) {
 
 /* ---------- the whole pane ---------- */
 
-export const SearchBox = () => html`<form class="search" role="search" onSubmit=${(e) => { e.preventDefault(); const q = e.target.q.value.trim(); set({ search: q ? { q } : null }); }}><${Icon} name="search" size=${16} /><input name="q" type="search" placeholder="Search" aria-label="Search messages" /></form>`;
+const look = (e) => { e.preventDefault(); const q = e.target.q.value.trim(); set({ search: q ? { q } : null, searching: false }); };
+/** On a phone it is a button at first, and then lies over the whole top bar. */
+export function SearchBox() {
+  const small = onPhone();
+  if (small && !state.searching) return html`<${IconButton} icon="search" label="Search messages" onClick=${startSearch} />`;
+  return html`<form class="search" role="search" onSubmit=${look}><${Icon} name="search" size=${16} /><input name="q" type="search" placeholder="Search" aria-label="Search messages" />${small && html`<${IconButton} icon="x" label="Close search" onClick=${() => set({ searching: false })} />`}</form>`;
+}
+export function startSearch() {
+  const box = () => document.querySelector('.search input')?.focus();
+  set({ searching: true });
+  box();
+  setTimeout(box, 30);
+}
 export const Sealed = ({ c }) => html`<span class="seal" title="End-to-end encrypted"><${Icon} name="lock" size=${13} /></span>${c.openHistory && html`<small class="open-note" title="New members can read messages sent since this was turned on">open history</small>`}`;
-export const MuteButton = ({ c }) => html`<${IconButton} icon=${isMuted(c) ? 'belloff' : 'bell'} label=${isMuted(c) ? tr('Unmute::channel') : tr('Mute notifications')} onClick=${() => toggleMuted(c.id)} />`;
+/** For Extras: notifications of this channel on or off. */
+export const muteItem = (c) => ({ icon: isMuted(c) ? 'belloff' : 'bell', label: isMuted(c) ? tr('Unmute::channel') : tr('Mute notifications'), onClick: () => toggleMuted(c.id) });
 export function ChatPane({ c, AddPeople }) {
   const g = guild(), dm = c.type === 'dm' && others(c)[0];
   const calling = c.recipients && inVoice(c.id).length > 0;
@@ -442,10 +468,12 @@ export function ChatPane({ c, AddPeople }) {
         ${(c.topic || dm?.customStatus) && html`<p title=${c.topic || dm.customStatus}>${c.topic || dm.customStatus}</p>`}</div>
       <div class="actions">
         ${c.recipients && call.channelId !== c.id && html`<${IconButton} icon="phone" label=${calling ? tr('Join call') : tr('Start call')} on=${!!calling} onClick=${() => join(c.id)} />${!calling && html`<${IconButton} icon="cam" label="Start video call" onClick=${() => join(c.id, { video: true })} />`}`}
-        ${c.type === 'group' && html`<${IconButton} icon="adduser" label="Add people" onClick=${() => openModal(AddPeople, { dm: c })} />`}
-        ${c.type === 'text' && html`<${IconButton} icon="thread" label="Threads" onClick=${() => openModal(ThreadsDialog, { c })} />`}
-        <${MuteButton} c=${c} />
-        <${IconButton} icon="pin" label="Pinned messages" on=${state.panel === 'pins' && !state.search} onClick=${() => (state.panel === 'pins' && !state.search ? closePanel() : set({ panel: 'pins', search: null }))} />
+        <${Extras} items=${[
+          c.type === 'group' && { icon: 'adduser', label: tr('Add people'), onClick: () => openModal(AddPeople, { dm: c }) },
+          c.type === 'text' && { icon: 'thread', label: tr('Threads'), onClick: () => openModal(ThreadsDialog, { c }) },
+          muteItem(c),
+          { icon: 'pin', label: tr('Pinned messages'), on: state.panel === 'pins' && !state.search, onClick: () => (state.panel === 'pins' && !state.search ? closePanel() : set({ panel: 'pins', search: null })) },
+        ]} />
         <${MembersButton} dm=${!!dm} />
         <${SearchBox} />
       </div></header>

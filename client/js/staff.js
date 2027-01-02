@@ -2,7 +2,7 @@
 import { LANGUAGES, decimal, heard, locale, tr } from './i18n.js';
 import { VERSION } from './version.js';
 import { api, attempt, findChannel, state, toast } from './store.js';
-import { Avatar, Dialog, Field, Form, Icon, Toggle, closeModal, confirm, copy, html, openMenu, openModal, useEffect, useRef, useState, when } from './ui.js';
+import { Avatar, Dialog, Field, Form, Icon, Scope, Toggle, closeModal, confirm, copy, html, openMenu, openModal, useEffect, useRef, useState, when } from './ui.js';
 import { Tabs } from './settings.js';
 import { Communities } from './communities.js';
 import { handOver, open } from './crypto.js';
@@ -12,7 +12,8 @@ import { Autostart, ServerUpdate, mayUpdate } from './updates.js';
 import { pickLogo } from './logo.js';
 
 export const LEVEL = { '': 0, moderator: 1, admin: 2, superadmin: 3 };
-export const RANK = { '': 'Member', moderator: 'Moderator', admin: 'Admin', superadmin: 'SuperAdmin' };
+/** Ranks are about running the server. They have names of their own, because “Admin” and “Moderator” belong to communities. */
+export const RANK = { '': 'No rank', moderator: 'Server assistant', admin: 'Server manager', superadmin: 'SuperAdmin' };
 export const level = () => LEVEL[state.me?.rank ?? ''];
 const day = (t) => (t ? new Date(t).toLocaleDateString(locale()) : '');
 const at = (p) => (p ? `@${p.username}` : '');
@@ -84,8 +85,8 @@ function Reports() {
 
 function personItems(p, load, showInvited) {
   const over = LEVEL[p.rank] < level() && p.id !== state.me.id, do_ = (method, path, body) => async () => { await attempt(api(method, `/staff/people/${p.id}/${path}`, body)); load(); };
-  const rank = (r) => over && p.standing === 'active' && p.rank !== r && [r ? tr`Make ${tr(RANK[r]).toLowerCase()}` : tr('Take rank away'), r === 'admin'
-    ? () => confirm({ title: tr`Make ${p.displayName} an admin?`, text: tr('Only the SuperAdmin can take that back.'), action: tr('Make admin'), onYes: do_('PUT', 'rank', { rank: r }) }) : do_('PUT', 'rank', { rank: r }), { icon: r ? 'up' : 'arrowdown' }];
+  const rank = (r) => over && p.standing === 'active' && p.rank !== r && [r ? tr`Give the rank “${tr(RANK[r])}”` : tr('Take rank away'), r === 'admin'
+    ? () => confirm({ title: tr`Make ${p.displayName} a server manager?`, text: tr('They help run the server. Only the SuperAdmin can take that back. It gives them no rights inside communities.'), action: tr('Give the rank'), onYes: do_('PUT', 'rank', { rank: r }) }) : do_('PUT', 'rank', { rank: r }), { icon: r ? 'up' : 'arrowdown' }];
   return [
     p.invited > 0 && [tr('Show who they invited'), () => showInvited(p), { icon: 'users' }],
     rank('admin'), rank('moderator'), p.rank && rank(''),
@@ -103,7 +104,7 @@ function People() {
   const shown = (list ?? []).filter((p) => (!by || p.invitedBy?.id === by.id) && `${p.displayName} ${p.username} ${at(p.invitedBy)} ${at(p.approvedBy)} ${tr(RANK[p.rank])} ${p.standing}`.toLowerCase().includes(q.toLowerCase()));
   const save = () => csv('white-rabbit-people', [['Pseudonym', 'Username', 'Rank', 'State', 'Invited by', 'Approved by', 'Account created', 'Approved', 'People invited', 'Communities', 'Ban reason'].map((x) => tr(x)),
     ...shown.map((p) => [p.displayName, p.username, tr(RANK[p.rank]), tr(STANDING[p.standing] ?? p.standing), p.invitedBy?.username, p.approvedBy?.username, day(p.created), day(p.approvedAt), p.invited, p.servers, p.reason])]);
-  return html`<div class="report-bar"><input type="search" aria-label="Search people" placeholder="Name, inviter, approver, rank…" value=${q} onInput=${(e) => setQ(e.target.value)} /><button type="button" class="btn quiet" onClick=${save}>Save as CSV</button></div>
+  return html`<p>Who helps run the server. A ${tr(RANK.admin)} looks after people, communities and reports. A ${tr(RANK.moderator)} lets people in and handles reports.</p><div class="report-bar"><input type="search" aria-label="Search people" placeholder="Name, inviter, approver, rank…" value=${q} onInput=${(e) => setQ(e.target.value)} /><button type="button" class="btn quiet" onClick=${save}>Save as CSV</button></div>
     <p class="muted">${by ? html`Invited by ${at(by)}. <button type="button" class="link" onClick=${() => setBy(null)}>Show everyone</button>` : `${shown.length} ${shown.length === 1 ? tr('person') : tr('people')}`}</p>
     <div class="table"><table><thead><tr><th>Person</th><th>Rank</th><th>Invited by</th><th>Approved by</th><th>Joined</th><th aria-label="Actions"></th></tr></thead><tbody>
     ${shown.map((p) => html`<tr key=${p.id}><td><span class="who" data-user=${p.id}><${Avatar} user=${p} size=${28} /><span>${p.displayName}<small>@${p.username}</small></span></span></td>
@@ -111,7 +112,7 @@ function People() {
       <td><button type="button" class="icon-btn" aria-label=${tr`Actions for ${p.displayName}`} onClick=${(e) => { const items = personItems(p, load, setBy); items.some(Boolean) ? openMenu(e, items) : toast(tr('There is nothing you can change here.')); }}><${Icon} name="more" size=${18} /></button></td></tr>`)}</tbody></table></div>`;
 }
 function HandOver({ person, after }) {
-  return html`<${Dialog} title="Hand the server over"><p>${person.displayName} becomes the SuperAdmin and you become an admin. Only they can undo it.</p>
+  return html`<${Dialog} title="Hand the server over"><p>${person.displayName} becomes the SuperAdmin and you become a server manager. Only they can undo it.</p>
     <${Form} danger action="Hand over" onSubmit=${async (f) => { await handOver(person.id, f.get('number')); closeModal(); after?.(); }}><${Field} label="Your account number" name="number" required autocomplete="off" spellcheck=${false} class="number" /><//><//>`;
 }
 
@@ -159,9 +160,10 @@ function General() {
     <p class="muted">The logo is on the server's button at the top left, and on the sign-in page. Anyone who opens this server's address can see it.</p>
     <${Form} save onSubmit=${(f) => save({ name: f.get('name') })}><${Field} label="Name of this server" name="name" required maxlength="60" defaultValue=${o.name} /><//>
     <${Field} label="New accounts" hint="Approval is the only choice that keeps a banned person from simply making another account.">${pick([['approval', tr('With an invite, after approval')], ['invite', tr('With an invite')], ['open', tr('Open to everyone')], ['closed', tr('Closed')]], o.registration, (registration) => put({ registration }))}<//>
-    <${Field} label="Newcomers" hint="Until then they can't send files, invite people or write to strangers. Moderators can trust someone sooner.">${pick([[0, tr('No limits')], [1, tr('Limited for 1 hour')], [24, tr('Limited for 1 day')], [168, tr('Limited for 1 week')], [720, tr('Limited for 30 days')]], o.newcomerHours, (v) => put({ newcomerHours: Number(v) }))}<//>
+    <${Field} label="Newcomers" hint="Until then they can't send files, invite people or write to strangers. The server's assistants and managers can trust someone sooner.">${pick([[0, tr('No limits')], [1, tr('Limited for 1 hour')], [24, tr('Limited for 1 day')], [168, tr('Limited for 1 week')], [720, tr('Limited for 30 days')]], o.newcomerHours, (v) => put({ newcomerHours: Number(v) }))}<//>
     <${Field} label="Language for everyone" hint="With one language set, nobody can choose another in their own settings.">${pick([['choice', tr('Each person chooses')], ...Object.entries(LANGUAGES)], o.language ?? 'choice', (language) => put({ language }))}<//>
-    <${Field} label="Largest file for members" hint="Admins of the server can send up to 2 GB. You have no limit. A community can have a lower one.">${pick([...new Set([10, 25, 50, 100, 250, 500, o.maxUploadMb])].sort((a, b) => a - b).map((v) => [v, tr`${v} MB`]), o.maxUploadMb, (v) => put({ maxUploadMb: Number(v) }))}<//>
+    <${Field} label="Largest file for members" hint="Server managers can send up to 2 GB. You have no limit. A community can have a lower one.">${pick([...new Set([10, 25, 50, 100, 250, 500, o.maxUploadMb])].sort((a, b) => a - b).map((v) => [v, tr`${v} MB`]), o.maxUploadMb, (v) => put({ maxUploadMb: Number(v) }))}<//>
+    ${o.linkPreviews !== undefined && html`<${Toggle} label="Link previews" hint="When someone posts a link in a channel, this server fetches the page's title and picture. It then sees that link, but keeps no record of it, and the site sees this server's address. Never in direct messages." checked=${o.linkPreviews} onChange=${(linkPreviews) => put({ linkPreviews })} />`}
     ${state.info?.api >= 6 && html`<${Autostart} />`}`;
 }
 function Streaming() {
@@ -418,6 +420,6 @@ function Address() {
 }
 
 export const waitingCount = () => (state.staff ? state.staff.requests + state.staff.reports : 0);
-export const StaffDialog = ({ open: first }) => html`<${Tabs} title=${tr`Run ${state.config.name}`} huge first=${first} note=${tr`Server version ${state.staff?.version ?? tr('unknown')} · App version ${VERSION}`} tabs=${[
+export const StaffDialog = ({ open: first }) => html`<${Tabs} title="Server administration" cls="has-scope of-server" scope=${html`<${Scope}>For the people who run this server. It gives no rights inside communities.<//>`} huge first=${first} note=${tr`Server version ${state.staff?.version ?? tr('unknown')} · App version ${VERSION}`} tabs=${[
   ['Requests', Requests, state.staff?.requests], ['Reports', Reports, state.staff?.reports], level() >= 2 && ['People', People], ['Bans', Bans], level() >= 2 && ['Audit log', Log],
   level() === 3 && ['Communities', Communities], level() === 3 && ['Address', Address], level() === 3 && ['Server check', ServerCheck], level() === 3 && ['General', General], level() === 3 && ['Streaming', Streaming], level() === 3 && ['Network', Network], mayUpdate() && ['Updates', ServerUpdate]]} />`;

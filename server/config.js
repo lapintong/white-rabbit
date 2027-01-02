@@ -55,6 +55,7 @@ export const config = {
   iceServers: iceServers(),
   stunPort: chosen.stunPort ?? Number(env.STUN_PORT ?? 3478),
   rateLimits: env.RATE_LIMITS !== 'off',
+  previewTest: env.PREVIEW_TEST_HOST, // for the tests: one host on this computer that link previews may reach
 };
 export function useDomain(domain) { config.domain = domain; config.trustProxy = behindProxy(domain); }
 /** The https port in that address. */

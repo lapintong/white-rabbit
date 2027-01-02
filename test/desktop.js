@@ -77,6 +77,24 @@ try {
   await signUp(page);
   const box = page.locator('.composer textarea');
   await box.waitFor();
+  // Right click in text boxes, with the real clipboard. The menu itself belongs to the system, so the test presses its entries.
+  await app.evaluate(({ Menu }) => { Menu.prototype.popup = function () { global.textMenu = this; }; });
+  const boxed = async (where) => { await app.evaluate(() => { global.textMenu = null; }); await where.click({ button: 'right' }); await page.waitForTimeout(300); return app.evaluate(() => global.textMenu?.items.map((i) => [i.role ?? i.type, i.label, i.enabled])); };
+  const pressed = (role) => app.evaluate(({ BaseWindow }, r) => { const v = BaseWindow.getAllWindows()[0].contentView.children.find((x) => x.getVisible()); v.webContents.focus(); return v.webContents[r](); }, role);
+  await box.fill('carrot');
+  let entries = await boxed(box);
+  assert.deepEqual(entries.map((x) => x[0].toLowerCase()), ['cut', 'copy', 'paste', 'separator', 'selectall']);
+  assert.equal(entries[0][2], false, 'nothing is selected yet');
+  await pressed('selectAll'); await box.evaluate((x) => x.select());
+  entries = await boxed(box);
+  assert.ok(entries[0][2] && entries[1][2]);
+  await pressed('cut'); await page.waitForTimeout(200);
+  assert.equal(await box.inputValue(), '');
+  await pressed('paste'); await page.waitForTimeout(200);
+  assert.equal(await box.inputValue(), 'carrot');
+  await box.fill('');
+  assert.equal(await boxed(page.locator('.members .person').first()), undefined, 'people keep their own menu');
+  await page.keyboard.press('Escape');
   // A pasted file goes through the upload path, which the app relays to the server.
   await box.evaluate((el) => { const data = new DataTransfer(); data.items.add(new File(['hello'], 'note.txt', { type: 'text/plain' })); el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })); });
   await box.fill('Sent from the desktop app');
@@ -341,13 +359,39 @@ try {
   await cross.selectOption('quit');
   await page.getByText(/^You leave your call/).waitFor();
   await page.keyboard.press('Escape');
-  await app.evaluate(({ Tray }) => { global.pictures = []; const was = Tray.prototype.setImage; Tray.prototype.setImage = function (i) { const b = i.toBitmap(); global.pictures.push([...b.subarray(Math.floor(b.length / 8) * 4, Math.floor(b.length / 8) * 4 + 3)]); return was.call(this, i); }; });
+  // The icon: green only for this person's own voice, red while something is muted, and a menu that mutes and leaves.
+  await app.evaluate(({ Tray }) => {
+    global.pictures = [];
+    const was = Tray.prototype.setImage, menu = Tray.prototype.setContextMenu;
+    Tray.prototype.setImage = function (i) { const b = i.toBitmap(), w = Math.round(Math.sqrt(b.length / 4)), at = (x, y) => { const n = (Math.floor(y * w) * w + Math.floor(x * w)) * 4; return [...b.subarray(n, n + 3)]; }, edge = at(0.5, 0.12), badge = at(0.86, 0.7); global.pictures.push(badge[2] > 180 && badge[1] < 120 ? 'muted' : edge[1] > 120 && edge[2] < 90 ? 'green' : 'calm'); return was.call(this, i); };
+    Tray.prototype.setContextMenu = function (m) { global.tray = m; return menu.call(this, m); };
+  });
+  const entry = (label) => app.evaluate((_, l) => { const i = global.tray?.items.find((x) => x.label === l); return i && [i.checked, i.enabled]; }, label), choose = (label) => app.evaluate((_, l) => global.tray.items.find((x) => x.label === l).click(), label);
+  const soon = async (what, why) => { for (let i = 0; i < 100; i++) { if (await what()) return; await page.waitForTimeout(100); } assert.fail(`${why}: ${JSON.stringify(await app.evaluate(() => [global.pictures, global.tray?.items.map((x) => [x.label, x.checked, x.enabled])]))}`); };
+  const pictures = (wait) => soon(() => app.evaluate((_, w) => w.every((x) => global.pictures.includes(x)), wait), `the icon becomes ${wait}`);
   await page.evaluate(async () => (await import('/js/store.js')).setPrefs({ denoise: false, autoSense: false, sense: -60 })); // the strong noise reduction takes away the beeps of the test's microphone
+  await page.evaluate(async () => { const v = await import('/js/voice.js'); v.call.speaking.add('someone else'); v.toggleMute(); });
+  await pictures(['muted']);
+  assert.equal(await app.evaluate(() => global.pictures.includes('green')), false, 'nobody else makes it green');
+  assert.deepEqual([await entry('Mute microphone'), await entry("Mute White Rabbit's sound"), await entry('Leave the voice channel')], [[true, true], [false, true], [false, false]]);
+  await choose('Mute microphone');
+  await soon(async () => !(await entry('Mute microphone'))[0], 'the tick goes');
   await page.locator('.chan button', { hasText: 'Welcome' }).last().click(); // the microphone of the test beeps
-  for (let i = 0; i < 100 && (await app.evaluate(() => global.pictures.length)) < 2; i++) await page.waitForTimeout(100);
-  const [green, calm] = await app.evaluate(() => global.pictures);
-  assert.ok(green[1] > 120 && green[2] < 90 && calm[1] < 60, `green while someone speaks, and then no more: ${green} ${calm}`);
-  await page.getByRole('button', { name: 'Leave', exact: true }).first().click();
+  await pictures(['green', 'calm']);
+  assert.deepEqual(await entry('Leave the voice channel'), [false, true]);
+  const views = () => app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].contentView.children.map((v) => v.webContents.isAudioMuted())), mine = (what) => page.evaluate(async (w) => (await import('/js/voice.js')).call[w], what);
+  await choose("Mute White Rabbit's sound");
+  await soon(async () => (await mine('deaf')) && (await mine('mute')) && (await entry('Mute microphone'))[0], 'the sound takes the microphone with it');
+  assert.ok((await views()).every(Boolean), 'every server is silent');
+  await choose('Mute microphone');
+  await soon(async () => !(await mine('mute')) && (await mine('deaf')), 'the microphone is open again, while the sound stays off');
+  await page.getByRole('button', { name: 'Undeafen' }).first().click(); // the button in the app brings everything back
+  await soon(async () => !(await mine('deaf')) && !(await views()).some(Boolean), 'the sound is back everywhere');
+  await choose('Leave the voice channel');
+  await soon(async () => !(await mine('channelId')) && !(await entry('Leave the voice channel'))[1], 'the call is over');
+  // Keys that work while another program is in front are registered with the system, and only these.
+  const registered = (keys) => app.evaluate(({ globalShortcut }, k) => k.map((x) => globalShortcut.isRegistered(x)), keys);
+  assert.deepEqual(await registered(['Control+Shift+F9', 'Control+Shift+F10', 'Control+Shift+F12', 'Control+K']), process.platform === 'darwin' ? [false, false, false, false] : [true, true, false, false]);
   const [first, changed] = [certificate('first'), certificate('changed')], secure = 'https://localhost:34790';
   const answer = (response) => app.evaluate(({ dialog }, r) => { global.asked = []; dialog.showMessageBox = async (_, o) => { global.asked.push(o.detail); return { response: r }; }; }, response);
   await serve('Hollow', first);

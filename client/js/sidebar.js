@@ -5,7 +5,7 @@ import { api, attempt, channelName, desktop, findChannel, go, guild, inVoice, is
 import { Avatar, Icon, IconButton, STATUS_LABEL, confirm, copy, html, initials, openMenu, openModal } from './ui.js';
 import { ChannelDialog, ChannelSettings, GuildDialog, GuildSettings, InviteDialog, LeaveServer, MoveChannel, SeparatorDialog, UserSettings, canName } from './settings.js';
 import { DmFace, FindDm, HomeList, dmItems, freshDms } from './dms.js';
-import { memberMenu, openProfile } from './members.js';
+import { mayMove, moveTo, memberMenu, openProfile } from './members.js';
 import { call, isHushed, join, leave, toggleDeaf, toggleMute } from './voice.js';
 import { P, isPlace, topOrder } from './perms.js';
 import { StaffDialog, level, waitingCount } from './staff.js';
@@ -80,7 +80,7 @@ export function Rail() {
       drag: mine.drag, onMenu: many ? (e) => openMenu(e, [...mine.items, [tr('Remove from the list'), () => removeServer({ ...s, name }), { icon: 'exit', danger: true }]]) : undefined,
       children: s.icon && (here || !s.call) ? html`<img src=${`${here ? '' : appOrigin(s.address)}/files/${s.icon}`} alt="" />` : html`<${Icon} name=${s.call && !here ? 'volume' : 'chat'} size=${24} />${many && html`<small>${name}</small>`}`, cls: 'home' })}
     ${here && ready && freshDms().map((c) => tile({ key: c.id, label: channelName(c), fresh: true, count: c.mentions, onClick: () => go(null, c.id), onMenu: (e) => openMenu(e, dmItems(c)), children: html`<${DmFace} c=${c} size=${48} />`, cls: 'person-tile' }))}
-    ${here && ready && level() > 0 && tile({ key: 'staff', label: tr`Run ${state.config.name}`, count: waitingCount(), onClick: () => openModal(StaffDialog), children: html`<${Icon} name="shield" size=${22} />` })}
+    ${here && ready && level() > 0 && tile({ key: 'staff', label: tr`Server administration of ${state.config.name}`, count: waitingCount(), onClick: () => openModal(StaffDialog), children: html`<${Icon} name="shield" size=${22} />`, cls: 'of-server' })}
     ${!many && html`<li class="gap" aria-hidden="true"></li>`}
     ${(s.guilds ?? []).map((g) => { const m = here || desktop?.order ? mover('guild', g.id, s.address, ids, (next) => arrange(s.address, next)) : { items: [] }; return tile({ key: g.id, drag: m.drag, label: g.name, on: here && state.guildId === g.id, fresh: g.fresh, count: g.count, onClick: () => open(g.id), onMenu: here ? (e) => openMenu(e, [...m.items, ...guildItems(state.guilds.get(g.id))]) : m.items.length ? (e) => openMenu(e, m.items.filter(Boolean)) : undefined, children: g.icon ? html`<img src=${`${here ? '' : appOrigin(s.address)}/files/${g.icon}`} alt="" />` : initials(g.name) }); })}`;
   };
@@ -97,6 +97,7 @@ const order = (g, parentId, list) => attempt(api('PUT', `/guilds/${g.id}/channel
 /** What stands in a category, or at the top, in the order in which it is shown. */
 const inside = (g, id) => (id ? g.channels.filter((c) => c.type !== 'thread' && c.parentId === id) : topOrder(g.channels));
 /** A channel dropped on a category goes into it. A category or a separator dropped on one goes above it. */
+let person = null; // who is being dragged to another voice channel
 const lands = (moved, target) => target.type === 'category' && isPlace(moved);
 function drop(g, target, e) {
   e.preventDefault();
@@ -149,15 +150,18 @@ function GuildList({ g }) {
       return html`<li key=${c.id}><div class="separator" role="separator" aria-label=${c.name || undefined} ...${drag(c)} onContextMenu=${canMove ? (e) => openMenu(e, channelItems(c, g)) : undefined}>${words}
         ${canMove !== 0 && html`<${IconButton} icon="more" size=${15} label=${c.name ? tr`Actions for ${c.name}` : tr('Actions for this separator')} onClick=${(e) => openMenu(e, channelItems(c, g))} />`}</div></li>`;
     }
+    // Someone in another voice channel can be dropped here.
+    const takes = (e) => { const ok = person && c.perms & P.CONNECT && state.voice.get(person)?.channelId !== c.id; if (ok) { e.preventDefault(); e.stopPropagation(); } return ok; };
+    const bring = c.type === 'voice' && { onDragOver: (e) => { if (takes(e)) e.currentTarget.classList.add('takes'); }, onDragLeave: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.classList.remove('takes'); }, onDrop: (e) => { e.currentTarget.classList.remove('takes'); if (takes(e)) moveTo(g, person, c.id); } };
     const voice = c.type === 'voice', people = voice ? inVoice(c.id) : [], on = state.channelId === c.id;
     const threads = c.type === 'text' ? g.channels.filter((t) => t.type === 'thread' && t.parentId === c.id && (on || state.channelId === t.id || unread(t))) : [];
     const locked = c.overwrites.some((o) => o.roleId === g.id && o.deny & P.VIEW);
-    return html`<li key=${c.id}><div class=${`chan ${on ? 'on' : ''} ${unread(c) ? 'fresh' : ''} ${isMuted(c) ? 'muted' : ''}`} ...${drag(c)}>
+    return html`<li key=${c.id} ...${bring}><div class=${`chan ${on ? 'on' : ''} ${unread(c) ? 'fresh' : ''} ${isMuted(c) ? 'muted' : ''}`} ...${drag(c)}>
       <button type="button" aria-current=${on} onClick=${() => { go(g.id, c.id); if (voice && c.perms & P.CONNECT) join(c.id); }} onContextMenu=${(e) => openMenu(e, channelItems(c, g))}>
         <${Icon} name=${{ voice: 'volume', thread: 'thread', forum: 'forum', watch: 'tv', calendar: 'calendar' }[c.type] ?? (locked ? 'lock' : 'hash')} size=${17} /><span>${c.name}</span></button>
       <${Badge} n=${c.mentions} />
       ${(c.perms & P.MANAGE_CHANNELS) !== 0 && html`<${IconButton} icon="gear" size=${15} label=${tr`Settings for ${c.name}`} onClick=${() => openModal(ChannelSettings, { id: c.id })} />`}</div>
-      ${people.length > 0 && html`<ul class="in-voice">${people.map((v) => { const u = state.users.get(v.userId); return u && html`<li><button type="button" class=${call.speaking.has(u.id) ? 'speaking' : ''} onClick=${(e) => openProfile(e, u, g)} onContextMenu=${(e) => memberMenu(e, u, g)}>
+      ${people.length > 0 && html`<ul class="in-voice">${people.map((v) => { const u = state.users.get(v.userId); return u && html`<li><button type="button" draggable=${mayMove(g, u.id)} onDragStart=${(e) => { person = u.id; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', nameIn(g, u)); }} onDragEnd=${() => { person = null; }} class=${call.speaking.has(u.id) ? 'speaking' : ''} onClick=${(e) => openProfile(e, u, g)} onContextMenu=${(e) => memberMenu(e, u, g)}>
         <${Avatar} user=${u} size=${22} /><span>${nameIn(g, u)}</span>${v.screen && html`<em>Live</em>`}${v.cam && html`<${Icon} name="cam" size=${14} />`}${(v.mute || v.silenced) && html`<${Icon} name="micoff" size=${14} />`}${isHushed(u.id) && html`<${Icon} name="volumeoff" size=${14} />`}${v.deaf && html`<${Icon} name="deaf" size=${14} />`}</button></li>`; })}</ul>`}
       ${threads.length > 0 && html`<ul class="threads">${threads.map(row)}</ul>`}</li>`;
   };
@@ -179,7 +183,7 @@ export function Sidebar() {
   const status = (s) => [tr(STATUS_LABEL[s]), () => attempt(api('PATCH', '/me', { status: s }))];
   return html`<div class="sidebar">
     ${prefs.look.banner !== 'off' && html`<div class="banner"><${Scene} kind=${prefs.look.banner} /></div>`}
-    ${g ? html`<button type="button" class="guild-name" onClick=${(e) => openMenu(e, guildItems(g))}><span><small title=${tr`Community on the server ${state.config.name}`}>Community on ${state.config.name}</small>${g.name}</span><${Icon} name="down" size=${18} /></button>` : level() === 3 ? html`<button type="button" class="guild-name" onClick=${(e) => openMenu(e, [[tr('Change name and logo'), () => openModal(StaffDialog, { open: 'General' }), { icon: 'edit' }], [tr`Run ${state.config.name}`, () => openModal(StaffDialog), { icon: 'shield' }]])}><span><small>Server</small>${state.config.name}</span><${Icon} name="down" size=${18} /></button>` : html`<div class="guild-name"><span><small>Server</small>${state.config.name}</span></div>`}
+    ${g ? html`<button type="button" class="guild-name" onClick=${(e) => openMenu(e, guildItems(g))}><span><small title=${tr`Community on the server ${state.config.name}`}>Community on ${state.config.name}</small>${g.name}</span><${Icon} name="down" size=${18} /></button>` : level() === 3 ? html`<button type="button" class="guild-name" onClick=${(e) => openMenu(e, [[tr('Change name and logo'), () => openModal(StaffDialog, { open: 'General' }), { icon: 'edit' }], [tr('Server administration'), () => openModal(StaffDialog), { icon: 'shield' }]])}><span><small>Server</small>${state.config.name}</span><${Icon} name="down" size=${18} /></button>` : html`<div class="guild-name"><span><small>Server</small>${state.config.name}</span></div>`}
     ${!g && html`<button type="button" class="find-dm" onClick=${() => openModal(FindDm)}>Find or start a conversation</button>`}
     ${g && g.perms & P.INVITE ? html`<button type="button" class="btn invite-btn" onClick=${() => openModal(InviteDialog, { g })}><${Icon} name="adduser" size=${18} /> Invite people</button>` : null}
     <div class="scroll">${g ? html`<${GuildList} g=${g} />` : html`<${HomeList} />`}</div>

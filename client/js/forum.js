@@ -3,13 +3,16 @@
 // What is on screen lives in state.chats under the channel's id, so late keys, edits and deletions reach it like any other message.
 import { language, tr } from './i18n.js';
 import { api, attempt, chat, colorIn, findChannel, go, guild, memberOf, nameIn, on, prefs, relation, server, set, setChat, state, toast, markRead } from './store.js';
-import { Avatar, Dialog, Field, Form, Icon, IconButton, closeModal, confirm, copy, dayOf, fullTime, html, openMenu, openModal, pickFile, useEffect, useLayoutEffect, useRef, useState, when } from './ui.js';
-import { Attachment, LOCKED, MuteButton, PendingFiles, Reactions, SearchBox, SearchPanel, Sealed, emojiBySlug, focused, grow, mentionsIn, pickEmoji, react, report, useFiles } from './chat.js';
-import { openAll, seal, wantHistory } from './crypto.js';
+import { Avatar, Dialog, Field, Form, Icon, IconButton, closeModal, confirm, copy, dayOf, fullTime, html, openMenu, openModal, pickFile, useEffect, useLayoutEffect, useRef, useState, when, Extras } from './ui.js';
+import { Attachment, LOCKED, PICTURE, Placed, muteItem, PendingFiles, Reactions, SearchBox, SearchPanel, Sealed, emojiBySlug, focused, mentionsIn, pickEmoji, react, report, useFiles } from './chat.js';
+import { openAll, openFile, seal, wantHistory } from './crypto.js';
 import { Markdown, decode, encode, said } from './md.js';
 import { MembersButton, SideMembers, memberMenu, openProfile, standingIn } from './members.js';
 import { LookCard } from './lookpanel.js';
 import { lookIn } from './look.js';
+import { Paper } from './paper.js';
+import { addSpots, cleanPlaces, hasSpot, takeSpots, withoutSpots } from './places.js';
+import { Previews, withPreviews } from './previews.js';
 import { PendingPoll, PollCard, canPoll, draftPoll, dropPoll, forServer, inMessage, writePoll } from './poll.js';
 import { P, forumCan, standing } from './perms.js';
 import { ReportDialog, level } from './staff.js';
@@ -98,59 +101,73 @@ const Last = ({ c, g, m }) => html`<span class="last"><button type="button" clas
 /* ---------- writing ---------- */
 
 const MARKS = [['bold', () => tr('Bold'), '**', '**'], ['italic', () => tr('Italic'), '*', '*'], ['quote', () => tr('Quote'), '> ', '', true], ['list', () => tr('List'), '- ', '', true], ['code', () => tr('Code'), '`', '`'], ['link', () => tr('Link'), '[', '](https://)']];
-/** The editor for topics, replies and changes. `send` gets the text, the title and the finished files. */
-function Writer({ c, g, draft, title, text = '', files: kept = [], poll: ask, action, send, cancel, label, reply, clearReply, focus }) {
-  const box = useRef(), name = useRef(), [busy, setBusy] = useState(false), [view, setView] = useState(false), { files, add, clear, setFiles } = useFiles(may(c, 'files'));
-  const saved = draft && state.drafts.get(draft);
+/** The editor for topics, replies and changes. `send` gets the text, the title, the finished files and where pictures stand in the text. */
+function Writer({ c, g, draft, title, text = '', files: before = [], places = [], poll: ask, action, send, cancel, label, reply, clearReply, focus }) {
+  const paper = useRef(), name = useRef(), [busy, setBusy] = useState(false), [view, setView] = useState(false), [kept, setKept] = useState(before);
+  const there = (key) => paper.current?.pics().some((p) => p.key === String(key)), { files, add, clear, setFiles } = useFiles(may(c, 'files'), kept.length, (f) => there(f.key));
+  const saved = draft && state.drafts.get(draft), isPicture = (f) => PICTURE.test(f.mime);
+  // Where the pictures of a post stood when it was opened. They come from `before`, the others from `files`.
+  const [inText, setInText] = useState(() => new Set(places.map((p) => p.file)));
+  const srcOf = (f) => openFile(f, f.mime);
   useLayoutEffect(() => {
-    box.current.value = saved?.text ?? text;
     if (name.current) name.current.value = saved?.title ?? title;
-    grow(box.current);
-    if (focus) (name.current ?? box.current).focus();
+    if (focus) name.current ? name.current.focus() : paper.current.focus();
   }, []);
-  useEffect(() => { if (reply) box.current?.focus(); }, [reply?.id]);
-  const keep = () => { if (draft) state.drafts.set(draft, { text: box.current.value, title: name.current?.value }); };
+  useEffect(() => { if (reply) paper.current?.focus(); }, [reply?.id]);
+  // A file that couldn't be sent takes its picture with it.
+  const last = useRef([]);
+  useEffect(() => { for (const key of last.current) if (!files.some((f) => String(f.key) === key)) paper.current.remove(key); last.current = files.map((f) => String(f.key)); }, [files]);
+  const keep = () => { if (draft && paper.current) state.drafts.set(draft, { text: withoutSpots(paper.current.text()), title: name.current?.value }); };
   const mark = (before, after, line) => {
-    const t = box.current, from = line ? t.value.lastIndexOf('\n', t.selectionStart - 1) + 1 : t.selectionStart, part = t.value.slice(from, t.selectionEnd);
-    t.focus();
-    t.setRangeText(line ? part.split('\n').map((l) => before + l).join('\n') : before + part + after, from, t.selectionEnd, 'end');
-    if (!line && !part) t.setSelectionRange(from + before.length, from + before.length);
-    if (after.endsWith('(https://)') && part) t.setSelectionRange(t.selectionEnd - 9, t.selectionEnd - 1);
-    keep(); grow(t);
+    const t = paper.current, all = t.text(), [start, end] = t.selection(), from = line ? all.lastIndexOf('\n', start - 1) + 1 : start, part = all.slice(from, end);
+    if (line && !hasSpot.test(part)) t.replace(from, end, part.split('\n').map((l) => before + l).join('\n'));
+    else if (line) t.replace(from, from, before);
+    // Pictures between the marks stay where they are.
+    else { if (after) t.replace(end, end, after); t.replace(start, start, before); const a = start + before.length; after.endsWith('(https://)') && part ? t.select(end + before.length + after.length - 9, end + before.length + after.length - 1) : part && after ? t.select(end + before.length + after.length) : t.select(a); }
+    keep();
   };
+  /** Pictures go into the text, other files below it. */
+  const attach = (list, side) => { for (const f of add(list)) if (PICTURE.test(f.file.type)) { f.placed = true; paper.current.place({ key: f.key, src: f.url, name: f.file.name, side }); } };
+  const putIn = (f) => { paper.current.place({ key: f.id, src: srcOf(f), name: f.name }); setInText(new Set([...inText, f.id])); };
+  const content = () => takeSpots(encode(paper.current.text(), g, emojiBySlug));
   const submit = async (e) => {
     e?.preventDefault();
-    const body = encode(box.current.value, g, emojiBySlug).trim(), heading = name.current?.value.trim(), poll = draft && draftPoll(draft);
     if (busy) return;
+    const { text: body, at } = content(), heading = name.current?.value.trim(), poll = draft && draftPoll(draft), pics = paper.current.pics();
+    const has = (key) => pics.some((p) => p.key === String(key)), stay = kept.filter((f) => !inText.has(f.id) || has(f.id)), fresh = files.filter((f) => !f.placed || has(f.key));
     if (name.current && !heading) { name.current.focus(); return toast(tr('Give your topic a title.'), true); }
-    if (!body && !files.length && !kept.length && !poll && !ask) return box.current.focus();
+    if (body.length > 8000) return toast(tr`A post can have at most 8000 letters. Yours has ${body.length}.`, true);
+    if (!body && !fresh.length && !stay.length && !poll && !ask) return paper.current.focus();
     setBusy(true);
     try {
-      const sent = await Promise.all(files.map((f) => f.done));
-      await send({ body, title: heading, files: [...kept, ...sent], poll });
+      const sent = await Promise.all(fresh.map((f) => f.done)), idOf = (key) => stay.find((f) => f.id === key)?.id ?? sent[fresh.findIndex((f) => String(f.key) === key)]?.id;
+      await send({ body, title: heading, files: [...stay, ...sent], places: pics.map((p, i) => ({ file: idOf(p.key), at: at[i], side: p.side, width: p.width })).filter((p) => p.file && p.at !== undefined), poll });
       if (draft) { state.drafts.delete(draft); dropPoll(draft); }
       clear();
-      if (box.current) { box.current.value = ''; grow(box.current); }
+      paper.current?.clear();
     } catch (x) { report(x); }
     setBusy(false);
   };
-  const paste = (e) => { const list = e.clipboardData?.files ?? e.dataTransfer?.files; if (list?.length) { e.preventDefault(); add(list); } };
-  return html`<form class="writer" onSubmit=${submit} onDrop=${paste} onDragOver=${(e) => e.dataTransfer?.types.includes('Files') && e.preventDefault()}>
+  const shown = () => { const { text: body, at } = content(), pics = paper.current.pics(), of = (key) => files.find((f) => String(f.key) === key); return !body && !pics.length ? html`<p class="muted">Nothing written yet.</p>`
+    : html`<${Markdown} guild=${g} text=${addSpots(body, pics.map((p, i) => ({ at: at[i] ?? body.length })))} picture=${(i) => pics[i] && html`<${Placed} key=${pics[i].key} file=${of(pics[i].key)?.file ?? kept.find((f) => f.id === pics[i].key)} src=${of(pics[i].key)?.url} ...${{ side: pics[i].side, width: pics[i].width }} />`} />`; };
+  const below = kept.filter((f) => !inText.has(f.id));
+  return html`<form class="writer" onSubmit=${submit} onDrop=${(e) => { if (e.dataTransfer?.files.length) { e.preventDefault(); attach([...e.dataTransfer.files]); } }} onDragOver=${(e) => e.dataTransfer?.types.includes('Files') && e.preventDefault()}>
     ${title !== undefined && html`<input ref=${name} class="topic-title" type="text" maxlength="120" aria-label="Title" placeholder="Title" onInput=${keep} />`}
     ${reply && html`<div class="replying">Replying to <b>${nameIn(g, reply.author)}</b><span>${said(reply, g).slice(0, 100)}</span><${IconButton} icon="x" size=${16} label="Cancel reply" onClick=${clearReply} /></div>`}
     <div class="marks" role="toolbar" aria-label="Formatting">${MARKS.map(([icon, say, before, after, line]) => html`<${IconButton} icon=${icon} size=${17} label=${say()} disabled=${view} onClick=${() => mark(before, after, line)} />`)}
       <${IconButton} icon="emoji" size=${17} label="Insert emoji" disabled=${view} onClick=${() => pickEmoji((x) => mark(`${x.replace(/^<:(\w+):.+>$/, ':$1:')} `, ''))} />
-      ${may(c, 'files') && html`<${IconButton} icon="clip" size=${17} label="Attach files" onClick=${async () => add(await pickFile('', true))} />`}
+      ${may(c, 'files') && html`<${IconButton} icon="clip" size=${17} label="Attach files" disabled=${view} onClick=${async () => attach(await pickFile('', true))} />`}
       ${draft && canPoll(c) && html`<${IconButton} icon="poll" size=${17} label="Create a poll" onClick=${() => writePoll(draft)} />`}
       <button type="button" class="link" aria-pressed=${view} onClick=${() => setView(!view)}>${view ? tr('Keep writing') : tr('Preview')}</button></div>
-    <textarea ref=${box} hidden=${view} rows="5" maxlength="8000" aria-label=${label} placeholder=${label} onInput=${(e) => { grow(e.target); keep(); }} onPaste=${paste}
-      onKeyDown=${(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) submit(e); else if (e.key === 'Escape' && cancel) { e.stopPropagation(); cancel(); } }}></textarea>
-    ${view && html`<div class="preview">${box.current.value.trim() ? html`<${Markdown} text=${encode(box.current.value, g, emojiBySlug).trim()} guild=${g} />` : html`<p class="muted">Nothing written yet.</p>`}</div>`}
-    ${kept.length > 0 && html`<p class="muted">${kept.map((f) => f.name).join(', ')}</p>`}
-    <${PendingFiles} files=${files} setFiles=${setFiles} />${draft && html`<${PendingPoll} at=${draft} />`}
+    <${Paper} control=${paper} label=${label} hidden=${view} start=${{ text: saved?.text ?? text, pics: saved ? [] : places.map((p) => { const f = before.find((x) => x.id === p.file); return { key: f.id, src: srcOf(f), name: f.name, side: p.side, width: p.width }; }) }} onChange=${keep} onFiles=${attach}
+      onKeyDown=${(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) submit(e); else if (e.key === 'Escape' && cancel) { e.stopPropagation(); cancel(); } }} />
+    ${view && html`<div class="preview">${shown()}</div>`}
+    ${below.length > 0 && html`<ul class="kept">${below.map((f) => html`<li key=${f.id}><${Icon} name="file" size=${16} /><span>${f.name}</span>${isPicture(f) && !view && html`<button type="button" class="link" onClick=${() => putIn(f)}>Put into the text</button>`}<${IconButton} icon="x" size=${14} label=${tr`Remove ${f.name}`} onClick=${() => setKept(kept.filter((x) => x !== f))} /></li>`)}</ul>`}
+    <${PendingFiles} files=${files.filter((f) => !f.placed)} setFiles=${(list) => setFiles([...files.filter((f) => f.placed), ...list])} />${draft && html`<${PendingPoll} at=${draft} />`}
     <footer>${cancel && html`<button type="button" class="btn quiet" onClick=${cancel}>Cancel</button>`}<button class="btn" disabled=${busy}>${busy ? tr('Working…') : action}</button></footer></form>`;
 }
-const attached = (files) => files.length > 0 && { files };
+const attached = (files, places) => files.length > 0 && { files, ...(places.length > 0 && { places }) };
+const placesOf = (m) => cleanPlaces(m.places, m.attachments, m.content, (f) => PICTURE.test(f.mime));
 
 /* ---------- sections ---------- */
 
@@ -240,8 +257,8 @@ function Index({ c, g, now }) {
 function Board({ c, g, now, place }) {
   const [writing, setWriting] = useState(false), b = now.boards.find((x) => x.id === place.board), start = b?.topicsHere && may(c, 'topics') && (!b.staffOnly || may(c, 'moderate')), draft = `${c.id}/new/${place.board}`;
   if (!b) return null;
-  const send = async ({ body, title, files, poll }) => {
-    const m = await api('POST', `/channels/${c.id}/topics`, { board: b.id, sealed: await seal(c, 'message', { title, body, ...inMessage(poll), ...attached(files) }), attachments: files.map((f) => f.id), mentions: mentionsIn(body), ...forServer(poll) });
+  const send = async ({ body, title, files, places, poll }) => {
+    const m = await api('POST', `/channels/${c.id}/topics`, { board: b.id, sealed: await seal(c, 'message', { title, body, ...(await withPreviews(c, body)), ...inMessage(poll), ...attached(files, places) }), attachments: files.map((f) => f.id), mentions: mentionsIn(body), ...forServer(poll) });
     here(c, `t${m.id}`);
   };
   const topics = now.shown.map((id) => now.list.find((m) => m.id === id)).filter(Boolean), kids = inside(now.boards, b.id), topic = kindOf(now.setup, 'topic');
@@ -268,10 +285,10 @@ const removeTopic = (c, m) => confirm({ title: tr('Delete this topic?'), text: t
 
 function Post({ c, g, m, first, n, count, fresh, target, locked, onReply, word }) {
   const [editing, setEditing] = useState(false), [shown, setShown] = useState(false), mine = m.author.id === state.me.id, staff = may(c, 'moderate'), member = memberOf(g, m.author.id), user = state.users.get(m.author.id) ?? m.author;
-  const speak = may(c, 'replies') && (!locked || staff), url = `/channels/${c.id}/messages/${m.id}`, look = m.content && lookIn(m.content), starts = m.id === m.topicId;
+  const speak = may(c, 'replies') && (!locked || staff), url = `/channels/${c.id}/messages/${m.id}`, look = m.content && lookIn(m.content), starts = m.id === m.topicId, places = m.locked ? [] : placesOf(m), below = m.attachments.filter((f) => !places.some((p) => p.file === f.id));
   if (relation(m.author.id) === 'blocked' && !shown) return html`<li class="post" data-id=${m.id}><p class="hidden"><button type="button" class="link" onClick=${() => setShown(true)}>Post from someone you blocked. Show it</button></p></li>`;
-  const save = async ({ body, title, files }) => {
-    await api('PATCH', url, { sealed: await seal(c, 'message', { ...(starts && { title }), body, edits: m.id, ...(m.ask && { poll: m.ask }), ...(!starts && { topic: m.topicId }), ...attached(files), ...(m.replyTo && { replyTo: m.replyTo.id }) }) });
+  const save = async ({ body, title, files, places }) => {
+    await api('PATCH', url, { sealed: await seal(c, 'message', { ...(starts && { title }), body, ...(await withPreviews(c, body, m.previews)), edits: m.id, ...(m.ask && { poll: m.ask }), ...(!starts && { topic: m.topicId }), ...attached(files, places), ...(m.replyTo && { replyTo: m.replyTo.id }) }), ...(state.info?.api >= 8 && { attachments: files.map((f) => f.id) }) });
     setEditing(false);
   };
   const canDelete = starts ? staff || (mine && !locked && first.topic.replies === 0) : mine ? !locked || staff : staff;
@@ -288,10 +305,11 @@ function Post({ c, g, m, first, n, count, fresh, target, locked, onReply, word }
       <header><time title=${fullTime(m.created)}>${when(m.created)}</time>${m.edited && html`<small title=${fullTime(m.edited)}>edited</small>`}<button type="button" class="link number" title="Copy link" onClick=${() => copy(linkTo(c, m))}>#${n}</button></header>
       ${m.replyTo && !editing && html`<blockquote class="quoted">${m.replyTo.deleted ? html`<i>Original message was deleted</i>` : html`<button type="button" class="link" onClick=${() => here(c, `t${m.topicId}-p${m.replyTo.id}`)}>${tr`${nameIn(g, m.replyTo.author)} wrote`}</button><p>${m.replyTo.locked ? tr('Message you can’t open') : said(m.replyTo, g).slice(0, 400) || tr('Attachment')}</p>`}</blockquote>`}
       ${m.locked ? html`<p class="locked"><${Icon} name="lock" size=${14} /> ${tr(LOCKED[m.locked])}</p>`
-      : editing ? html`<${Writer} c=${c} g=${g} title=${starts ? m.title ?? '' : undefined} text=${decode(m.content, g)} files=${m.attachments} poll=${m.ask} label="Edit post" action="Save" send=${save} cancel=${() => setEditing(false)} focus />`
-        : look ? html`<${LookCard} look=${look} />` : m.content && html`<${Markdown} text=${m.content} guild=${g} everyone=${m.everyone} />`}
+      : editing ? html`<${Writer} c=${c} g=${g} title=${starts ? m.title ?? '' : undefined} text=${decode(addSpots(m.content, places), g)} files=${m.attachments} places=${places} poll=${m.ask} label="Edit post" action="Save" send=${save} cancel=${() => setEditing(false)} focus />`
+        : look ? html`<${LookCard} look=${look} />` : places.length ? html`<${Markdown} text=${addSpots(m.content, places)} guild=${g} everyone=${m.everyone} picture=${(i) => places[i] && html`<${Placed} key=${places[i].file} file=${m.attachments.find((f) => f.id === places[i].file)} ...${{ side: places[i].side, width: places[i].width }} />`} />` : m.content && html`<${Markdown} text=${m.content} guild=${g} everyone=${m.everyone} />`}
       ${m.ask && !m.locked && html`<${PollCard} m=${m} c=${c} />`}
-      ${!editing && m.attachments.length > 0 && html`<div class="attachments">${m.attachments.map((f) => html`<${Attachment} key=${f.id} file=${f} />`)}</div>`}
+      ${!editing && html`<${Previews} m=${m} />`}
+      ${!editing && below.length > 0 && html`<div class="attachments">${below.map((f) => html`<${Attachment} key=${f.id} file=${f} />`)}</div>`}
       <${Reactions} m=${m} g=${g} readonly=${!(c.perms & P.REACT)} />
       ${!editing && html`<footer>${speak && html`<button type="button" class="quiet-btn" onClick=${() => onReply(m)}><${Icon} name="quote" size=${15} /> Quote</button>`}
         ${(c.perms & P.REACT) !== 0 && html`<button type="button" class="quiet-btn" onClick=${() => pickEmoji((e) => react(m, e))}><${Icon} name="smile" size=${15} /> React</button>`}
@@ -316,8 +334,8 @@ function Topic({ c, g, now, place }) {
   if (!first) return null;
   const t = first.topic, b = now.boards.find((x) => x.id === t.board), staff = may(c, 'moderate'), speak = may(c, 'replies') && (!t.locked || staff), to = (n) => here(c, `t${first.id}-${n}`);
   const change = (patch, said) => attempt(api('PATCH', `/channels/${c.id}/topics/${first.id}`, patch).then(() => toast(said)));
-  const send = async ({ body, files, poll }) => {
-    const replyTo = reply?.id, m = await api('POST', `/channels/${c.id}/messages`, { topic: first.id, sealed: await seal(c, 'message', { topic: first.id, body, ...inMessage(poll), ...attached(files), ...(replyTo && { replyTo }) }), attachments: files.map((f) => f.id), replyTo, mentions: mentionsIn(body), ...forServer(poll) });
+  const send = async ({ body, files, places, poll }) => {
+    const replyTo = reply?.id, m = await api('POST', `/channels/${c.id}/messages`, { topic: first.id, sealed: await seal(c, 'message', { topic: first.id, body, ...(await withPreviews(c, body)), ...inMessage(poll), ...attached(files, places), ...(replyTo && { replyTo }) }), attachments: files.map((f) => f.id), replyTo, mentions: mentionsIn(body), ...forServer(poll) });
     setReply(null);
     here(c, `t${first.id}-p${m.id}`);
   };
@@ -343,7 +361,7 @@ export function ForumPane({ c }) {
   useEffect(() => { seen(); addEventListener('focus', seen); return () => removeEventListener('focus', seen); }, [c.lastMessageId]);
   return html`<section class="pane" aria-label=${c.name}><header class="top"><${IconButton} icon="menu" label="Open channel list" onClick=${() => set({ drawer: true })} />
       <div class="title"><${Icon} name="forum" /><h1>${c.name}</h1><${Sealed} c=${c} />${c.topic && html`<p title=${c.topic}>${c.topic}</p>`}</div>
-      <div class="actions"><${IconButton} icon="palette" label="Look of the forum" on=${state.styling === 'forum'} onClick=${() => set({ styling: state.styling === 'forum' ? false : 'forum' })} /><${MuteButton} c=${c} /><${MembersButton} /><${SearchBox} /></div></header>
+      <div class="actions"><${Extras} items=${[{ icon: 'palette', label: tr('Look of the forum'), on: state.styling === 'forum', onClick: () => set({ styling: state.styling === 'forum' ? false : 'forum' }) }, muteItem(c)]} /><${MembersButton} /><${SearchBox} /></div></header>
     <div class="columns"><div class="forum scroll" ref=${box} tabindex="0"><div class="forum-in">
       ${now.error ? html`<div class="empty"><h2>The forum didn't load</h2><p>${now.error}</p><button type="button" class="btn" onClick=${() => load(c, state.at)}>Try again</button></div>` : !ready ? html`<p class="muted" role="status">Loading…</p>` : html`${now.setup.banner && html`<img class="forum-banner" src=${`/files/${now.setup.banner.id}`} width=${now.setup.banner.width} height=${now.setup.banner.height} alt="" />`}<${kind} key=${state.at} c=${c} g=${g} now=${now} place=${place} />`}</div></div>
       ${state.search ? html`<${SearchPanel} c=${c} g=${g} />` : html`<${SideMembers} />`}</div></section>`;

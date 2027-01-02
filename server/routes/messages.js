@@ -21,6 +21,10 @@ export function messageChanged(id) {
   const m = view.message(id);
   toChannel(view.channelRow(m.channelId), 'message.update', m);
 }
+/** An uploaded file becomes part of a message. */
+function take(file, messageId, userId) {
+  if (!run('UPDATE files SET message_id = ? WHERE id = ? AND owner_id = ? AND used = 0 AND message_id IS NULL', messageId, file, userId).changes) fail(400, 'An attachment is missing. Upload it again.');
+}
 /** In a forum, `topic` is the topic that this replies to, or `board` is where a new one starts. */
 export function insert(c, authorId, { type = 'default', content = '', replyTo = null, files = [], everyone = false, mentioned = [], topic = null, board = null, poll = null }) {
   const id = newId();
@@ -30,9 +34,7 @@ export function insert(c, authorId, { type = 'default', content = '', replyTo = 
       id, c.id, authorId, type, content, replyTo, Date.now(), everyone, board ? id : topic);
     if (board) run('INSERT INTO topics (id, channel_id, board_id, last_id) VALUES (?, ?, ?, ?)', id, c.id, board, id);
     else if (topic) run('UPDATE topics SET last_id = ? WHERE id = ?', id, topic);
-    for (const f of files) {
-      if (!run('UPDATE files SET message_id = ? WHERE id = ? AND owner_id = ? AND used = 0 AND message_id IS NULL', id, f, authorId).changes) fail(400, 'An attachment is missing. Upload it again.');
-    }
+    for (const f of files) take(f, id, authorId);
     for (const u of mentioned) run('INSERT INTO mentions VALUES (?, ?, ?)', u, c.id, id);
     if (poll) storePoll(id, poll);
     markRead(authorId, c.id, id);
@@ -128,10 +130,16 @@ route('PATCH /api/channels/:c/messages/:m', ({ userId, params, body }) => {
   if (m.author_id !== userId || m.type !== 'default') fail(403, 'You can only edit your own messages.');
   needOpen(c, m, userId);
   const content = sealedText(body.sealed), invited = c.type === 'calendar' && body.mentions ? findMentions(c, userId, body.mentions, [], channelPerms(c, userId)) : null;
+  // A post in a forum can get other files. The ones that are no longer in it are deleted.
+  const had = all('SELECT id FROM files WHERE message_id = ?', m.id).map((f) => f.id), wanted = c.type === 'forum' && body.attachments ? idList(body.attachments, 'Attachments', 10) : had;
+  const added = wanted.filter((f) => !had.includes(f)), gone = had.filter((f) => !wanted.includes(f));
+  if (added.length) { needSettled(userId); if (!forumAllows(c, userId, 'files', channelPerms(c, userId))) fail(403, "You can't attach files here."); needRoom(c.guild_id, added); }
   tx(() => {
+    for (const f of added) take(f, m.id, userId);
     run('UPDATE messages SET content = ?, edited = ? WHERE id = ?', content, Date.now(), m.id);
     for (const u of invited?.mentioned ?? []) run('INSERT OR IGNORE INTO mentions VALUES (?, ?, ?)', u, c.id, m.id);
   });
+  gone.forEach(deleteFile);
   messageChanged(m.id);
 });
 

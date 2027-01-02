@@ -42,12 +42,12 @@ const checks = {
     if (!v.includes('VP8') && !v.includes('H264')) fail(400, 'Keep VP8 or H.264 on. They are the only ones every browser has.');
     return CODECS.filter((c) => v.includes(c));
   },
-  iceServers: relays, hideAddresses: flag('Hiding addresses'),
+  iceServers: relays, hideAddresses: flag('Hiding addresses'), linkPreviews: flag('Link previews'),
 };
 export const settings = {
   name: config.name, icon: null, registration: config.registration, language: 'choice', visits: false, communityLimits: {}, newcomerHours: 24, maxUploadMb: config.maxUploadMb,
   adminUpdates: false, autoUpdate: false,
-  camera: true, screen: true, stream4k: false, streamHeight: 1440, streamFps: 0, codecs: CODECS, iceServers: config.iceServers, hideAddresses: true,
+  camera: true, screen: true, stream4k: false, streamHeight: 1440, streamFps: 0, codecs: CODECS, iceServers: config.iceServers, hideAddresses: true, linkPreviews: true,
   ...JSON.parse(get("SELECT value FROM settings WHERE key = 'settings'")?.value ?? '{}'),
 };
 for (const key of ['createServers', 'forum']) delete settings[key]; // until 1.0. Communities have rules of their own now.
@@ -70,7 +70,7 @@ export function setLogo(icon) {
 }
 export const ownRelay = () => !!settings.iceServers?.some((x) => /^turns?:/.test(x.urls));
 /** For the audit log: what a setting was changed to. Relay passwords stay out of it. */
-const LABELS = { name: 'name', registration: 'new accounts', language: 'language for everyone', visits: 'joining any community with admin rights', communityLimits: 'limits of new communities', newcomerHours: 'newcomer hours', maxUploadMb: 'largest file in MB', adminUpdates: 'server updates by admins', autoUpdate: 'automatic server updates', camera: 'cameras', screen: 'screen streaming', stream4k: '4K streaming', streamHeight: 'highest resolution', streamFps: 'highest frame rate', codecs: 'video codecs', iceServers: 'call relay', hideAddresses: 'hiding internet addresses in calls' };
+const LABELS = { name: 'name', registration: 'new accounts', language: 'language for everyone', visits: 'joining any community with admin rights', communityLimits: 'limits of new communities', newcomerHours: 'newcomer hours', maxUploadMb: 'largest file in MB', adminUpdates: 'server updates by admins', autoUpdate: 'automatic server updates', camera: 'cameras', screen: 'screen streaming', stream4k: '4K streaming', streamHeight: 'highest resolution', streamFps: 'highest frame rate', codecs: 'video codecs', iceServers: 'call relay', hideAddresses: 'hiding internet addresses in calls', linkPreviews: 'link previews' };
 export function describe(key) {
   if (key === 'communityLimits') return LABELS[key];
   const v = settings[key];
@@ -80,7 +80,7 @@ export function describe(key) {
 /** What every signed-in person's app needs to know. */
 export const publicSettings = () => ({
   name: settings.name, icon: settings.icon, address: publicAddress(), maxUpload: settings.maxUploadMb * 1048576, iceServers: settings.iceServers, stunPort: config.stunPort, hideAddresses: settings.hideAddresses, language: settings.language,
-  createServers: 'staff', visits: settings.visits, camera: settings.camera, screen: settings.screen, streamHeight: settings.stream4k ? 2160 : Math.min(settings.streamHeight, 1440), streamFps: settings.streamFps, codecs: settings.codecs,
+  createServers: 'staff', visits: settings.visits, camera: settings.camera, screen: settings.screen, streamHeight: settings.stream4k ? 2160 : Math.min(settings.streamHeight, 1440), streamFps: settings.streamFps, codecs: settings.codecs, linkPreviews: settings.linkPreviews,
 });
 
 /* ---------- ports, which only change at the next start ---------- */

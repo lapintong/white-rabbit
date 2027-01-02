@@ -5,6 +5,8 @@ import { Dialog, Field, Form, Icon, IconButton, closeModal, confirm, html, openM
 import { Trim, cut, isWhole, wholeOrShort } from './trim.js';
 import { announceSound, applyOutput, audioContext, boardReady, call, openBoard, soundVolume } from './voice.js';
 import { pickEmoji } from './chat.js';
+import { deck } from './deck.js';
+import { DeckSounds } from './deckpage.js';
 
 const starter = (id, emoji, name) => ({ id, emoji, name, url: `/sounds/${id}.mp3` });
 /** What every soundboard starts with. Where they come from is in vendor/LICENSES.txt. */
@@ -77,6 +79,8 @@ function ownSpeaker(c) {
   speaker.el.play().catch(() => {});
   return speaker.out;
 }
+/** The sound that this person is playing right now. */
+export const playingSound = () => now?.id ?? null;
 export function stopSound() {
   const old = now;
   now = null;
@@ -113,9 +117,18 @@ export async function playSound(id, from, { alone = false, part = null } = {}) {
 }
 on('call.left', stopSound);
 
+/** Every sound with its name in this person's language, for shortcuts and the Stream Deck. */
+export const boardSounds = () => [...STARTERS.map((s) => ({ ...s, name: tr(s.name) })), ...(added ?? []).map((s) => ({ ...s, url: `/files/${s.file}` }))];
+export const loadSounds = () => (added || !state.connected ? null : load());
+export async function boardSound(id) {
+  if (!added) await load();
+  const s = boardSounds().find((x) => x.id === id);
+  if (s) return playSound(s.id, s.url);
+}
+
 /* ---------- volumes, only for this person ---------- */
 
-function setBoardVolume(v) {
+export function setBoardVolume(v) {
   setPrefs({ board: v });
   applyOutput();
   if (speaker) speaker.el.volume = prefs.board * Math.min(1, prefs.output);
@@ -178,6 +191,7 @@ export function Soundboard() {
   return html`<${Dialog} title="Soundboard" wide>
     <p>${call.channelId ? tr('Everyone in the call hears what you play. Press again to stop.') : tr("You aren't in a call, so only you hear this.")}</p>
     <label class="field board-volume"><span>Volume of all sounds, only for you<b class="value">${percent(prefs.board)}</b></span><input type="range" min="0" max="1" step="0.05" value=${prefs.board} aria-valuetext=${percent(prefs.board)} onInput=${(e) => setBoardVolume(Number(e.target.value))} /><small>The slider under a sound changes only that one. Nobody else notices.</small></label>
+    ${deck.found && html`<button type="button" class="btn quiet to-deck" onClick=${() => openModal(DeckSounds)}>Send to Stream Deck</button>`}
     ${(added?.length ?? 0) > 12 && html`<input type="search" placeholder="Search sounds" aria-label="Search sounds" value=${q} onInput=${(e) => setQ(e.target.value)} />`}
     <div class="board">${starters.map((s) => button(s, s.url))}</div>
     ${canAdd() ? html`<h3>Added by people here</h3>

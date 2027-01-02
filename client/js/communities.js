@@ -2,7 +2,7 @@
 // community sees those limits and goes lower. What happens inside a community is not shown to the server's staff.
 import { tr } from './i18n.js';
 import { api, attempt, go, state, toast } from './store.js';
-import { Dialog, Field, Form, Icon, IconButton, Toggle, closeModal, confirm, copy, fileSize, html, initials, openMenu, openModal, useEffect, useState, when } from './ui.js';
+import { Dialog, Field, Form, Icon, IconButton, Scope, Toggle, closeModal, confirm, copy, fileSize, html, initials, openMenu, openModal, useEffect, useState, when } from './ui.js';
 import { RATES, SIZES } from './share.js';
 import { ChannelDialog, ChannelSettings, inviteLink } from './settings.js';
 import { P } from './perms.js';
@@ -88,7 +88,7 @@ export function Communities() {
       : [tr('Suspend…'), () => confirm({ title: tr`Suspend ${c.name}?`, text: tr('Nobody can open its channels until you open it again. Nothing is deleted. Its admins are told.'), action: tr('Suspend'), onYes: change(c, { suspended: true }) }), { icon: 'lock', danger: true }],
     [tr('Delete…'), () => openModal(DeleteCommunity, { c, after: load }), { icon: 'trash', danger: true }],
   ];
-  return html`<div class="levels-of"><div><${Icon} name="server" /><span><b>${state.config.name}</b><small>This server. You run it: accounts, address, updates and limits. Its moderators and admins help you with that.</small></span></div>
+  return html`<div class="levels-of"><div><${Icon} name="server" /><span><b>${state.config.name}</b><small>This server. You run it: accounts, address, updates and limits. Server managers and assistants help you with that.</small></span></div>
       <div><${Icon} name="users" /><span><b>${r.communities.length === 1 ? tr('1 community') : tr`${r.communities.length} communities`}</b><small>Each has its own owner, admins, roles, channels and members. Ranks of the server don't count inside, and nobody in one learns about the others.</small></span></div></div>
     <h3>Who can create a community</h3><p class="muted">Only you, and whoever you allow. Send someone new a link, or choose “Let them create a community” under People for someone who has an account.</p>
     <footer><button type="button" class="btn" onClick=${() => openModal(InviteCreator, { after: load })}><${Icon} name="adduser" size=${17} /> Invite someone to create a community</button></footer>
@@ -102,6 +102,29 @@ export function Communities() {
     <${Toggle} label="Let me join any community" hint="With the rights of its admins. They are told each time you join. Private channels still need an invitation from inside, and direct messages stay closed. Turning this off ends your visits." checked=${s.visits} onChange=${(visits) => attempt(save({ visits }))} />
     <h3>Limits of new communities</h3><p class="muted">Each new community starts with these. Change a single one with its button above.</p>
     <${Form} save onSubmit=${(f) => save({ communityLimits: limitsFrom(f) })}><${LimitFields} value=${s.communityLimits} /><//>`;
+}
+
+/* ---------- roles from an earlier update ---------- */
+
+const later = new Set(); // communities whose question waits until the next start
+/** Version 1.1.0 made roles out of the server's ranks. Nobody but the community itself decides what becomes of them. */
+export function CopiedRoles({ id }) {
+  const g = state.guilds.get(id), copied = (g?.copiedRoles ?? []).map((r) => g.roles.find((x) => x.id === r)).filter(Boolean), [choices, setChoices] = useState({}), done = !copied.length;
+  useEffect(() => { if (done) closeModal(); }, [done]);
+  if (done) return null;
+  const others = g.roles.filter((r) => r.id !== g.id && r.position < g.top && !copied.includes(r)), count = (r) => g.members.filter((m) => m.roles.includes(r.id)).length;
+  return html`<${Dialog} title="Roles from an earlier update" wide><${Scope} g=${g}>Version 1.1.0 copied these roles from the ranks of the server. What should happen to them?<//>
+    ${copied.map((r) => html`<label class="role-row" key=${r.id}><i class="swatch" style=${{ background: r.color || 'var(--faint)' }}></i><span><b>${r.name}</b><small>${count(r) === 1 ? tr('1 member has it') : tr`${count(r)} members have it`}</small></span>
+      <select value=${choices[r.id] ?? 'keep'} onChange=${(e) => setChoices({ ...choices, [r.id]: e.target.value })}><option value="keep">Keep it</option>${others.map((o) => html`<option value=${o.id}>${tr`Merge into “${o.name}”`}</option>`)}<option value="remove">Remove it</option></select></label>`)}
+    <p class="muted">Merging gives the other role to everyone who has this one. Nothing changes until you press Apply, and everyone keeps their other roles.</p>
+    <${Form} action="Apply" quiet=${html`<button type="button" class="btn quiet" onClick=${() => { later.add(id); closeModal(); }}>Ask me later</button>`} onSubmit=${() => api('PUT', `/guilds/${id}/copied-roles`, { choices: Object.fromEntries(copied.map((r) => [r.id, choices[r.id] ?? 'keep'])) })}><//><//>`;
+}
+/** Asks once after the start, when nothing else is open. */
+export function askCopiedRoles() {
+  const g = state.phase === 'ready' && state.shown && !state.modals.length && !state.menu && state.guilds.get(state.guildId);
+  if (!g?.copiedRoles || later.has(g.id)) return;
+  later.add(g.id);
+  openModal(CopiedRoles, { id: g.id });
 }
 
 /* ---------- what admins have to hear ---------- */

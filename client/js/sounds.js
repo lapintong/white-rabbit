@@ -92,6 +92,7 @@ export const SOUNDS = {
     ['answer', 'Answering', 'Gatcha', gatcha],
     ['join', 'Someone joins your call', 'Also when you join', tones([[0, 523, 0.16], [0.1, 784, 0.3]], soft)],
     ['leave', 'Someone leaves your call', 'Two falling notes', tones([[0, 659, 0.16], [0.1, 440, 0.3]], soft)],
+    ['moved', 'Someone moves you to another channel', 'Up, down and up', tones([[0, 523, 0.13], [0.1, 392, 0.13], [0.2, 659, 0.32]], soft)],
     ['disconnect', 'You leave or lose the call', 'Three falling notes', tones([[0, 587, 0.14], [0.1, 440, 0.14], [0.2, 294, 0.34]], soft)],
   ],
   'Your microphone and sound': [
@@ -192,6 +193,9 @@ export function ringing() {
 let answered = false;
 on('call.answered', () => { answered = true; ringing(); sound('answer'); });
 
+let moved = false;
+on('call.moved', () => { moved = true; listenToCall(); });
+
 /* ---------- what happens in a call ---------- */
 
 const look = () => ({
@@ -223,6 +227,7 @@ export function listenToCall() {
   // Calling and answering have sounds of their own.
   if (answered || call.dialing) heard.delete('join');
   answered = false;
+  if (moved) { heard.delete('join'); heard.add('moved'); moved = false; }
   heard.forEach(sound);
 }
 on('voice.state', listenToCall);

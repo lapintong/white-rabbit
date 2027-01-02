@@ -8,14 +8,14 @@ import { LANGUAGES, choose, heard, language, localize, setLanguage, texts, tr } 
 const root = new URL('../', import.meta.url), read = (file) => fs.readFileSync(new URL(file, root), 'utf8');
 const files = (dir) => fs.readdirSync(new URL(dir, root)).filter((f) => f.endsWith('.js')).map((f) => `${dir}${f}`);
 /** Lists of names and explanations at the top of a file, which are translated where they are shown. */
-const LISTS = { ui: ['STATUS_LABEL'], camera: ['THEMES', 'SIZES', 'RATES'], chat: ['LOCKED'], look: ['TEMPLATES', 'FONT_NOTE'], lookpanel: ['NAMES'], mic: ['BUTTONS'], perms: ['PERM_GROUPS'], settings: ['FORUM_LABELS', 'CALENDAR_LABELS'], share: ['RATES'],
+const LISTS = { ui: ['STATUS_LABEL'], actions: ['ACTIONS'], shortcuts: ['PROBLEMS'], deck: ['NAMES', 'DIALS'], camera: ['THEMES', 'SIZES', 'RATES'], chat: ['LOCKED'], look: ['TEMPLATES', 'FONT_NOTE'], lookpanel: ['NAMES'], mic: ['BUTTONS'], perms: ['PERM_GROUPS'], settings: ['FORUM_LABELS', 'CALENDAR_LABELS'], share: ['RATES'],
   sounds: ['SOUNDS'], soundboard: ['STARTERS'], communities: ['FORUM_RULES', 'STANDING_NEEDED'], members: ['STANDING'], staff: ['RANK', 'REASONS', 'STANDING', 'CADDY_TROUBLE', 'STEPS'], updates: ['STEPS', 'HOW'] };
 /** Texts that reach a list or tr() in a way that the code doesn't show, and names that stay the same. */
 const MORE = ['Profile', 'Voice', 'Video', 'Sounds', 'App', 'Account', 'Overview', 'Roles', 'Emoji', 'Invites', 'Bans', 'Audit log', 'Permissions', 'Requests', 'Reports', 'People', 'Address', 'Server check', 'General', 'Streaming', 'Network', 'Updates', 'Forum', 'Limits',
   'Pseudonym', 'Username', 'Rank', 'State', 'Invited by', 'Approved by', 'Account created', 'Approved', 'People invited', 'Communities', 'Ban reason', 'When', 'By', 'Action', 'Person', 'Detail', 'Community',
-  'All', 'Online', 'Blocked', 'light', 'dark', 'Made by you', 'Your microphone and sound', 'Streams', 'Space', 'Left Ctrl', 'Right Ctrl', 'Left Alt', 'Right Alt', 'Left Shift', 'Right Shift', 'Left Win', 'Right Win', 'Left Cmd', 'Right Cmd',
+  'All', 'Online', 'Blocked', 'light', 'dark', 'Made by you', 'Your microphone and sound', 'Streams', 'Space', 'Left Ctrl', 'Right Ctrl', 'Left Alt', 'Right Alt', 'Left Shift', 'Right Shift', 'Left Win', 'Right Win', 'Left Cmd', 'Right Cmd', 'Shift', 'Delete', 'Insert', 'PageUp', 'PageDown', 'End', 'Enter', 'Backspace', 'Home', 'Shortcuts',
   ...JSON.parse(read('client/vendor/emoji.json')).map(([group]) => group)];
-const SAME = /^[A-Z_]+$|^(480|720|1080)p$|^git |^docker |^[a-z-]+$|^#|^var\(|Mono$|Next$|^(Figtree|Rubik|Nunito|Onest|Oxanium|Texturina|VT323|Sofia Sans Condensed|Shantell Sans|Tahoma|Diablo IV|Elite Dangerous|DCS World|Grand Theft Auto VI)$/;
+const SAME = /^[A-Z_]+$|^\.[a-z]|^(480|720|1080)p$|^git |^docker |^[a-z-]+$|^#|^var\(|Mono$|Next$|^(Figtree|Rubik|Nunito|Onest|Oxanium|Texturina|VT323|Sofia Sans Condensed|Shantell Sans|Tahoma|Diablo IV|Elite Dangerous|DCS World|Grand Theft Auto VI)$/;
 
 function* walk(node) {
   if (Array.isArray(node)) { for (const n of node) yield* walk(n); return; }
@@ -41,7 +41,7 @@ export function shown() {
       if (n.type === 'VariableDeclarator' && lists.includes(n.id.name)) for (const x of walk(n.init)) if (x.type === 'Literal' && typeof x.value === 'string' && !SAME.test(x.value) && /[A-Za-z]{2}/.test(x.value)) add(x.value);
     }
   }
-  for (const file of ['desktop/main.js', 'desktop/tray.js']) for (const n of nodes(file)) {
+  for (const file of ['desktop/main.js', 'desktop/tray.js', 'desktop/textmenu.js', 'desktop/deck.js']) for (const n of nodes(file)) {
     if (n.type === 'TaggedTemplateExpression' && n.tag.name === 'tr') found.set(pattern(n.quasi.quasis), file);
     if (n.type === 'CallExpression' && n.callee.name === 'tr') for (const text of options(n.arguments[0])) if (!found.has(text)) found.set(text, file);
   }
@@ -50,7 +50,7 @@ export function shown() {
 }
 export function sentTexts() {
   const found = new Map();
-  for (const file of [...files('server/').filter((f) => !/config|relay-worker/.test(f)), ...files('server/routes/'), 'desktop/updater.js', 'desktop/talk-key.js', 'desktop/main.js']) {
+  for (const file of [...files('server/').filter((f) => !/config|relay-worker|preview/.test(f)), ...files('server/routes/'), 'desktop/updater.js', 'desktop/talk-key.js', 'desktop/main.js']) {
     for (const n of nodes(file)) {
       const call = n.type === 'CallExpression' && (n.callee.name ?? n.callee.property?.name), at = { fail: 1, log: 1, audit: 2, note: 0 }[call];
       if (call === 'log' && n.callee.type !== 'Identifier') continue;

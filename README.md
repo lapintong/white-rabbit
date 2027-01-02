@@ -67,30 +67,32 @@ All settings are explained in [`config.example.env`](config.example.env). Copy i
 
 ## Who can do what
 
-| | Moderator | Admin | SuperAdmin |
+| | Server assistant | Server manager | SuperAdmin |
 | --- | --- | --- | --- |
 | Approve newcomers, handle reports, delete messages, kick, ban | yes | yes | yes |
-| Name moderators and admins of the server | | yes | yes |
+| Name server assistants and managers | | yes | yes |
 | See the report of everyone with who invited and who approved them, and the audit log. Both can be saved as CSV. | | yes | yes |
-| Take away an admin's rank, change the server's name and logo, server settings, ports, relay, 4K streaming, file size, and limits on codecs, resolution and frame rate | | | yes |
+| Take away a server manager's rank, change the server's name and logo, server settings, ports, relay, 4K streaming, file size, and limits on codecs, resolution and frame rate | | | yes |
 | Say who may create a community, set limits for each, suspend or delete one | | | yes |
 | Largest file | 500 MB, or less if the SuperAdmin lowers it | 2 GB | no limit |
 
-Members have the same file limit as moderators. Staff find all of this behind the shield button at the top left. These are ranks of the **server**. They give no power inside a community, and they never open private channels or direct messages.
+Members have the same file limit as server assistants. Staff find all of this behind the shield button at the top left, in the **Server administration**. These are ranks of the **server**. They give no power inside a community, and they never open private channels or direct messages.
+
+Communities have **roles** instead. Every page says at the top whether it is about the server or about one community, a profile shows the two in separate blocks, and the right-click menu of a person only holds what belongs to the community. **Permissions** in that menu opens a window that groups the permissions and says which role gives each one.
 
 ### One server, several communities
 
 A server hosts as many communities as you like. Each has its own owner, members, channels, roles and permissions, and its admins can't change anything about the server. People only learn about the communities they are in.
 
-- **Who creates them.** The SuperAdmin, and whoever they allow under **Run (server) > Communities**: with an invitation link for someone new, or with "Let them create a community" under People. One invitation is for one community unless you choose more.
+- **Who creates them.** The SuperAdmin, and whoever they allow under **Server administration > Communities**: with an invitation link for someone new, or with "Let them create a community" under People. One invitation is for one community unless you choose more.
 - **Limits.** For each community the SuperAdmin can limit the members, the storage, the largest file and the resolution and frame rate of streams. Its own admins can set lower limits in the community's settings, and not higher ones.
 - **What the SuperAdmin sees** of a community they aren't in is its name, its owner, and how many members and how much storage it has. They can suspend or delete it.
 - **Let me join any community** is a switch for the SuperAdmin, off at first. With it they can join any community with the rights of an admin. Its admins get a message each time, it goes into the community's audit log, and everyone sees them in the list of members. Private channels still need an invitation from inside, and direct messages stay closed. Turning it off ends the visits.
-- **Coming from version 1.0?** Moderators and admins of the server had power in the communities they were in. They keep it there through ordinary roles called Moderator and Admin, which the community's owner can take away.
+- **Coming from version 1.0?** Moderators and admins of the server had power in the communities they were in. They keep it there through ordinary roles called Moderator and Admin. Version 1.1.1 asks the community's owner once whether to merge these into roles that exist already, to delete them or to keep them.
 
-**Joining and bans.** New people need an invite link, and then a moderator approves them. Until then they see nothing. A ban signs the person out, cancels their invites, and can send everyone they invited back for approval. Newcomers can't send files, invite others or write to strangers for the first day. No email, phone number, internet address or device is recorded to recognize someone. A banned person can still talk somebody into inviting and approving a new account, but it shows who did. The SuperAdmin can change all of this under General, up to a fully open server.
+**Joining and bans.** New people need an invite link, and then a server assistant approves them. Until then they see nothing. A ban signs the person out, cancels their invites, and can send everyone they invited back for approval. Newcomers can't send files, invite others or write to strangers for the first day. No email, phone number, internet address or device is recorded to recognize someone. A banned person can still talk somebody into inviting and approving a new account, but it shows who did. The SuperAdmin can change all of this under General, up to a fully open server.
 
-**Reports** say which message and why. Moderators read it only if they can open that channel, because the server can't read it.
+**Reports** say which message and why. Staff read it only if they can open that channel, because the server can't read it.
 
 **Codec and quality limits** are followed by the White Rabbit apps. The server can't check them, because calls are encrypted between people. It does refuse cameras and streams when they are turned off.
 
@@ -136,6 +138,7 @@ Events and answers are **end-to-end encrypted**. The server can read who added a
 ## Silence and mute
 
 - **The menu of a person** opens with a right click on a name or picture anywhere in the app. It has a volume for that person, which only you hear, and a box that sends them a direct message. Whoever may manage roles also finds **Roles** and **Permissions** there, to give or take one with a click, and **Moderation** holds the tools that you may use.
+- **Moving people between voice channels.** Drag someone in the list onto another voice channel, or right-click them and choose **Move to**. It needs the permission **Move members between voice channels**, which no role has at first. People with the same highest role, or the same permissions, can move each other. Otherwise only the one with the higher role can. Nobody can be moved into a channel that they couldn't enter themselves, and the SuperAdmin is only moved by the roles and people they chose in their own profile, under **Others may move me between voice channels**. The person moved hears a sound and sees who did it. Their microphone stays as it was, and their camera and stream stop. Moves are in the audit log.
 - **AFK channel.** Tick **AFK channel** in the settings of a voice channel and choose a time. Whoever doesn't speak for that long is moved there by their own app, and nobody's microphone works in it. People who share their screen or watch a stream stay where they are. A community has one AFK channel or none.
 - **Mute for me.** Right-click anyone, whatever their rank, and choose **Mute for me** to stop hearing their voice and soundboard. It is only for you and only on this device, and they aren't told.
 - **Silence.** Moderators and admins can right-click a member with a lower rank and choose **Moderation > Silence…**. Voice and written messages are separate choices, for 10 minutes up to a week or until someone lifts it. The person sees that they are silenced, and it is in the audit log. It covers one community and not direct messages. In a call the other apps stop playing a silenced voice, because the server can't look into encrypted calls.
@@ -213,9 +216,10 @@ Whoever runs the server **can't** read messages or files. They **can** see:
 
 - the pseudonym and username of each account, who is in which community and channel, who writes when, and who is mentioned
 - the internet address each person connects from (White Rabbit doesn't store it)
-- who invited and who approved each account, which admins see too
+- who invited and who approved each account, which server managers see too
 - names and topics of communities, channels and threads, names of categories and separators, names and descriptions of forum sections, the banner of a forum and the names and style of its levels, profiles with their tags, avatars, logos and custom emoji
 - which forum topic a post belongs to, and which topics are pinned or locked, but not their titles
+- links that people post in channels and forums, for a moment, if link previews are on. It keeps no record of them. See [Link previews](#link-previews)
 - sounds that people add to the soundboard, with their names and who added them, but not who plays which sound in a call
 - which messages hold a poll, how many answers it has, who has voted and the totals per answer, but not the question, the words of the answers or who chose what
 - who added an event to a calendar and when, who is invited by name and who answered, but not the event, its date or the answers
@@ -230,6 +234,33 @@ Also good to know:
 - **New members can't read earlier messages.** A channel can allow it from the moment you turn on "New members can read earlier messages", and someone who has the keys must be online.
 - **Search runs on your device,** because the server has nothing it could search.
 - To be sure nobody is in between, compare safety codes: right-click a person and choose "Verify security keys".
+
+## Link previews
+
+When someone posts a link in a text channel or a forum, a card with the page's title, its first lines and a picture appears under the message. The **server** fetches the page for the sender's app, which then encrypts the preview with the message. So those who read it contact nobody, and the site sees the server's internet address instead of yours.
+
+This means that **the server learns these links**. It fetches them, passes the result on and keeps no record. The rest of the message stays unreadable to it. There are no previews in direct messages, so the server never learns a link from there.
+
+- **For your own links:** turn off **Previews for links I post** under Settings, App.
+- **For the whole server:** the SuperAdmin turns off **Link previews** under **General**.
+
+The server only fetches public addresses on the usual web ports, never ones inside its own network, and stops at pages and pictures that are too large or too slow. The picture is checked and made smaller on the sender's device.
+
+## Shortcuts and Stream Deck
+
+**Keyboard shortcuts** are under Settings, Shortcuts. Every action can have a key or a combination: microphone, sound, camera, leaving a call, the soundboard and each of its sounds, going from channel to channel and more. A few have keys from the start, and **Reset all** brings those back. In the desktop app, a switch beside each makes it work while another program is in front, such as a game. Only these combinations are registered with your system, so White Rabbit doesn't see what else you type. In a browser they work while its tab is in front.
+
+**Stream Deck.** The desktop app for Windows and Mac works with Elgato's Stream Deck, with its software in version 7.1 or later. If that is on your computer, a Stream Deck button appears under Settings, Shortcuts, and in the soundboard. This part is new and has only been tested on a simulated Stream Deck so far.
+
+1. Press **Send to Stream Deck** and **Install the plugin**. The Stream Deck software asks whether to install it.
+2. White Rabbit asks whether to let the Stream Deck in. Press **Allow**.
+3. Press **Show on the Stream Deck**. The first time, the Stream Deck software asks whether to install the White Rabbit profile.
+
+Each model starts with a layout of its own. On the Stream Deck + the keys mute your microphone and the sound, leave the call, open your sounds, share the screen, start the camera and open White Rabbit. Its dials set the volume of your microphone, of White Rabbit, of one person in the channel and of the soundboard. Press a dial to mute, to go to the next person or to stop a sound. The touch strip shows the names and levels. Larger models have more actions, and keys for your sounds.
+
+To change a key or a dial, click it in White Rabbit's Stream Deck window and choose what it does. You can also drag a **White Rabbit key** or **White Rabbit dial** into any profile of your own in the Stream Deck software. **Send to Stream Deck** in the soundboard lets you choose which sounds get a key. They play while you are in a voice channel.
+
+The plugin talks to the app on the same computer only, through a pipe that belongs to your user account. It opens no network port, so neither websites nor other computers can reach it, and it gets nothing before you allow it. The keys show the names of sounds and of the people in your voice channel, which the Stream Deck software can see. **Disconnect** in the same window ends it.
 
 ## Calls and streaming
 
@@ -297,6 +328,8 @@ When you add a sound, you choose which part of the file to use: drag the two end
 
 The volumes in the soundboard are only for you. The slider at the top is for all sounds, down to silent, and the one under each sound for that sound alone, from silent to twice as loud, whoever plays it. When someone plays a sound, their app tells yours which one it is over the encrypted connection of the call, so the server doesn't learn it. For people with an app older than 0.7.2, only the slider at the top works.
 
+**On a Stream Deck:** see [Shortcuts and Stream Deck](#shortcuts-and-stream-deck).
+
 Added sounds are **not end-to-end encrypted**: whoever runs the server can listen to them. Playing them in a call is encrypted like your voice. Titles and other hidden details are removed from MP3, M4A and WAV files first.
 
 ## Forum
@@ -308,6 +341,7 @@ A forum is a channel with sections, topics and posts, shown in the middle of the
 - **Titles.** **Customise forum > Titles** sets the font, size, bold, italic, underline, strikethrough, capital letters, alignment, letter spacing, text color and background for the name of the forum, for each level and for topics. A single section can have a style of its own: choose **Change** in its menu. Everyone sees these, and colors are adjusted where someone's own look would make them hard to read.
 - **Forums from 0.8.0.** Boards keep their names, topics and order, and stand at the top level. To group them, add a category and choose **Move into…** in the menu of each board.
 - **Writing.** Topics and replies can have formatting, files, quotes, mentions and reactions. Posts have a preview and can be edited.
+- **Pictures in the text.** Paste a picture, drop it or choose it, and it stands right there in the text. Drag it up, down, left, right or to the middle, and the text flows around it. Drag a corner to change its size. The buttons above a chosen picture do the same, as do the keys: the arrows move it, + and - change its size. On a phone every picture takes the full width, at its place in the text. People with an app before 1.1.1 see the pictures below the text.
 - **Reading.** Sections and topics with new posts are marked. Long topics are split into pages, and every post has a number that links to it.
 - **Moderation.** Moderators can pin, lock, move and delete topics, and delete posts.
 - **Permissions.** Under **Community settings > Forum**, those who manage the community choose whether everyone, its moderators, its admins or only its owner may start topics, reply, attach files, moderate and set up the forum (banner, levels, titles and sections): once for all forums, or separately for one. People also need the permission from their roles in the community.
@@ -339,7 +373,7 @@ Unless you share it, your look stays on your device. The server never learns it 
 
 The app speaks English and French. It starts in the language of the browser or computer, and each person can choose another in **Settings > Account > Language**. The choice stays on the device, so the server doesn't learn it. In the desktop app it applies to all servers and to the menus.
 
-The SuperAdmin can set French or English for everyone under **Run (server) > General > Language for everyone**. The choice in people's own settings is then greyed out, and the sign-in page uses that language too. In the desktop app this only changes that server's page: other servers and the menus keep the person's own language.
+The SuperAdmin can set French or English for everyone under **Server administration > General > Language for everyone**. The choice in people's own settings is then greyed out, and the sign-in page uses that language too. In the desktop app this only changes that server's page: other servers and the menus keep the person's own language.
 
 Messages, names and channels are never translated. This guide, the server's window and the `white-rabbit` commands are in English.
 
@@ -360,7 +394,7 @@ The server and the app have their own version numbers. The server options (shiel
 - All servers in one folder are updated together, and everyone is disconnected for a moment. Accounts, messages, certificates and settings stay.
 - If the new version doesn't start, the old one is put back, with the databases as they were.
 - Everyone is told 5 minutes before, 1 minute before, and in the last 10 seconds. You can also choose to update right away, with 10 seconds of warning, or call it off.
-- **Admins can update the server** lets admins use the button too. It is off until the SuperAdmin turns it on.
+- **Server managers can update the server** lets them use the button too. It is off until the SuperAdmin turns it on.
 - **Automatic updates** installs each new version as soon as it is out, with the same warnings, also while people are there. The server then asks GitHub every 10 minutes. It is off until you turn it on.
 - With Docker it works the same way from version 1.0.0 on. The new version is kept in the data volume, and the container starts it from there, so the image itself only has to be rebuilt now and then for a newer Node.js. Get to 1.0.0 once [by hand](#update-a-server-by-hand).
 - In a copy of this repository without Docker, the page shows the commands instead.
@@ -375,9 +409,9 @@ Versions before 0.7.0 can't update themselves, so go to the newest version by ha
 
 ### Start with the computer
 
-- **The server.** Turn on **Start this server with the computer** under **Run (server) > General**, or run `white-rabbit autostart`. It covers all servers in the folder. On Linux with systemd it starts with the computer, on Windows, Mac and other Linux systems when you sign in. Turning it off, or `white-rabbit autostart --remove`, undoes it. Docker starts its containers by itself.
+- **The server.** Turn on **Start this server with the computer** under **Server administration > General**, or run `white-rabbit autostart`. It covers all servers in the folder. On Linux with systemd it starts with the computer, on Windows, Mac and other Linux systems when you sign in. Turning it off, or `white-rabbit autostart --remove`, undoes it. Docker starts its containers by itself.
 - **The app.** Turn on **Start White Rabbit with the computer** in the desktop app under Settings, App.
-- **Closing the window.** In the same place, **When I close the window** says whether the cross quits the app, minimises it to the taskbar or leaves only its icon beside the clock. That icon turns green while someone in your voice channel speaks. Some Linux desktops need an extension to show it; starting White Rabbit again always brings the window back.
+- **Closing the window.** In the same place, **When I close the window** says whether the cross quits the app, minimises it to the taskbar or leaves only its icon beside the clock. That icon turns green while the others can hear your own voice, and shows when your microphone or the sound is off. A right click on it mutes your microphone, mutes everything that White Rabbit plays so that you can listen to something else, leaves the voice channel, or quits. Muting the sound also mutes your microphone, which you can turn on again by itself. Some Linux desktops need an extension to show it; starting White Rabbit again always brings the window back.
 
 ### Update a server by hand
 
@@ -445,7 +479,7 @@ With Docker, `docker compose stop` and then `docker compose cp white-rabbit:/dat
 
 ## Development
 
-`server/` is the Node.js server (one dependency, `ws`), `client/` is the web client (no build step) and `desktop/` is the Electron app.
+`server/` is the Node.js server (one dependency, `ws`), `client/` is the web client (no build step), `desktop/` is the Electron app and `streamdeck/` its plugin for the Stream Deck.
 
 ```
 npm test               # server

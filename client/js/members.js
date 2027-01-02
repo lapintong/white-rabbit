@@ -1,13 +1,13 @@
 // Member list, profile cards and moderation.
 import { tr } from './i18n.js';
 import { api, attempt, colorIn, guild, go, memberOf, nameIn, prefs, relation, set, setPrefs, silencedUntil, state, toast, togglePeople, update } from './store.js';
-import { Avatar, Dialog, Field, Form, Icon, IconButton, Toggle, closeModal, confirm, copy, html, openMenu, openModal, percent, shownPeople, STATUS_LABEL, untilWhen, useEffect, useRef, useState, when } from './ui.js';
-import { applyOutput, call, isHushed, toggleHush } from './voice.js';
+import { Avatar, Dialog, Field, Form, Icon, IconButton, Toggle, Scope, closeModal, confirm, copy, html, openMenu, openModal, percent, shownPeople, STATUS_LABEL, untilWhen, useEffect, useRef, useState, when } from './ui.js';
+import { applyOutput, call, isHushed, join, toggleHush } from './voice.js';
 import { P, PERM_GROUPS, permsOf, standingOf } from './perms.js';
 import { BanPerson, LEVEL, RANK, level } from './staff.js';
 import { DmPanel, quickMessage } from './dms.js';
 import { report } from './chat.js';
-import { UserSettings } from './settings.js';
+import { UserSettings, knows } from './settings.js';
 import { acceptKeys, markVerified, safetyCode } from './crypto.js';
 
 export async function message(userId) {
@@ -76,17 +76,47 @@ function WritePiece({ id, name }) {
   };
   return html`<form class="menu-write" onSubmit=${send}><input ref=${ref} type="text" maxlength="4000" autocomplete="off" disabled=${busy} placeholder=${tr`Message @${name}`} aria-label=${tr`Message @${name}`} /><button class="icon-btn" disabled=${busy} title=${tr('Send')} aria-label=${tr('Send')}><${Icon} name="send" size=${16} /></button></form>`;
 }
+/** Whether this person may move another one between the voice channels here. The server checks it again, and whether both may enter. */
+export function mayMove(g, userId) {
+  const m = memberOf(g, userId), me = memberOf(g, state.me.id), v = state.voice.get(userId);
+  if (!m || !me || !(state.info?.api >= 8) || !g.channels.some((c) => c.id === v?.channelId && c.type === 'voice')) return false;
+  if (userId === state.me.id) return v.channelId === call.channelId;
+  return state.users.get(userId)?.rank === 'superadmin' ? !!g.mayMove?.includes(userId) : !!(g.perms & P.MOVE) && roleTop(g, me) >= roleTop(g, m);
+}
+export const moveTo = (g, userId, channelId) => (userId === state.me.id ? join(channelId) : state.voice.get(userId)?.channelId !== channelId && attempt(api('POST', `/guilds/${g.id}/move`, { userId, channelId })));
+const placesToGo = (g, userId) => g.channels.filter((c) => c.type === 'voice' && c.perms & P.CONNECT && c.id !== state.voice.get(userId)?.channelId);
+/** Only for the SuperAdmin, in their own profile: who may move them in this community. Off at first. */
+function Movers({ g }) {
+  const on = !!g.movers, { roles = [], users = [] } = g.movers ?? {}, save = (next) => attempt(api('PUT', `/guilds/${g.id}/movers`, next)), flip = (list, id) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
+  const rest = g.members.filter((m) => m.user.id !== state.me.id && !users.includes(m.user.id));
+  return html`<${Toggle} label="Others may move me between voice channels" hint="Only the roles and people you choose here, and only in this community." checked=${on} onChange=${(v) => save(v ? { roles: [], users: [] } : { on: false })} />
+    ${on && html`<div class="chips">${g.roles.filter((r) => r.id !== g.id).map((r) => html`<button type="button" key=${r.id} class=${`chip ${roles.includes(r.id) ? 'chosen' : ''}`} aria-pressed=${roles.includes(r.id)} onClick=${() => save({ roles: flip(roles, r.id), users })}><i style=${{ background: r.color || 'var(--faint)' }}></i>${r.name}</button>`)}
+      ${users.map((id) => memberOf(g, id)).filter(Boolean).map((m) => html`<span class="chip chosen" key=${m.user.id}>${nameIn(g, m.user)}<button type="button" aria-label=${tr`Remove ${nameIn(g, m.user)}`} onClick=${() => save({ roles, users: flip(users, m.user.id) })}><${Icon} name="x" size=${12} /></button></span>`)}
+      ${rest.length > 0 && html`<select class="chip" aria-label="Add a person" value="" onChange=${(e) => { save({ roles, users: flip(users, e.target.value) }); e.target.value = ''; }}><option value="">${tr('+ Add a person')}</option>${rest.map((m) => html`<option value=${m.user.id}>${nameIn(g, m.user)}</option>`)}</select>`}</div>`}`;
+}
+const GroupName = ({ text }) => html`<span class="menu-name">${text}</span>`;
 /** The roles below one's own, with a tick on those that the person has. */
 function roleItems(g, m, top) {
   const url = `/guilds/${g.id}/members/${m.user.id}`, list = g.roles.filter((r) => r.id !== g.id && (r.position < top || m.roles.includes(r.id)));
   return list.map((r) => { const on = m.roles.includes(r.id), fixed = r.position >= top; return [html`<i class="swatch" style=${{ background: r.color || 'var(--faint)' }}></i>${r.name}`, () => attempt(api('PATCH', url, { roles: on ? m.roles.filter((x) => x !== r.id) : [...m.roles, r.id] })),
     { check: on, keep: true, disabled: fixed, title: fixed ? tr('This role is not below yours.') : undefined }]; });
 }
-/** Permissions for this person alone. What their roles allow already is ticked, and only the roles can take it away. */
-function permissionItems(g, m) {
-  const own = m.allow ?? 0, byRole = permsOf(g, { ...m, allow: 0 });
-  return PERM_GROUPS.flatMap(([, list], i) => [...(i ? [null] : []), ...list.map(([key, label]) => { const bit = P[key], given = !!(byRole & bit), lacking = !(g.perms & bit);
-    return [tr(label), () => attempt(api('PATCH', `/guilds/${g.id}/members/${m.user.id}`, { allow: own ^ bit })), { check: given || !!(own & bit), keep: true, disabled: given || lacking, side: given ? tr('by role') : undefined, title: given ? tr('One of their roles allows this.') : lacking ? tr("You don't have this permission yourself.") : undefined }]; })]);
+/** Permissions for this person alone. It shows which role gives each of the others, and those only the roles can take away. */
+function PermissionsDialog({ id, userId }) {
+  const g = state.guilds.get(id), m = memberOf(g, userId), gone = !m, [own, setOwn] = useState(m?.allow ?? 0);
+  useEffect(() => { if (gone) closeModal(); }, [gone]);
+  if (gone) return null;
+  const name = nameIn(g, m.user), roles = g.roles.filter((r) => r.id === g.id || m.roles.includes(r.id)), owner = g.ownerId === userId;
+  const row = ([key, label]) => {
+    const bit = P[key], from = roles.find((r) => r.perms & (bit | P.ADMIN)), given = owner || !!from, lacking = !(g.perms & bit), on = given || !!(own & bit);
+    const source = owner ? tr('as the owner') : from ? (from.id === g.id ? tr('from everyone’s role') : tr`from the role ${from.name}`) : on ? tr`given to ${name} alone` : '';
+    return html`<label class="perm" key=${key} title=${given ? tr('One of their roles allows this.') : lacking ? tr("You don't have this permission yourself.") : undefined}><span>${tr(label)}</span>
+      ${source && html`<small class="from"><i style=${{ background: from ? from.color || 'var(--faint)' : 'var(--accent)' }}></i>${source}</small>`}
+      <input type="checkbox" role="switch" checked=${on} disabled=${given || lacking} onChange=${() => setOwn(own ^ bit)} /></label>`;
+  };
+  return html`<${Dialog} title=${tr`Permissions of ${name}`} wide><${Scope} g=${g}>These permissions count in this community only.<//>
+    <${Form} action="Save" quiet=${html`<button type="button" class="btn quiet" onClick=${closeModal}>Cancel</button>`} onSubmit=${async () => { if (own !== (m.allow ?? 0)) await api('PATCH', `/guilds/${g.id}/members/${userId}`, { allow: own }); closeModal(); }}>
+      ${PERM_GROUPS.map(([group, list]) => html`<h3>${tr(group)}</h3><div class="perm-box">${list.filter(([k]) => knows(k)).map(row)}</div>`)}<//><//>`;
 }
 /** Whether a direct message would be accepted: from friends and from people in the same community. */
 const reachable = (id) => relation(id) === 'friend' || [...state.guilds.values()].some((g) => g.memberMap.has(id));
@@ -102,8 +132,8 @@ export function memberItems(user, { id: guildId } = {}) {
     over && can(P.TIMEOUT) && state.info?.api >= 6 && [silencedUntil(m, 'noVoice') || silencedUntil(m, 'noText') ? tr('Change the silence…') : tr('Silence…'), () => openModal(SilenceDialog, { g, m }), { icon: 'micoff', danger: true }],
     over && can(P.KICK) && [tr('Kick'), () => confirm({ title: tr`Kick ${name}?`, text: tr('They can come back with a new invite.'), action: tr('Kick'), onYes: () => attempt(api('DELETE', `/guilds/${g.id}/members/${user.id}`)) }), { icon: 'exit', danger: true }],
     over && can(P.BAN) && [tr('Ban'), () => openModal(BanDialog, { g, m }), { icon: 'shield', danger: true }],
-    !self && level() > LEVEL[u.rank ?? ''] && [tr`Ban from ${state.config.name}`, () => openModal(BanPerson, { user }), { icon: 'shield', danger: true }],
   ].filter(Boolean);
+  const moves = g && mayMove(g, user.id) && placesToGo(g, user.id).length > 0;
   // Visitors can't give themselves roles: one of them could open a private channel.
   const mayAssign = assigns && !(self && me.visiting), top = me ? roleTop(g, me) : 0, roles = mayAssign && g.roles.some((r) => r.id !== g.id && r.position < top);
   return [
@@ -117,8 +147,10 @@ export function memberItems(user, { id: guildId } = {}) {
     !self && { Piece: VolumePiece, key: 'volume', id: user.id, name },
     !self && [isHushed(user.id) ? tr('Hear them again') : tr('Mute for me'), () => { toggleHush(user.id); toast(isHushed(user.id) ? tr`You no longer hear ${name}. They are not told.` : tr`You hear ${name} again.`); }, { icon: isHushed(user.id) ? 'volume' : 'volumeoff' }],
     null,
+    (roles || (over && can(P.MANAGE_ROLES)) || moderation.length > 0 || moves) && { Piece: GroupName, key: 'in', text: tr`In ${g?.name}` },
+    moves && [tr('Move to'), () => placesToGo(g, user.id).map((c) => [c.name, () => moveTo(g, user.id, c.id), { icon: 'volume' }]), { sub: true, icon: 'move' }],
     roles && [tr('Roles'), () => { const now = state.guilds.get(g.id); return roleItems(now, memberOf(now, user.id) ?? m, top); }, { sub: true, icon: 'crown' }],
-    over && can(P.MANAGE_ROLES) && state.info?.api >= 7 && [tr('Permissions'), () => { const now = state.guilds.get(g.id); return permissionItems(now, memberOf(now, user.id) ?? m); }, { sub: true, icon: 'sliders' }],
+    over && can(P.MANAGE_ROLES) && state.info?.api >= 7 && [tr('Permissions…'), () => openModal(PermissionsDialog, { id: g.id, userId: user.id }), { icon: 'sliders' }],
     moderation.length > 0 && [tr('Moderation'), () => moderation, { sub: true, icon: 'shield', danger: true }],
     null,
     !self && rel === 'friend' && [tr('Remove friend'), relate('DELETE'), { danger: true }],
@@ -147,7 +179,8 @@ export const openProfile = (e, user, g) => { e?.stopPropagation(); openModal(Pro
 function Profile({ user, g }) {
   g = g && state.guilds.get(g.id);
   const u = state.users.get(user.id) ?? user, m = memberOf(g, u.id), me = memberOf(g, state.me.id), self = u.id === state.me.id;
-  const mine = me ? roleTop(g, me) : 0, stands = standingIn(g, u), rank = [(u.rank || (m && stands.level > 0)) && stands.label, m && u.rank && u.rank !== 'superadmin' && state.info?.api >= 7 && tr`${tr(RANK[u.rank])} of the server`].filter(Boolean).join(' · '), roles = m ? g.roles.filter((r) => r.id !== g.id && m.roles.includes(r.id)) : [];
+  const mine = me ? roleTop(g, me) : 0, stands = standingIn(g, u), stance = m && stands.cls !== 'superadmin' ? stands.label : '', roles = m ? g.roles.filter((r) => r.id !== g.id && m.roles.includes(r.id)) : [];
+  const mayBan = !self && level() > LEVEL[u.rank ?? ''];
   const canRoles = m && (g.perms & P.MANAGE_ROLES) && !(self && me.visiting);
   const give = (id) => attempt(api('PATCH', `/guilds/${g.id}/members/${u.id}`, { roles: m.roles.includes(id) ? m.roles.filter((r) => r !== id) : [...m.roles, id] }));
   const addable = canRoles ? g.roles.filter((r) => r.id !== g.id && r.position < mine && !m.roles.includes(r.id)) : [];
@@ -156,15 +189,15 @@ function Profile({ user, g }) {
   return html`<${Dialog} title=${u.displayName}>
     <div class="profile">
       <div class="profile-top" data-user=${u.id}><${Avatar} user=${u} size=${84} status />
-        <div><strong>${nameIn(g, u)}</strong><span class="muted">@${u.username}${rank && ` · ${rank}`}</span><span>${u.customStatus || tr(STATUS_LABEL[u.status])}</span></div></div>
+        <div><strong>${nameIn(g, u)}</strong><span class="muted">@${u.username}</span><span>${u.customStatus || tr(STATUS_LABEL[u.status])}</span></div></div>
       ${u.bio && html`<section><h3>About</h3><p class="prewrap">${u.bio}</p></section>`}
       ${u.tags?.length > 0 && html`<section><h3>Tags</h3><div class="chips">${u.tags.map((t) => html`<span class="chip tag">${t}</span>`)}</div></section>`}
-      ${m && (roles.length > 0 || addable.length > 0) && html`<section><h3>Roles</h3><div class="chips">
+      ${m && html`<section class="block"><h3>${tr`In the community ${g.name}`}</h3>${stance && html`<p><b>${stance}</b></p>`}<div class="chips">
         ${roles.map((r) => html`<span class="chip"><i style=${{ background: r.color || 'var(--faint)' }}></i>${r.name}
           ${canRoles && r.position < mine && html`<button type="button" aria-label=${tr`Remove ${r.name}`} onClick=${() => give(r.id)}><${Icon} name="x" size=${12} /></button>`}</span>`)}
         ${addable.length > 0 && html`<select class="chip" aria-label="Add a role" value="" onChange=${(e) => { give(e.target.value); e.target.value = ''; }}><option value="">+ Add role</option>${addable.map((r) => html`<option value=${r.id}>${r.name}</option>`)}</select>`}
-      </div></section>`}
-      ${m && html`<section><h3>Joined</h3><p>${when(m.joined)}${m.timeoutUntil > Date.now() ? tr` · timed out until ${when(m.timeoutUntil)}` : ''}${[['noVoice', tr('Voice silenced')], ['noText', tr('Messages silenced')]].map(([k, label]) => (silencedUntil(m, k) ? ` · ${label} ${untilWhen(m[k])}` : ''))}</p></section>`}
+      </div><p class="muted">${tr('Joined')} ${when(m.joined)}${m.timeoutUntil > Date.now() ? tr` · timed out until ${when(m.timeoutUntil)}` : ''}${[['noVoice', tr('Voice silenced')], ['noText', tr('Messages silenced')]].map(([k, label]) => (silencedUntil(m, k) ? ` · ${label} ${untilWhen(m[k])}` : ''))}</p>${self && u.rank === 'superadmin' && state.info?.api >= 8 && html`<${Movers} g=${g} />`}</section>`}
+      ${(u.rank || mayBan) && html`<section class="block of-server"><h3>${tr`On the server ${state.config.name}`}</h3><p><b>${tr(RANK[u.rank ?? ''])}</b></p>${mayBan && html`<button type="button" class="btn quiet" onClick=${() => openModal(BanPerson, { user: u })}>Ban from the server…</button>`}</section>`}
       ${!self && mutual.length > 0 && html`<section><h3>Communities you share</h3><p>${mutual.map((x) => x.name).join(', ')}</p></section>`}
       ${!self && html`<${Toggle} label="Mute for me" hint="You don't hear their voice or their soundboard, in any call. Only on this device, and they are not told." checked=${isHushed(u.id)} onChange=${() => toggleHush(u.id)} />`}
       ${here && !self && html`<section><h3>Volume for you</h3><input type="range" min="0" max="1" step="0.05" value=${prefs.volumes[u.id] ?? 1} aria-label="Volume"

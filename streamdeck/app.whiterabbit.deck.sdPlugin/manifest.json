@@ -1,0 +1,49 @@
+{
+  "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
+  "UUID": "app.whiterabbit.deck",
+  "Name": "White Rabbit",
+  "Version": "1.1.1.0",
+  "Author": "White Rabbit",
+  "Description": "Controls for calls, volumes and the soundboard of White Rabbit, with their names and levels.",
+  "URL": "https://github.com/lapintong/white-rabbit",
+  "Category": "White Rabbit",
+  "CategoryIcon": "images/category",
+  "Icon": "images/plugin",
+  "CodePath": "plugin.js",
+  "SDKVersion": 3,
+  "Software": { "MinimumVersion": "7.1" },
+  "OS": [{ "Platform": "mac", "MinimumVersion": "12" }, { "Platform": "windows", "MinimumVersion": "10" }],
+  "Nodejs": { "Version": "24" },
+  "PropertyInspectorPath": "choose.html",
+  "Actions": [
+    {
+      "UUID": "app.whiterabbit.deck.key",
+      "Name": "White Rabbit key",
+      "Tooltip": "Microphone, sound, camera, soundboard and more",
+      "Icon": "images/action",
+      "Controllers": ["Keypad"],
+      "UserTitleEnabled": false,
+      "SupportedInMultiActions": false,
+      "States": [{ "Image": "images/key", "ShowTitle": false }]
+    },
+    {
+      "UUID": "app.whiterabbit.deck.dial",
+      "Name": "White Rabbit dial",
+      "Tooltip": "Volumes, with the name and level on the touch strip",
+      "Icon": "images/action",
+      "Controllers": ["Encoder"],
+      "UserTitleEnabled": false,
+      "SupportedInMultiActions": false,
+      "Encoder": { "layout": "$B1", "Icon": "images/key", "TriggerDescription": { "Rotate": "Volume", "Push": "On or off, or the next person", "Touch": "On or off, or the next person" } },
+      "States": [{ "Image": "images/key", "ShowTitle": false }]
+    }
+  ],
+  "Profiles": [
+    { "Name": "profiles/White Rabbit", "DeviceType": 0, "AutoInstall": false },
+    { "Name": "profiles/White Rabbit Mini", "DeviceType": 1, "AutoInstall": false },
+    { "Name": "profiles/White Rabbit XL", "DeviceType": 2, "AutoInstall": false },
+    { "Name": "profiles/White Rabbit +", "DeviceType": 7, "AutoInstall": false },
+    { "Name": "profiles/White Rabbit Neo", "DeviceType": 9, "AutoInstall": false },
+    { "Name": "profiles/White Rabbit + XL", "DeviceType": 13, "AutoInstall": false }
+  ]
+}

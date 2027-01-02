@@ -34,7 +34,7 @@ async function person(name, at) {
   await page.getByRole('button', { name: "I've saved it" }).click();
   return page;
 }
-const manage = async (p, tab) => { await p.getByRole('button', { name: /^Run / }).click(); await p.getByRole('tab', { name: tab, exact: true }).click(); };
+const manage = async (p, tab) => { await p.getByRole('button', { name: /^Server administration/ }).click(); await p.getByRole('tab', { name: tab, exact: true }).click(); };
 const chan = (p, name) => p.locator('.chan button', { hasText: name }).first();
 
 try {
@@ -223,7 +223,7 @@ try {
   await manage(ada, 'Updates');
   await ada.locator('.server-btn').waitFor();
   await shot(ada, 'server-update');
-  await ada.getByLabel('Admins can update the server').click();
+  await ada.getByLabel('Server managers can update the server').click();
   await ada.waitForFunction(async () => (await (await import('/js/store.js')).api('GET', '/staff/settings')).settings.adminUpdates === true);
   await ada.locator('.server-btn').click();
   const start = dialog(ada, 'Update the server to version 1.0.1?');

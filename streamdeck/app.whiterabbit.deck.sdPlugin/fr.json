@@ -1,0 +1,5 @@
+{
+  "Description": "Commandes des appels, des volumes et de la soundboard de White Rabbit, avec leurs noms et niveaux.",
+  "app.whiterabbit.deck.key": { "Name": "Touche White Rabbit", "Tooltip": "Micro, son, caméra, soundboard et plus" },
+  "app.whiterabbit.deck.dial": { "Name": "Molette White Rabbit", "Tooltip": "Volumes, avec le nom et le niveau sur la bande tactile", "Encoder": { "TriggerDescription": { "Rotate": "Volume", "Push": "Activer ou couper, ou personne suivante", "Touch": "Activer ou couper, ou personne suivante" } } }
+}

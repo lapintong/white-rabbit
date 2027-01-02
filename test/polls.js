@@ -93,7 +93,7 @@ try {
 
   say('the server buttons in another order, for one person only');
   await ada.evaluate(async () => { const { api } = await import('/js/store.js'); for (const name of ['Board Gamers', 'Chess Club']) await api('POST', '/guilds', { name }); });
-  const rail = (p) => p.locator('.rail .tile-btn:not(.home, .add)').evaluateAll((l) => l.map((x) => x.title).filter((t) => !t.startsWith('Run ')));
+  const rail = (p) => p.locator('.rail .tile-btn:not(.home, .add)').evaluateAll((l) => l.map((x) => x.title).filter((t) => !t.startsWith('Server administration')));
   await ada.locator('.tile-btn[title="Chess Club"]').waitFor();
   const [first] = await rail(ada);
   await ada.locator('.tile-btn[title="Chess Club"]').dragTo(ada.locator(`.tile-btn[title="${first}"]`));

@@ -5,7 +5,7 @@ import { audioContext, openMic, recordMic } from './mic.js';
 import { SCALES, adjust, screenBitrate, steady } from './steady.js';
 import { P } from './perms.js';
 import { notify } from './ui.js';
-import { desktop, emit, findChannel, getToken, go, on, prefs, sendLive, server, setPrefs, state, toast, update } from './store.js';
+import { desktop, emit, findChannel, getToken, go, nameIn, on, prefs, sendLive, server, set, setPrefs, state, toast, update } from './store.js';
 
 const LIMIT = 8; // each person uploads once per listener, so larger calls strain home connections
 export const call = {
@@ -44,10 +44,10 @@ setInterval(() => {
   }
   if (changed) { lamp(); update(); }
 }, 100);
-/** The icon of the desktop app beside the clock turns green while someone in the call speaks. */
+/** The icon of the desktop app beside the clock turns green while the others can hear this person's own voice. */
 let lit = false;
 function lamp() {
-  const on = [...call.speaking].some((id) => !id.endsWith('|board'));
+  const on = call.speaking.has(state.me?.id) && maySpeak();
   if (on !== lit) { lit = on; desktop?.speaking?.(on); }
 }
 
@@ -101,7 +101,7 @@ export async function join(channelId, { video = false } = {}) {
   call.dialing = !!findChannel(channelId)?.recipients && !there;
   if (call.dialing) setTimeout(() => { if (call.channelId === channelId && call.dialing) { call.dialing = false; update(); } }, 60_000);
   state.ring = null;
-  sendLive('voice.join', { channelId, video, mute: call.mute, deaf: call.deaf });
+  sendLive('voice.join', { channelId, video, mute: call.mute, deaf: call.deaf, movable: true });
   if (answering) emit('call.answered');
   update();
   if (video) emit('call.video');
@@ -146,14 +146,22 @@ function announce() {
 export function toggleMute() {
   if (call.channelId && !mic) return toast(call.problem ?? tr('No microphone.'), true);
   call.mute = !call.mute;
-  if (!call.mute) call.deaf = false;
+  if (call.deaf) call.mutedBefore = call.mute; // the microphone can be open while the sound stays off
   announce();
 }
+/** Switching the sound off closes the microphone too. Both come back together. */
 export function toggleDeaf() {
+  if (state.quiet && call.deaf) return desktop.quiet(false); // it was switched off for the whole app, and comes back for all of it
   if (!call.deaf) call.mutedBefore = call.mute;
   call.deaf = !call.deaf;
   call.mute = call.deaf || call.mutedBefore;
   announce();
+}
+/** The sound of the whole desktop app was switched off or on: every server, Watch2Gether, ringing and notifications. */
+export function takeQuiet(on) {
+  state.quiet = false;
+  if (call.deaf !== on) toggleDeaf();
+  set({ quiet: on });
 }
 async function toggleVideo(kind, open) {
   if (call[kind]) {
@@ -231,7 +239,7 @@ export async function shareScreen(options) {
   if (options.mic && !mic) await restartMic();
   // Without the microphone it stays off after the stream too, so nobody is heard when they don't expect it.
   call.mute = !options.mic || !mic;
-  if (!call.mute) call.deaf = false;
+  if (call.deaf) call.mutedBefore = call.mute;
   announce();
   for (const [id, p] of peers) offerDirect(p, id);
   return true;
@@ -823,6 +831,17 @@ on('voice.joined', ({ channelId, peers: ids, relay: access }) => {
   entered = true;
   ids.forEach(peer);
 });
+/** Someone moved this person. The microphone stays as it was, open or muted. Camera and stream end, as the people there are others. */
+on('voice.move', async ({ from, channelId, by }) => {
+  const c = findChannel(channelId), g = c && state.guilds.get(c.guildId);
+  if (call.channelId !== from || !c) return;
+  if (state.channelId === from) go(g.id, c.id);
+  await join(c.id);
+  const user = state.users.get(by), text = tr`${user ? nameIn(g, user) : tr('Someone')} moved you to ${c.name}.`;
+  emit('call.moved');
+  toast(text);
+  notify(c.name, text, 'moved', () => go(g.id, c.id));
+});
 on('guild.sync', () => { if (call.channelId) { applyMute(); applyOutput(); } }); // someone may have been silenced
 on('voice.state', (v) => {
   if (call.channelId && v.userId === state.me.id) applyMute();
@@ -834,8 +853,8 @@ on('voice.state', (v) => {
   else if (v.left && v.channelId === call.channelId) drop(v.userId);
   applyOutput();
 });
-on('voice.signal', async ({ from, sealed }) => {
-  if (!call.channelId) return;
+on('voice.signal', async ({ from, channelId = call.channelId, sealed }) => {
+  if (!call.channelId || channelId !== call.channelId) return; // right after a change of channel, some are still on their way from the one before
   let data;
   try { data = await openSignal(call.channelId, from, sealed); } catch (e) { return console.warn('ignored a call message', e); }
   const p = peer(from);

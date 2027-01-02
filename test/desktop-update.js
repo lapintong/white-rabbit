@@ -27,7 +27,7 @@ const until = async (what, check, tries = 240) => { for (let i = 0; i < tries; i
 /** The app as it is built for a release, but it trusts the key of this test. */
 async function build(version) {
   const at = path.join(tmp, `source-${version}`), desktop = path.join(at, 'desktop'), out = path.join(tmp, version);
-  for (const d of ['client', 'server']) fs.cpSync(path.join(root, d), path.join(at, d), { recursive: true });
+  for (const d of ['client', 'server', 'streamdeck']) fs.cpSync(path.join(root, d), path.join(at, d), { recursive: true });
   fs.cpSync(path.join(root, 'desktop'), desktop, { recursive: true, verbatimSymlinks: true });
   execFileSync(process.execPath, ['prepare.js'], { cwd: desktop, stdio: 'inherit' });
   edit(path.join(desktop, 'release.js'), (s) => s.replace(/KEYS = \[.*\]/, `KEYS = ['${key}']`));
