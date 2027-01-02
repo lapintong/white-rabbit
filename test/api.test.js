@@ -1224,7 +1224,7 @@ test('data from 1.0.0: the staff of the server keeps its powers as roles, and th
   const once = async () => { const [p] = await boot({ DATA_DIR: old, STUN_PORT: '34789' }); p.removeAllListeners('exit'); await new Promise((r) => { p.on('exit', r); p.kill(); }); };
   await once();
   const db = new DatabaseSync(file), rules = { topics: 1, replies: 0, files: 0, moderate: 0, boards: 0 };
-  for (const column of ['limits', 'own_limits', 'suspended', 'forum_rules', 'afk_channel', 'afk_minutes']) db.exec(`ALTER TABLE guilds DROP COLUMN ${column}`);
+  for (const column of ['limits', 'own_limits', 'suspended', 'forum_rules', 'afk_channel', 'afk_minutes', 'copied_roles']) db.exec(`ALTER TABLE guilds DROP COLUMN ${column}`);
   db.exec(`ALTER TABLE members DROP COLUMN allow; ALTER TABLE members DROP COLUMN visiting; ALTER TABLE users DROP COLUMN may_create; DROP TABLE notices; DROP TABLE creation_invites;
     INSERT INTO users (id, username, display_name, login_hash, rank) VALUES ('1', 'a', 'A', 'a', 'superadmin'), ('2', 'b', 'B', 'b', 'admin'), ('3', 'c', 'C', 'c', 'moderator'), ('4', 'd', 'D', 'd', '');
     INSERT INTO guilds VALUES ('10', 'One', NULL, '1'), ('11', 'Two', NULL, '4'); INSERT INTO roles (id, guild_id, name, perms) VALUES ('10', '10', 'everyone', 1), ('11', '11', 'everyone', 1);
@@ -1237,10 +1237,31 @@ test('data from 1.0.0: the staff of the server keeps its powers as roles, and th
   const now = new DatabaseSync(file), roles = now.prepare("SELECT r.guild_id AS g, r.name, r.perms, r.position, m.user_id AS u FROM roles r JOIN member_roles m ON m.role_id = r.id ORDER BY g, u").all().map((x) => ({ ...x }));
   assert.deepEqual(roles.map((x) => [x.g, x.u, x.name]), [['10', '2', 'Admin'], ['10', '3', 'Moderator'], ['11', '1', 'Admin']]);
   assert.ok(roles[0].perms & P.MANAGE_CHANNELS && roles[0].perms & P.MANAGE_GUILD && !(roles[0].perms & (P.ADMIN | P.VIEW)) && roles[1].perms & P.KICK && roles[0].position > roles[1].position);
+  const copied = (g) => JSON.parse(now.prepare('SELECT copied_roles FROM guilds WHERE id = ?').get(g).copied_roles).map((id) => now.prepare('SELECT name FROM roles WHERE id = ?').get(id).name).sort();
+  assert.deepEqual([copied('10'), copied('11')], [['Admin', 'Moderator'], ['Admin']], 'and the community is asked what becomes of them');
   assert.deepEqual(JSON.parse(now.prepare("SELECT forum_rules FROM guilds WHERE id = '10'").get().forum_rules), { all: rules, own: { 20: { ...rules, topics: 2 } } });
   assert.deepEqual(now.prepare('PRAGMA foreign_key_check').all(), []);
   now.close();
   fs.rmSync(old, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+});
+
+test('roles copied by an earlier update: only the community decides, and a merge keeps its people', async () => {
+  const [a, b, c] = [await user(), await user(), await user()], g = await guild(a, b, c), role = async (name) => (await a.post(`/guilds/${g.id}/roles`, { name })).id;
+  const [fish, old, odd] = [await role('Fish'), await role('Moderator'), await role('Admin')], view = async (u) => (await latest(u, g.id));
+  await a.patch(`/guilds/${g.id}/members/${b.id}`, { roles: [old] });
+  assert.equal((await view(a)).copiedRoles, undefined);
+  const { DatabaseSync } = await import('node:sqlite'), db = new DatabaseSync(path.join(dir, 'white-rabbit.db'));
+  db.prepare('UPDATE guilds SET copied_roles = ? WHERE id = ?').run(JSON.stringify([old, odd]), g.id); db.close();
+  await a.patch(`/guilds/${g.id}`, { name: 'Renamed' });
+  assert.deepEqual((await view(a)).copiedRoles, [old, odd]);
+  assert.equal((await view(b)).copiedRoles, undefined, 'only who may manage roles is asked');
+  const url = `/guilds/${g.id}/copied-roles`;
+  await b.put(url, { choices: {} }, 403);
+  await a.put(url, { choices: { [old]: odd, [odd]: 'keep' } }, 400);
+  await a.put(url, { choices: { [old]: g.id, [odd]: 'keep' } }, 403);
+  await a.put(url, { choices: { [old]: fish, [odd]: 'remove' } });
+  const now = await view(a);
+  assert.deepEqual([now.copiedRoles, now.roles.some((r) => [old, odd].includes(r.id)), now.members.find((m) => m.id === b.id || m.user?.id === b.id).roles], [undefined, false, [fish]]);
 });
 
 test('channel list: separators and categories keep their place, and loose channels stay on top', async () => {

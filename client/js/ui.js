@@ -49,10 +49,10 @@ export const STATUS_LABEL = { online: 'Online', idle: 'Idle', dnd: 'Do not distu
 export const openModal = (Component, props = {}) => set({ modals: [...state.modals, { Component, props, key: Math.random() }], menu: null });
 export const closeModal = () => set({ modals: state.modals.slice(0, -1) });
 
-export function Dialog({ title, children, wide, huge, bare }) {
+export function Dialog({ title, children, wide, huge, bare, cls = '' }) {
   const ref = useRef();
   useEffect(() => { ref.current.showModal(); }, []);
-  return html`<dialog ref=${ref} class=${`${wide ? 'wide' : ''} ${huge ? 'huge' : ''} ${bare ? 'bare' : ''}`} aria-label=${title}
+  return html`<dialog ref=${ref} class=${`${wide ? 'wide' : ''} ${huge ? 'huge' : ''} ${bare ? 'bare' : ''} ${cls}`} aria-label=${title}
     onCancel=${(e) => { if (e.target === ref.current) { e.preventDefault(); closeModal(); } }}
     onMouseDown=${(e) => e.target === ref.current && closeModal()}>
     <div class="dialog-body">
@@ -61,6 +61,8 @@ export function Dialog({ title, children, wide, huge, bare }) {
     </div>
   </dialog>`;
 }
+/** Says at the top of a page what it covers. The two never mix: a community has the highlight color, the server its own. */
+export const Scope = ({ g, title, children }) => html`<div class=${`scope ${g ? '' : 'of-server'}`}><span class="scope-mark">${g ? (g.icon ? html`<img src=${`/files/${g.icon}`} alt="" />` : initials(g.name)) : html`<${Icon} name="shield" size=${20} />`}</span><div><b>${title ?? g?.name ?? state.config.name}</b><small>${children}</small></div></div>`;
 export const Modals = () => state.modals.map(({ Component, props, key }) => h(Component, { ...props, key }));
 
 function ConfirmDialog({ title, text, action, onYes }) {

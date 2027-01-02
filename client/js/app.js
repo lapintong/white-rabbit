@@ -18,7 +18,7 @@ import { said } from './md.js';
 import { showWhatsNew } from './whatsnew.js';
 import { login, numberSaved, register, unlock, vault, wire } from './crypto.js';
 import { StaffDialog, level, Trouble } from './staff.js';
-import { showNotices } from './communities.js';
+import { askCopiedRoles, showNotices } from './communities.js';
 import { AppUpdate, RestartNotice, UpdateBar, offerUpdate } from './updates.js';
 import { VERSION, tooOld } from './version.js';
 import { LookPanel, loadWallpaper } from './lookpanel.js';
@@ -49,7 +49,7 @@ function Auth() {
   const scene = prefs.look.banner !== 'off';
   return html`<main class=${`auth ${scene ? 'with-scene' : ''}`}>${scene && html`<${Scene} tall kind=${prefs.look.banner} />`}<div class="auth-card">${(info?.icon || !scene) && html`<img class="logo" src=${info?.icon ? `/files/${info.icon}` : '/icon.svg'} alt="" width="56" height="56" />`}<h1>${isNew ? (state.owner ? tr`Set up ${name}` : tr`Join ${name}`) : tr`Sign in to ${name}`}</h1>
     ${state.owner && isNew && html`<p>This creates the SuperAdmin account, which runs this server and names its admins.</p>`}
-    ${maker && html`<p>You are invited to create a community of your own here.</p>`}${state.invite && html`<p>You have an invitation. ${isNew ? tr('Create an account') : tr('Sign in')} to accept it.${isNew && !maker && info?.registration === 'approval' ? tr(' A moderator then lets you in.') : ''}</p>`}
+    ${maker && html`<p>You are invited to create a community of your own here.</p>`}${state.invite && html`<p>You have an invitation. ${isNew ? tr('Create an account') : tr('Sign in')} to accept it.${isNew && !maker && info?.registration === 'approval' ? tr(' Someone who helps run the server then lets you in.') : ''}</p>`}
     <${Form} key=${isNew} action=${isNew ? tr('Create account') : tr('Sign in')} onSubmit=${submit}>
       ${isNew ? html`<p>No email, phone number or password. You get a random account number, and that's all you need to sign in.</p>
         <${Field} label="Pseudonym (optional)" name="pseudonym" maxlength="32" autocomplete="off" autofocus hint="Any name you like. Leave it empty for a random one. You can change it later." />`
@@ -113,7 +113,7 @@ function App() {
   if (state.phase === 'loading') return html`${beside(html`<main class="auth"><p class="muted">Connecting…</p></main>`)}<${Toasts} />`;
   const notices = {
     locked: Unlock,
-    waiting: () => html`<h1>Waiting for approval</h1><p>Your account is ready. A moderator has to let you in, and then this page opens by itself. You can close it and come back with your account number.</p>
+    waiting: () => html`<h1>Waiting for approval</h1><p>Your account is ready. Someone who helps run this server has to let you in, and then this page opens by itself. You can close it and come back with your account number.</p>
       <footer><button type="button" class="btn quiet" onClick=${() => attempt(signOut())}>Sign out</button></footer>`,
     unsupported: () => html`<h1>A secure connection is needed</h1><p>Encryption only works on https:// addresses or on localhost, in an up-to-date browser. Private windows in some browsers don't allow it either.</p>`,
     elsewhere: () => html`<h1>Open in another tab</h1><p>White Rabbit runs in one tab at a time, so that your encryption keys stay consistent.</p><footer><button type="button" class="btn" onClick=${() => begin(true)}>Use it here</button></footer>`,
@@ -171,6 +171,7 @@ onUpdate(() => {
   ringing();
   listenToCall();
   showNotices();
+  if (greeted) askCopiedRoles();
   const t = title();
   if (document.title !== t) document.title = t;
   document.documentElement.toggleAttribute('data-trouble', state.phase === 'ready' && state.staff?.reach?.state === 'failed');
@@ -190,14 +191,14 @@ on('message.create', (m) => {
 });
 on('call.ring', (d) => { if (state.ring === d) notify(tr('Incoming call'), state.users.get(d.userId).displayName, d.channelId, () => {}); });
 
-let newcomer = false;
+let newcomer = false, greeted = false; // `greeted`: the news of an update had its turn
 /** An invitation waits until the account number is safe. */
 function offerInvite() {
   if (state.owner) {
     const code = state.owner;
     state.owner = null;
     history.replaceState(null, '', '/');
-    confirm({ title: tr`Become SuperAdmin of ${state.config.name}?`, text: tr`This account, @${state.me.username}, will run the server. The current SuperAdmin becomes an admin.`, action: tr('Become SuperAdmin'), onYes: () => attempt(api('POST', '/owner', { code })) });
+    confirm({ title: tr`Become SuperAdmin of ${state.config.name}?`, text: tr`This account, @${state.me.username}, will run the server. The current SuperAdmin becomes a server manager.`, action: tr('Become SuperAdmin'), onYes: () => attempt(api('POST', '/owner', { code })) });
     return;
   }
   if (vault.unsaved || state.modals.length) return;
@@ -221,7 +222,7 @@ on('ready', () => {
   if (state.arriving && !state.guildId && state.guilds.size === 1) go([...state.guilds.keys()][0], null, { replace: true });
   if (state.arriving && level() === 3) openModal(StaffDialog, { open: 'Address' }); // the last step of setting up a server
   state.arriving = false;
-  setTimeout(showWhatsNew, 300); // the desktop app first tells what was seen on another server
+  setTimeout(() => { showWhatsNew(); greeted = true; set({}); }, 300); // the desktop app first tells what was seen on another server
   offerUpdate();
 });
 addEventListener('popstate', () => state.phase === 'ready' && route());

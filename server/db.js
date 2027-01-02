@@ -230,6 +230,8 @@ export function newId() {
   return String(last).padStart(16, '0');
 }
 
+/** What the two roles may do that moving to 1.1 made out of the ranks of the server. */
+const MODERATOR = 1024 | 32768 | 65536 | 131072, ADMIN = MODERATOR | 16 | 2048 | 16384 | 524288;
 // Since 1.1 communities stand apart from the server that hosts them: with limits set by the SuperAdmin and lower ones of their own, an
 // AFK channel, permissions for single people, and ranks of the server that no longer count inside them.
 if (!db.prepare("SELECT 1 FROM pragma_table_info('guilds') WHERE name = 'limits'").get()) {
@@ -240,7 +242,6 @@ if (!db.prepare("SELECT 1 FROM pragma_table_info('guilds') WHERE name = 'limits'
     ALTER TABLE members ADD COLUMN allow INTEGER NOT NULL DEFAULT 0; ALTER TABLE members ADD COLUMN visiting INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE users ADD COLUMN may_create INTEGER NOT NULL DEFAULT 0;`);
   // The server's staff keeps what it could do in the communities it is in, as an ordinary role that each community can change or delete.
-  const MODERATOR = 1024 | 32768 | 65536 | 131072, ADMIN = MODERATOR | 16 | 2048 | 16384 | 524288;
   for (const [ranks, name, perms] of [["'moderator'", 'Moderator', MODERATOR], ["'admin','superadmin'", 'Admin', ADMIN]]) {
     for (const { id } of db.prepare(`SELECT DISTINCT g.id FROM guilds g JOIN members m ON m.guild_id = g.id AND m.user_id != g.owner_id JOIN users u ON u.id = m.user_id WHERE u.rank IN (${ranks})`).all()) {
       const role = newId();
@@ -257,6 +258,11 @@ if (!db.prepare("SELECT 1 FROM pragma_table_info('guilds') WHERE name = 'limits'
     }
   }
   db.exec('COMMIT');
+}
+// Those two roles stand beside the ones that a community already had. Since 1.1.1 its admins are asked what should become of them.
+if (!db.prepare("SELECT 1 FROM pragma_table_info('guilds') WHERE name = 'copied_roles'").get()) {
+  db.exec("ALTER TABLE guilds ADD COLUMN copied_roles TEXT NOT NULL DEFAULT '[]'");
+  for (const { g, ids } of db.prepare('SELECT guild_id AS g, json_group_array(id) AS ids FROM roles WHERE (name = ? AND perms = ?) OR (name = ? AND perms = ?) GROUP BY guild_id').all('Moderator', MODERATOR, 'Admin', ADMIN)) db.prepare('UPDATE guilds SET copied_roles = ? WHERE id = ?').run(ids, g);
 }
 db.exec(`
 -- Links with which the SuperAdmin lets one person create communities.

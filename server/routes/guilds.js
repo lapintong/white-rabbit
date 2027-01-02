@@ -331,6 +331,29 @@ route('DELETE /api/guilds/:g/roles/:r', ({ userId, params: { g, r } }) => {
   audit(g, userId, 'deleted the role', role.name);
   syncGuild(g);
 });
+/** What becomes of the roles that the update to 1.1 made: 'keep', 'remove', or the id of the role whose place its holders take. */
+route('PUT /api/guilds/:g/copied-roles', ({ userId, params: { g }, body }) => {
+  const ctx = need(g, userId, P.MANAGE_ROLES), { copied_roles: kept } = get('SELECT copied_roles FROM guilds WHERE id = ?', g), copied = JSON.parse(kept);
+  if (ctx.visiting) fail(403, VISITOR);
+  const below = (id) => { const role = roleRow(g, id); if (role.id === g || role.position >= ctx.top) fail(403, 'You can only change roles below your own.'); return role; };
+  tx(() => {
+    for (const id of copied) {
+      const choice = body.choices?.[id], there = get('SELECT 1 FROM roles WHERE id = ? AND guild_id = ?', id, g);
+      if (!there || choice === 'keep') continue;
+      const role = below(id);
+      if (choice !== 'remove') {
+        const into = below(str(choice ?? '', 'Role'));
+        if (copied.includes(into.id)) fail(400, 'Choose another role to merge into.');
+        run('INSERT OR IGNORE INTO member_roles SELECT guild_id, user_id, ? FROM member_roles WHERE guild_id = ? AND role_id = ?', into.id, g, id);
+        audit(g, userId, 'merged a role into', into.name);
+      }
+      run('DELETE FROM roles WHERE id = ?', id);
+      audit(g, userId, 'deleted the role', role.name);
+    }
+    run("UPDATE guilds SET copied_roles = '[]' WHERE id = ?", g);
+  });
+  syncGuild(g);
+});
 /** ids runs from highest to lowest and leaves out everyone. */
 route('PUT /api/guilds/:g/role-order', ({ userId, params: { g }, body }) => {
   const ctx = need(g, userId, P.MANAGE_ROLES);

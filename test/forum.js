@@ -29,7 +29,7 @@ async function person(name, at) {
   await page.getByRole('button', { name: "I've saved it" }).click();
   return page;
 }
-const manage = async (p, tab) => { await p.getByRole('button', { name: /^Run / }).click(); await p.getByRole('tab', { name: tab, exact: true }).click(); };
+const manage = async (p, tab) => { await p.getByRole('button', { name: /^Server administration/ }).click(); await p.getByRole('tab', { name: tab, exact: true }).click(); };
 /** The settings of the community on screen. */
 const community = async (p, tab) => { await p.locator('.guild-name').click(); await p.getByRole('menuitem', { name: 'Community settings' }).click(); await p.getByRole('tab', { name: tab, exact: true }).click(); };
 const chan = (p, name) => p.locator('.chan button', { hasText: name }).first();

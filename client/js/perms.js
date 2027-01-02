@@ -3,7 +3,7 @@ export const P = {
   VIEW: 1, SEND: 2, ATTACH: 4, REACT: 8, INVITE: 16, CONNECT: 32, SPEAK: 64, VIDEO: 128, THREADS: 256,
   MENTION_EVERYONE: 512, MANAGE_MESSAGES: 1024, MANAGE_CHANNELS: 2048, MANAGE_ROLES: 4096, MANAGE_EMOJI: 8192,
   MANAGE_GUILD: 16384, KICK: 32768, BAN: 65536, TIMEOUT: 131072, ADMIN: 262144,
-  POLLS: 524288,
+  POLLS: 524288, MOVE: 1048576,
 };
 export const ALL = Object.values(P).reduce((a, b) => a | b, 0);
 export const PERM_GROUPS = [
@@ -16,7 +16,7 @@ export const PERM_GROUPS = [
     ['MENTION_EVERYONE', 'Mention everyone, here and any role'], ['MANAGE_MESSAGES', 'Delete and pin messages'],
   ]],
   ['Voice', [['CONNECT', 'Join voice channels'], ['SPEAK', 'Speak'], ['VIDEO', 'Use camera and share screen']]],
-  ['Members', [['TIMEOUT', 'Time out members'], ['KICK', 'Kick members'], ['BAN', 'Ban members']]],
+  ['Members', [['MOVE', 'Move members between voice channels'], ['TIMEOUT', 'Time out members'], ['KICK', 'Kick members'], ['BAN', 'Ban members']]],
   ['Everything', [['ADMIN', 'Administrator: has every permission']]],
 ];
 export const CHANNEL_PERMS = ['VIEW', 'SEND', 'ATTACH', 'REACT', 'THREADS', 'POLLS', 'MENTION_EVERYONE', 'MANAGE_MESSAGES', 'CONNECT', 'SPEAK', 'VIDEO', 'MANAGE_CHANNELS', 'MANAGE_ROLES'];

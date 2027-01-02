@@ -35,7 +35,7 @@ async function person(name, at) {
   return page;
 }
 
-const manage = async (p, tab) => { await p.getByRole('button', { name: /^Run / }).click(); await p.getByRole('tab', { name: tab, exact: true }).click(); };
+const manage = async (p, tab) => { await p.getByRole('button', { name: /^Server administration/ }).click(); await p.getByRole('tab', { name: tab, exact: true }).click(); };
 const community = async (p, tab) => { await p.locator('.guild-name').click(); await p.getByRole('menuitem', { name: 'Community settings' }).click(); await p.getByRole('tab', { name: tab, exact: true }).click(); };
 const item = (p, name, role = 'menuitem') => p.getByRole(role, { name, exact: true });
 const entries = (p, where = '.menus > .menu') => p.locator(`${where} > .menu-entry > button`).allTextContents();
@@ -66,14 +66,19 @@ try {
   await item(ada, 'Roles').click();
   await item(ada, 'Anglers', 'menuitemcheckbox').click();
   await ada.locator('[role=menuitemcheckbox][aria-checked=true]', { hasText: 'Anglers' }).waitFor(); // the menu stays and shows it
-  await item(ada, 'Permissions').hover();
-  const give = item(ada, 'Kick members', 'menuitemcheckbox');
-  await give.click();
-  await ada.locator('[role=menuitemcheckbox][aria-checked=true]', { hasText: 'Kick members' }).waitFor();
-  assert.ok(await ada.locator('[role=menuitemcheckbox]', { hasText: 'Send messages' }).isDisabled(), 'what a role allows is not taken away here');
-  await shot(ada, 'menu-permissions');
+  await item(ada, 'Permissions…').click();
+  const permission = (name) => top(ada).locator('.perm', { hasText: name });
+  await permission('Kick members').click();
+  await permission('Kick members').getByText('given to Ben Okafor alone').waitFor();
+  await permission('Send messages').getByText('from everyone’s role').waitFor();
+  assert.ok(await permission('Send messages').locator('input').isDisabled(), 'what a role allows is not taken away here');
+  await shot(ada, 'permissions');
+  await top(ada).getByRole('button', { name: 'Save', exact: true }).click();
+  await ada.locator('dialog').waitFor({ state: 'detached' });
+  await member(ada, 'Ben Okafor').click({ button: 'right' });
   await item(ada, 'Moderation').hover();
-  await item(ada, 'Ban from White Rabbit').waitFor();
+  await item(ada, 'Kick').waitFor();
+  assert.ok(!(await ada.locator('.menu .menu .menu-entry').allTextContents()).some((x) => x.includes('White Rabbit')), 'the server has no place in this menu');
   await shot(ada, 'menu-moderation');
   for (const name of ['Time out', 'Kick', 'Ban']) assert.ok(!(await entries(ada)).includes(name), name);
   assert.ok((await entries(ada)).includes('Block'));
@@ -100,7 +105,7 @@ try {
   await ben.keyboard.type('hello'); await ben.keyboard.press('Enter');
   await ben.locator('.msg .mention, .log .mention').first().click({ button: 'right' });
   await ben.getByLabel('Message @Ada Moreau').waitFor();
-  assert.ok((await entries(ben)).every((x) => !['Moderation', 'Roles', 'Permissions'].includes(x)), 'nothing that Ben may not do');
+  assert.ok((await entries(ben)).every((x) => !['Moderation', 'Roles', 'Permissions…'].includes(x)), 'nothing that Ben may not do');
   await ben.keyboard.press('Escape');
   await ada.locator('.log .avatar').last().click({ button: 'right' });
   await ada.getByLabel('Message @Ben Okafor').waitFor();

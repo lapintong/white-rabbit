@@ -2,7 +2,7 @@
 import { LANGUAGES, heard, tr } from './i18n.js';
 import { VERSION } from './version.js';
 import { api, attempt, channelName, desktop, findChannel, fixedLanguage, go, others, prefs, server, set, setPrefs, signOut, signedOut, state, toast, update, upload, written } from './store.js';
-import { Avatar, Dialog, Field, Form, Icon, IconButton, Toggle, closeModal, confirm, copy, html, initials, openModal, percent, pickFile, pickImage, useEffect, useRef, useState, when, onPhone, openMenu } from './ui.js';
+import { Avatar, Dialog, Field, Form, Icon, IconButton, Toggle, closeModal, Scope, confirm, copy, html, initials, openModal, percent, pickFile, pickImage, useEffect, useRef, useState, when, onPhone, openMenu } from './ui.js';
 import { VideoTab } from './camera.js';
 import { applyInput, canListen, chooseKey, isPreparing, stopChoosing, watchLevel } from './mic.js';
 import { applyOutput, call, currentTake, deleteTake, finishTake, isTesting, listening, playTake, recordTake, recorded, restartMic, stopTest, testMic } from './voice.js';
@@ -10,7 +10,7 @@ import { changeNumber, deleteAccount, replaceKeys } from './crypto.js';
 import { LONGEST, SOUNDS, setOwn, setWanted, tryOut } from './sounds.js';
 import { CHANNEL_PERMS, P, PERM_GROUPS, isPlace, permLabel, topOrder } from './perms.js';
 import { level } from './staff.js';
-import { ForumsTab, LimitsTab } from './communities.js';
+import { CopiedRoles, ForumsTab, LimitsTab } from './communities.js';
 import { ShortcutsTab } from './shortcuts.js';
 import { AppUpdate } from './updates.js';
 import { pickLogo } from './logo.js';
@@ -22,7 +22,7 @@ const inviteBase = () => (onlyHere(server) && state.config.address) || server;
 export const inviteLink = (code) => `${inviteBase()}/invite/${code}`;
 
 /** The settings pages. A section with unsaved text stays in the page while another one is shown, and Save covers them all. */
-export function Tabs({ title, tabs, huge, first, note }) {
+export function Tabs({ title, tabs, huge, first, note, scope, cls }) {
   const list = tabs.filter(Boolean), [at, setAt] = useState(first ?? list[0][0]), [kept, setKept] = useState([]), [busy, setBusy] = useState(false), box = useRef();
   const here = Math.max(0, list.findIndex((t) => t[0] === at)), current = list[here][0], section = (name) => box.current.querySelector(`[data-section="${name}"]`);
   const show = (name) => {
@@ -47,7 +47,7 @@ export function Tabs({ title, tabs, huge, first, note }) {
     } finally { setBusy(false); }
   };
   const arrow = (by, side, label) => { const to = list[here + by]?.[0]; return html`<button type="button" class=${`step ${side}`} disabled=${!to} aria-label=${to ? `${label}: ${tr(to)}` : label} title=${to && tr(to)} onClick=${() => show(to)}><${Icon} name="down" size=${20} /><span>${to && tr(to)}</span></button>`; };
-  return html`<${Dialog} title=${title} wide huge=${huge}><div class="settings" ref=${box}>
+  return html`<${Dialog} title=${title} wide huge=${huge} cls=${cls}>${scope}<div class="settings" ref=${box}>
     <div class="tabs" role="tablist">${list.map(([name, , n]) => html`<button type="button" role="tab" aria-selected=${name === current} onClick=${() => show(name)}>${tr(name)}${n > 0 && html` <span class="badge">${n}</span>`}</button>`)}</div>
     <div class="tab-main">${list.length > 1 && html`<div class="steps">${arrow(-1, 'back', tr('Previous section'))}<h3>${onPhone() ? html`<button type="button" class="section-pick" aria-haspopup="menu" onClick=${(e) => openMenu(e, list.map(([name, , n]) => [tr(name), () => show(name), { check: name === current, side: n > 0 ? n : undefined }]))}>${tr(current)}<${Icon} name="down" size=${18} /></button>` : tr(current)}</h3>${arrow(1, 'next', tr('Next section'))}</div>`}
       ${list.filter(([name]) => name === current || kept.includes(name)).map(([name, Body]) => html`<div class="tab-body" role="tabpanel" key=${name} data-section=${name} hidden=${name !== current}><${Body} /></div>`)}</div></div>
@@ -300,7 +300,7 @@ export const UserSettings = () => html`<${Tabs} title="Settings" note=${tr`App v
 /* ---------- community settings ---------- */
 
 /** Older servers refuse permissions that came after them. */
-const knows = (k) => k !== 'POLLS' || state.info?.api >= 5;
+export const knows = (k) => state.info?.api >= ({ POLLS: 5, MOVE: 8 }[k] ?? 0);
 function Permissions({ value, onChange, holder, keys }) {
   return PERM_GROUPS.map(([name, list]) => html`<h3>${tr(name)}</h3>${list.filter(([k]) => (!keys || keys.includes(k)) && knows(k)).map(([k, label]) => html`<${Toggle} label=${tr(label)} checked=${!!(value & P[k])} disabled=${!(holder & P[k])} onChange=${(on) => onChange(on ? value | P[k] : value & ~P[k])} />`)}`);
 }
@@ -310,7 +310,8 @@ function RolesTab({ g }) {
   const save = (patch) => attempt(api('PATCH', `${url}/${id}`, patch));
   const move = (r, by) => { const ids = movable.map((x) => x.id), i = ids.indexOf(r.id); ids.splice(i, 1); ids.splice(i + by, 0, r.id); attempt(api('PUT', `/guilds/${g.id}/role-order`, { ids })); };
   if (!role) {
-    return html`<p>People get the permissions of every role they have. Higher roles can manage lower ones.</p>
+    return html`<p>Roles exist only in communities. People get the permissions of every role they have, and higher roles can manage lower ones.</p>
+      ${g.copiedRoles && html`<div class="copied-note"><span>Two kinds of roles came from the server's ranks with version 1.1.0. Decide what becomes of them.</span><button type="button" class="btn quiet" onClick=${() => openModal(CopiedRoles, { id: g.id })}>Decide</button></div>`}
       <ul class="plain-list">${g.roles.map((r, i) => html`<li key=${r.id}><i class="swatch" style=${{ background: r.color || 'var(--faint)' }}></i><button type="button" class="row-btn" onClick=${() => setId(r.id)}>${r.id === g.id ? tr('everyone') : r.name}<small>${r.id === g.id ? tr('all members') : tr`${g.members.filter((m) => m.roles.includes(r.id)).length} members`}</small></button>
         ${r.id !== g.id && r.position < g.top && html`<${IconButton} icon="up" size=${16} label=${tr`Move ${r.name} up`} disabled=${i === 0 || g.roles[i - 1].position >= g.top} onClick=${() => move(r, -1)} /><${IconButton} icon="arrowdown" size=${16} label=${tr`Move ${r.name} down`} disabled=${i >= movable.length - 1} onClick=${() => move(r, 1)} />`}</li>`)}</ul>
       <footer><button type="button" class="btn" onClick=${async () => { const r = await attempt(api('POST', url, { name: tr('New role') })); if (r) setId(r.id); }}>Create role</button></footer>`;
@@ -371,7 +372,7 @@ export function GuildSettings({ id }) {
   if (gone) return null;
   const can = (p) => g.perms & p, tab = (T) => () => html`<${T} g=${state.guilds.get(id)} />`;
   const [tabs] = useState(() => [canName(g) && ['Overview', tab(OverviewTab)], can(P.MANAGE_ROLES) && ['Roles', tab(RolesTab)], can(P.MANAGE_EMOJI) && ['Emoji', tab(EmojiTab)], can(P.MANAGE_GUILD) && state.info?.api >= 7 && ['Forum', tab(ForumsTab)], can(P.MANAGE_GUILD) && state.info?.api >= 7 && ['Limits', tab(LimitsTab)], can(P.MANAGE_GUILD) && ['Invites', tab(InvitesTab)], can(P.BAN) && ['Bans', tab(BansTab)], can(P.MANAGE_GUILD) && ['Audit log', tab(AuditTab)]]);
-  return html`<${Tabs} title=${g.name} tabs=${tabs} />`;
+  return html`<${Tabs} title="Community settings" cls="has-scope" scope=${html`<${Scope} g=${g}>Everything here counts in this community only.<//>`} tabs=${tabs} />`;
 }
 
 /* ---------- channel settings ---------- */
