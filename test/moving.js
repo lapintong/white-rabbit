@@ -9,8 +9,10 @@ await run('moving', async ({ say, first, person, api, shot, pick }) => {
   const role = async (name, perms) => { const r = await api(ada, 'POST', `/guilds/${guild}/roles`, { name }); if (perms) await api(ada, 'PATCH', `/guilds/${guild}/roles/${r.id}`, { perms }); return r.id; };
   const MOVE = 1048576, guide = await role('Guide', MOVE), idOf = (p) => p.evaluate(async () => (await import('/js/store.js')).state.me.id), [adaId, benId, chiId] = [await idOf(ada), await idOf(ben), await idOf(chi)];
   await api(ada, 'PUT', `/channels/${secret}/overwrites/${guild}`, { allow: 0, deny: await ada.evaluate(async () => (await import('/js/perms.js')).P.CONNECT) });
+  // A condition that loads a module first, which waitForFunction can't wait for.
+  const until = async (p, fn, arg) => { for (let i = 0; i < 80; i++) { if (await p.evaluate(fn, arg)) return; await p.waitForTimeout(100); } throw new Error(`Nothing came of ${fn}`); };
   const join = (p, id) => p.evaluate(async (c) => (await import('/js/voice.js')).join(c), id);
-  const where = (p) => p.evaluate(async () => (await import('/js/voice.js')).call.channelId), at = (p, id) => p.waitForFunction(async (c) => { const { call } = await import('/js/voice.js'); return call.channelId === c && !call.joining; }, id);
+  const where = (p) => p.evaluate(async () => (await import('/js/voice.js')).call.channelId), at = (p, id) => until(p, async (c) => { const { call } = await import('/js/voice.js'); return call.channelId === c && !call.joining; }, id);
   const move = (p, userId, channelId) => p.evaluate(async ([g, u, c]) => (await import('/js/store.js')).api('POST', `/guilds/${g}/move`, { userId: u, channelId: c }).then(() => 'moved', (e) => e.message), [guild, userId, channelId]);
   const inside = (p, channel, name) => p.locator('.channels li', { has: p.locator('.chan', { hasText: channel }) }).last().locator('.in-voice button', { hasText: name });
   await ben.evaluate(async () => { window.heard = []; (await import('/js/store.js')).on('sound', (k) => window.heard.push(k)); });
@@ -26,8 +28,8 @@ await run('moving', async ({ say, first, person, api, shot, pick }) => {
   await ben.keyboard.press('Escape');
 
   say('dragging someone, who hears and reads it, keeps the microphone as it was and stops the camera');
-  await ben.evaluate(async () => { const v = await import('/js/voice.js'); v.toggleMute(); await v.toggleCam(); });
-  await ben.waitForFunction(async () => !!(await import('/js/voice.js')).call.cam);
+  await ben.evaluate(async () => { const v = await import('/js/voice.js'); v.toggleMute(); await v.toggleCam((await import('/js/camera.js')).startCam); });
+  await until(ben, async () => !!(await import('/js/voice.js')).call.cam);
   await ben.evaluate(() => { window.heard.length = 0; });
   await inside(ada, 'Cellar', 'Ben Okafor').dragTo(ada.locator('.chan', { hasText: 'Garden' }));
   await at(ben, garden);
@@ -38,7 +40,7 @@ await run('moving', async ({ say, first, person, api, shot, pick }) => {
 
   say('the menu does the same, for people with the same role or a lower one');
   for (const u of [benId, chiId]) await api(ada, 'PATCH', `/guilds/${guild}/members/${u}`, { roles: [guide] });
-  await ben.waitForFunction(async ([g, m]) => (await import('/js/store.js')).state.guilds.get(g).perms & m, [guild, MOVE]);
+  await until(ben, async ([g, m]) => (await import('/js/store.js')).state.guilds.get(g).perms & m, [guild, MOVE]);
   await inside(ben, 'Cellar', 'Chi Tran').click({ button: 'right' });
   await pick(ben, 'Move to').click();
   assert.equal(await pick(ben, 'Secret').count(), 0, 'not where one may not go');
