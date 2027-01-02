@@ -11,6 +11,8 @@ const [people = 300, rate = 40, seconds = 8] = process.argv.slice(2).map(Number)
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'white-rabbit-bench-'));
 const server = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', fileURLToPath(new URL('../server/index.js', import.meta.url))],
   { env: { ...process.env, PORT: '0', HOST: '127.0.0.1', DATA_DIR: dir, RATE_LIMITS: 'off', STUN_PORT: '0', REGISTRATION: 'open' }, stdio: ['ignore', 'pipe', 'inherit'] });
+// Stop the server too when a step below fails, otherwise it stays running on its own.
+process.on('exit', () => server.kill());
 const setup = await new Promise((r) => { let out = ''; server.stdout.on('data', (d) => { out += d; const m = /http:\/\/localhost:\d+\/owner\/\S+/.exec(out); if (m) r(m[0]); }); });
 const base = new URL(setup).origin.replace('localhost', '127.0.0.1');
 const api = async (method, url, token, body) => { const r = await fetch(`${base}/api${url}`, { method, headers: { authorization: `Bearer ${token}` }, body: body && JSON.stringify(body) }), data = await r.json(); if (!r.ok) throw new Error(`${url}: ${data.error}`); return data; };
@@ -39,7 +41,7 @@ await Promise.all(users.map((u) => new Promise((done) => {
   ws.on('message', (m) => {
     received++;
     const s = m.subarray(0, 400).toString();
-    if (s.startsWith('{"t":"ready"')) { text ??= JSON.parse(m).d.guilds[0].channels.find((c) => c.type === 'text').id; done(); }
+    if (s.startsWith('{"t":"ready"')) { text ??= JSON.parse(m).d.guilds.find((g) => g.id === guild).channels.find((c) => c.type === 'text').id; done(); }
     const mark = /mark(\d+)-/.exec(m.toString('latin1', 0, 1200));
     if (mark && s.includes('message.create')) arrivals.push(performance.now() - sentAt.get(mark[1]));
   });
