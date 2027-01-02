@@ -163,6 +163,7 @@ function General() {
     <${Field} label="Newcomers" hint="Until then they can't send files, invite people or write to strangers. The server's assistants and managers can trust someone sooner.">${pick([[0, tr('No limits')], [1, tr('Limited for 1 hour')], [24, tr('Limited for 1 day')], [168, tr('Limited for 1 week')], [720, tr('Limited for 30 days')]], o.newcomerHours, (v) => put({ newcomerHours: Number(v) }))}<//>
     <${Field} label="Language for everyone" hint="With one language set, nobody can choose another in their own settings.">${pick([['choice', tr('Each person chooses')], ...Object.entries(LANGUAGES)], o.language ?? 'choice', (language) => put({ language }))}<//>
     <${Field} label="Largest file for members" hint="Server managers can send up to 2 GB. You have no limit. A community can have a lower one.">${pick([...new Set([10, 25, 50, 100, 250, 500, o.maxUploadMb])].sort((a, b) => a - b).map((v) => [v, tr`${v} MB`]), o.maxUploadMb, (v) => put({ maxUploadMb: Number(v) }))}<//>
+    ${o.linkPreviews !== undefined && html`<${Toggle} label="Link previews" hint="When someone posts a link in a channel, this server fetches the page's title and picture. It then sees that link, but keeps no record of it, and the site sees this server's address. Never in direct messages." checked=${o.linkPreviews} onChange=${(linkPreviews) => put({ linkPreviews })} />`}
     ${state.info?.api >= 6 && html`<${Autostart} />`}`;
 }
 function Streaming() {

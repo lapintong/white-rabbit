@@ -2116,6 +2116,11 @@ export const words = {
   'Server managers can send up to 2 GB. You have no limit. A community can have a lower one.': "Les responsables du serveur peuvent envoyer jusqu'à 2 Go. Vous n'avez pas de limite. Une communauté peut en avoir une plus basse.",
   'For the people who run this server. It gives no rights inside communities.': 'Pour les personnes qui gèrent ce serveur. Cela ne donne aucun droit dans les communautés.',
   'Server managers can update the server': 'Les responsables du serveur peuvent le mettre à jour',
+  'Picture': 'Image',
+  'Link previews': 'Aperçus des liens',
+  "When someone posts a link in a channel, this server fetches the page's title and picture. It then sees that link, but keeps no record of it, and the site sees this server's address. Never in direct messages.": "Quand quelqu'un publie un lien dans un salon, ce serveur récupère le titre et l'image de la page. Il voit alors ce lien, mais n'en garde aucune trace, et le site voit l'adresse de ce serveur. Jamais dans les messages privés.",
+  'Previews for links I post': 'Aperçus des liens que je publie',
+  "The server fetches the page's title and picture, so it sees the link. Nothing else of your message is readable to it. Never in direct messages.": "Le serveur récupère le titre et l'image de la page, il voit donc le lien. Il ne peut rien lire d'autre de votre message. Jamais dans les messages privés.",
 };
 
 /** Texts that arrive in English from the server or from the desktop app. */
@@ -2648,4 +2653,7 @@ export const sent = {
   // 1.1.1
   'Choose another role to merge into.': 'Choisissez un autre rôle pour la fusion.',
   'merged a role into': 'a fusionné un rôle avec',
+  'Direct messages have no link previews.': 'Les messages privés n’ont pas d’aperçus de liens.',
+  'Up to 3 web addresses can have a preview.': 'Trois adresses web au plus peuvent avoir un aperçu.',
+  'link previews to {0}': 'aperçus des liens : {0}',
 };

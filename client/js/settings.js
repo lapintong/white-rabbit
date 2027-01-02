@@ -10,6 +10,7 @@ import { changeNumber, deleteAccount, replaceKeys } from './crypto.js';
 import { LONGEST, SOUNDS, setOwn, setWanted, tryOut } from './sounds.js';
 import { CHANNEL_PERMS, P, PERM_GROUPS, isPlace, permLabel, topOrder } from './perms.js';
 import { level } from './staff.js';
+import { canPreview } from './previews.js';
 import { CopiedRoles, ForumsTab, LimitsTab } from './communities.js';
 import { ShortcutsTab } from './shortcuts.js';
 import { AppUpdate } from './updates.js';
@@ -283,6 +284,7 @@ function AppTab() {
   return html`<${AppUpdate} /><button type="button" class="link" onClick=${() => openModal(WhatsNew)}>What's new in version ${VERSION}</button><${Field} label="Theme"><select value=${prefs.theme} onChange=${(e) => setPrefs({ theme: e.target.value })}><option value="dark">Dark</option><option value="light">Light</option><option value="auto">Same as this device</option></select><//>
     <button type="button" class="btn quiet" onClick=${style}>Change the look</button>
     <${Toggle} label="Compact messages" hint="Hides pictures next to messages." checked=${prefs.compact} onChange=${(v) => setPrefs({ compact: v })} />
+    ${canPreview() && html`<${Toggle} label="Previews for links I post" hint="The server fetches the page's title and picture, so it sees the link. Nothing else of your message is readable to it. Never in direct messages." checked=${prefs.previews !== false} onChange=${(previews) => setPrefs({ previews })} />`}
     ${desktop?.closing && html`<${ClosingCross} />`}${desktop?.autostart && html`<${StartWithComputer} />`}
     <${Toggle} label="Desktop notifications" hint=${allowed ? tr('For mentions and direct messages. Turn them off in your browser.') : tr('For mentions and direct messages.')} checked=${allowed} disabled=${allowed || !('Notification' in window)}
       onChange=${async () => { if ((await Notification.requestPermission()) !== 'granted') toast(tr('Your browser is blocking notifications. Allow them in the site settings.'), true); update(); }} />`;

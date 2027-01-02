@@ -16,6 +16,14 @@ function Spoiler({ children }) {
 const link = (url, label) => h('a', { href: url, target: '_blank', rel: 'noopener noreferrer', title: url }, label);
 export const customEmoji = (name, id, big) => h('img', { class: `emoji ${big ? 'big' : ''}`, src: `/files/${id}`, alt: `:${name}:`, title: `:${name}:` });
 
+/** An address without the punctuation that follows it in a sentence. */
+const bare = (url) => { const tail = /[.,;:!?'")\]]*$/.exec(url)[0]; return tail && !(tail.includes(')') && url.includes('(')) ? url.slice(0, -tail.length) : url; };
+/** The links that a text shows, in order. Those in code or behind a spoiler don't count. */
+export function linksIn(text) {
+  const inside = (part) => [...part.matchAll(INLINE)].flatMap(([, , , , bold, under, strike, , it1, it2, , , , , , , , labelUrl, url]) => (labelUrl ? [labelUrl] : url ? [bare(url)] : inside(bold || under || strike || it1 || it2 || '')));
+  return text.split(CODE).flatMap((part, i) => (i % 2 ? [] : inside(part)));
+}
+
 function inline(text, ctx) {
   const out = [];
   let last = 0;
@@ -43,8 +51,7 @@ function inline(text, ctx) {
     else if (every) out.push(ctx.everyone ? h('span', { class: 'mention me' }, every) : every);
     else if (label) out.push(link(labelUrl, label));
     else if (url) {
-      const tail = /[.,;:!?'")\]]*$/.exec(url)[0];
-      const clean = tail && !(tail.includes(')') && url.includes('(')) ? url.slice(0, -tail.length) : url;
+      const clean = bare(url);
       out.push(link(clean, clean), url.slice(clean.length));
     } else out.push(all);
   }
@@ -72,12 +79,13 @@ function blocks(text, ctx) {
   return out;
 }
 
+const CODE = /```(?:[\w+#-]*\n)?([\s\S]+?)```/;
 const ONLY_EMOJI = /^(?:\s*(?:\p{RGI_Emoji}|<:\w+:[\w\-]+>)){1,12}\s*$/v;
 
 export function Markdown({ text, guild, everyone }) {
   if (ONLY_EMOJI.test(text)) return h('div', { class: 'md jumbo' }, inline(text, { guild, big: true }));
   // Odd parts are code blocks.
-  const parts = text.split(/```(?:[\w+#-]*\n)?([\s\S]+?)```/);
+  const parts = text.split(CODE);
   return h('div', { class: 'md' }, parts.map((part, i) => (i % 2 ? h('pre', null, h('code', null, part.replace(/\n$/, ''))) : part.trim() && blocks(part.replace(/^\n|\n$/g, ''), { guild, everyone }))));
 }
 

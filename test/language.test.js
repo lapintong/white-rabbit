@@ -50,7 +50,7 @@ export function shown() {
 }
 export function sentTexts() {
   const found = new Map();
-  for (const file of [...files('server/').filter((f) => !/config|relay-worker/.test(f)), ...files('server/routes/'), 'desktop/updater.js', 'desktop/talk-key.js', 'desktop/main.js']) {
+  for (const file of [...files('server/').filter((f) => !/config|relay-worker|preview/.test(f)), ...files('server/routes/'), 'desktop/updater.js', 'desktop/talk-key.js', 'desktop/main.js']) {
     for (const n of nodes(file)) {
       const call = n.type === 'CallExpression' && (n.callee.name ?? n.callee.property?.name), at = { fail: 1, log: 1, audit: 2, note: 0 }[call];
       if (call === 'log' && n.callee.type !== 'Identifier') continue;

@@ -389,7 +389,7 @@ async function openOne(m, isReply) {
     }
   }
   const event = content?.event && cleanEvent(content.event);
-  return { ...m, locked, ...(event && { event }), ...(typeof content?.title === 'string' && { title: content.title.slice(0, 120) }), ...(content?.poll && { ask: cleanPoll(content.poll) }), content: event ? [event.title, event.about].filter(Boolean).join('\n') : typeof content?.body === 'string' ? content.body : '', attachments: Array.isArray(content?.files) ? content.files : [] };
+  return { ...m, locked, ...(event && { event }), ...(typeof content?.title === 'string' && { title: content.title.slice(0, 120) }), ...(content?.poll && { ask: cleanPoll(content.poll) }), content: event ? [event.title, event.about].filter(Boolean).join('\n') : typeof content?.body === 'string' ? content.body : '', attachments: Array.isArray(content?.files) ? content.files : [], previews: content?.previews };
 }
 export async function open(m) {
   const out = await openOne(m);

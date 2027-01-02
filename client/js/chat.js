@@ -13,6 +13,7 @@ import { ReportDialog } from './staff.js';
 import { DmFace } from './dms.js';
 import { lookIn } from './look.js';
 import { LookCard } from './lookpanel.js';
+import { Previews, withPreviews } from './previews.js';
 import { PendingPoll, PollCard, canPoll, draftPoll, dropPoll, forServer, inMessage, writePoll } from './poll.js';
 
 const base = (m) => `/channels/${m.channelId}/messages/${m.id}`;
@@ -119,7 +120,7 @@ function Editor({ m, g }) {
     const content = encode(ref.current.value, g, emojiBySlug).trim();
     if (content === m.content) return set({ editing: null });
     if (!content && !m.attachments.length && !m.ask) return askRemove(null, m);
-    try { await api('PATCH', base(m), { sealed: await seal(findChannel(m.channelId), 'message', { body: content, edits: m.id, ...(m.ask && { poll: m.ask }), ...(m.attachments.length && { files: m.attachments }), ...(m.replyTo && { replyTo: m.replyTo.id }) }) }); set({ editing: null }); } catch (e) { report(e); }
+    try { await api('PATCH', base(m), { sealed: await seal(findChannel(m.channelId), 'message', { body: content, ...(await withPreviews(findChannel(m.channelId), content, m.previews)), edits: m.id, ...(m.ask && { poll: m.ask }), ...(m.attachments.length && { files: m.attachments }), ...(m.replyTo && { replyTo: m.replyTo.id }) }) }); set({ editing: null }); } catch (e) { report(e); }
   };
   return html`<div class="editor"><textarea ref=${ref} aria-label="Edit message" maxlength="4000" defaultValue=${decode(m.content, g)} onInput=${(e) => grow(e.target)}
     onKeyDown=${(e) => { if (e.key === 'Escape') { e.stopPropagation(); set({ editing: null }); } else if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); save(); } }}></textarea>
@@ -155,6 +156,7 @@ export class Message extends Component {
         ${m.locked ? html`<p class="locked"><${Icon} name="lock" size=${14} /> ${tr(LOCKED[m.locked])}</p>` : editing ? html`<${Editor} m=${m} g=${g} />` : m.content && lookIn(m.content) ? html`<${LookCard} look=${lookIn(m.content)} />` : m.content && html`<${Markdown} text=${m.content} guild=${g} everyone=${m.everyone} />`}
         ${m.ask && !m.locked && html`<${PollCard} m=${m} c=${c} readonly=${readonly} />`}
         ${m.edited && !editing && html`<small class="edited" title=${fullTime(m.edited)}>edited</small>`}
+        ${!editing && html`<${Previews} m=${m} />`}
         ${m.attachments.length > 0 && html`<div class="attachments">${m.attachments.map((f) => html`<${Attachment} key=${f.id} file=${f} />`)}</div>`}
         ${m.thread && html`<button type="button" class="thread-link" onClick=${() => go(c.guildId, m.thread.id)}><${Icon} name="thread" size=${16} /> ${m.thread.name}</button>`}
         <${Reactions} m=${m} g=${g} readonly=${readonly} />
@@ -275,7 +277,7 @@ function Composer({ c, g }) {
     setBusy(true);
     try {
       const sent = await Promise.all(files.map((f) => f.done)), replyTo = state.replies.get(c.id)?.id, body = encode(text, g, emojiBySlug).trim();
-      const sealed = await seal(c, 'message', { body, ...inMessage(poll), ...(sent.length && { files: sent }), ...(replyTo && { replyTo }) });
+      const sealed = await seal(c, 'message', { body, ...(await withPreviews(c, body)), ...inMessage(poll), ...(sent.length && { files: sent }), ...(replyTo && { replyTo }) });
       await api('POST', `/channels/${c.id}/messages`, { sealed, attachments: sent.map((f) => f.id), replyTo, mentions: mentionsIn(body), ...forServer(poll) });
       if (poll) dropPoll(c.id);
       // Keep anything typed while the message was on its way.

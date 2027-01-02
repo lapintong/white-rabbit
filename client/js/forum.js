@@ -10,6 +10,7 @@ import { Markdown, decode, encode, said } from './md.js';
 import { MembersButton, SideMembers, memberMenu, openProfile, standingIn } from './members.js';
 import { LookCard } from './lookpanel.js';
 import { lookIn } from './look.js';
+import { Previews, withPreviews } from './previews.js';
 import { PendingPoll, PollCard, canPoll, draftPoll, dropPoll, forServer, inMessage, writePoll } from './poll.js';
 import { P, forumCan, standing } from './perms.js';
 import { ReportDialog, level } from './staff.js';
@@ -241,7 +242,7 @@ function Board({ c, g, now, place }) {
   const [writing, setWriting] = useState(false), b = now.boards.find((x) => x.id === place.board), start = b?.topicsHere && may(c, 'topics') && (!b.staffOnly || may(c, 'moderate')), draft = `${c.id}/new/${place.board}`;
   if (!b) return null;
   const send = async ({ body, title, files, poll }) => {
-    const m = await api('POST', `/channels/${c.id}/topics`, { board: b.id, sealed: await seal(c, 'message', { title, body, ...inMessage(poll), ...attached(files) }), attachments: files.map((f) => f.id), mentions: mentionsIn(body), ...forServer(poll) });
+    const m = await api('POST', `/channels/${c.id}/topics`, { board: b.id, sealed: await seal(c, 'message', { title, body, ...(await withPreviews(c, body)), ...inMessage(poll), ...attached(files) }), attachments: files.map((f) => f.id), mentions: mentionsIn(body), ...forServer(poll) });
     here(c, `t${m.id}`);
   };
   const topics = now.shown.map((id) => now.list.find((m) => m.id === id)).filter(Boolean), kids = inside(now.boards, b.id), topic = kindOf(now.setup, 'topic');
@@ -271,7 +272,7 @@ function Post({ c, g, m, first, n, count, fresh, target, locked, onReply, word }
   const speak = may(c, 'replies') && (!locked || staff), url = `/channels/${c.id}/messages/${m.id}`, look = m.content && lookIn(m.content), starts = m.id === m.topicId;
   if (relation(m.author.id) === 'blocked' && !shown) return html`<li class="post" data-id=${m.id}><p class="hidden"><button type="button" class="link" onClick=${() => setShown(true)}>Post from someone you blocked. Show it</button></p></li>`;
   const save = async ({ body, title, files }) => {
-    await api('PATCH', url, { sealed: await seal(c, 'message', { ...(starts && { title }), body, edits: m.id, ...(m.ask && { poll: m.ask }), ...(!starts && { topic: m.topicId }), ...attached(files), ...(m.replyTo && { replyTo: m.replyTo.id }) }) });
+    await api('PATCH', url, { sealed: await seal(c, 'message', { ...(starts && { title }), body, ...(await withPreviews(c, body, m.previews)), edits: m.id, ...(m.ask && { poll: m.ask }), ...(!starts && { topic: m.topicId }), ...attached(files), ...(m.replyTo && { replyTo: m.replyTo.id }) }) });
     setEditing(false);
   };
   const canDelete = starts ? staff || (mine && !locked && first.topic.replies === 0) : mine ? !locked || staff : staff;
@@ -291,6 +292,7 @@ function Post({ c, g, m, first, n, count, fresh, target, locked, onReply, word }
       : editing ? html`<${Writer} c=${c} g=${g} title=${starts ? m.title ?? '' : undefined} text=${decode(m.content, g)} files=${m.attachments} poll=${m.ask} label="Edit post" action="Save" send=${save} cancel=${() => setEditing(false)} focus />`
         : look ? html`<${LookCard} look=${look} />` : m.content && html`<${Markdown} text=${m.content} guild=${g} everyone=${m.everyone} />`}
       ${m.ask && !m.locked && html`<${PollCard} m=${m} c=${c} />`}
+      ${!editing && html`<${Previews} m=${m} />`}
       ${!editing && m.attachments.length > 0 && html`<div class="attachments">${m.attachments.map((f) => html`<${Attachment} key=${f.id} file=${f} />`)}</div>`}
       <${Reactions} m=${m} g=${g} readonly=${!(c.perms & P.REACT)} />
       ${!editing && html`<footer>${speak && html`<button type="button" class="quiet-btn" onClick=${() => onReply(m)}><${Icon} name="quote" size=${15} /> Quote</button>`}
@@ -317,7 +319,7 @@ function Topic({ c, g, now, place }) {
   const t = first.topic, b = now.boards.find((x) => x.id === t.board), staff = may(c, 'moderate'), speak = may(c, 'replies') && (!t.locked || staff), to = (n) => here(c, `t${first.id}-${n}`);
   const change = (patch, said) => attempt(api('PATCH', `/channels/${c.id}/topics/${first.id}`, patch).then(() => toast(said)));
   const send = async ({ body, files, poll }) => {
-    const replyTo = reply?.id, m = await api('POST', `/channels/${c.id}/messages`, { topic: first.id, sealed: await seal(c, 'message', { topic: first.id, body, ...inMessage(poll), ...attached(files), ...(replyTo && { replyTo }) }), attachments: files.map((f) => f.id), replyTo, mentions: mentionsIn(body), ...forServer(poll) });
+    const replyTo = reply?.id, m = await api('POST', `/channels/${c.id}/messages`, { topic: first.id, sealed: await seal(c, 'message', { topic: first.id, body, ...(await withPreviews(c, body)), ...inMessage(poll), ...attached(files), ...(replyTo && { replyTo }) }), attachments: files.map((f) => f.id), replyTo, mentions: mentionsIn(body), ...forServer(poll) });
     setReply(null);
     here(c, `t${first.id}-p${m.id}`);
   };
