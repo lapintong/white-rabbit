@@ -8,7 +8,7 @@ import { LANGUAGES, choose, heard, language, localize, setLanguage, texts, tr } 
 const root = new URL('../', import.meta.url), read = (file) => fs.readFileSync(new URL(file, root), 'utf8');
 const files = (dir) => fs.readdirSync(new URL(dir, root)).filter((f) => f.endsWith('.js')).map((f) => `${dir}${f}`);
 /** Lists of names and explanations at the top of a file, which are translated where they are shown. */
-const LISTS = { ui: ['STATUS_LABEL'], actions: ['ACTIONS'], shortcuts: ['PROBLEMS'], camera: ['THEMES', 'SIZES', 'RATES'], chat: ['LOCKED'], look: ['TEMPLATES', 'FONT_NOTE'], lookpanel: ['NAMES'], mic: ['BUTTONS'], perms: ['PERM_GROUPS'], settings: ['FORUM_LABELS', 'CALENDAR_LABELS'], share: ['RATES'],
+const LISTS = { ui: ['STATUS_LABEL'], actions: ['ACTIONS'], shortcuts: ['PROBLEMS'], deck: ['NAMES', 'DIALS'], camera: ['THEMES', 'SIZES', 'RATES'], chat: ['LOCKED'], look: ['TEMPLATES', 'FONT_NOTE'], lookpanel: ['NAMES'], mic: ['BUTTONS'], perms: ['PERM_GROUPS'], settings: ['FORUM_LABELS', 'CALENDAR_LABELS'], share: ['RATES'],
   sounds: ['SOUNDS'], soundboard: ['STARTERS'], communities: ['FORUM_RULES', 'STANDING_NEEDED'], members: ['STANDING'], staff: ['RANK', 'REASONS', 'STANDING', 'CADDY_TROUBLE', 'STEPS'], updates: ['STEPS', 'HOW'] };
 /** Texts that reach a list or tr() in a way that the code doesn't show, and names that stay the same. */
 const MORE = ['Profile', 'Voice', 'Video', 'Sounds', 'App', 'Account', 'Overview', 'Roles', 'Emoji', 'Invites', 'Bans', 'Audit log', 'Permissions', 'Requests', 'Reports', 'People', 'Address', 'Server check', 'General', 'Streaming', 'Network', 'Updates', 'Forum', 'Limits',
@@ -41,7 +41,7 @@ export function shown() {
       if (n.type === 'VariableDeclarator' && lists.includes(n.id.name)) for (const x of walk(n.init)) if (x.type === 'Literal' && typeof x.value === 'string' && !SAME.test(x.value) && /[A-Za-z]{2}/.test(x.value)) add(x.value);
     }
   }
-  for (const file of ['desktop/main.js', 'desktop/tray.js', 'desktop/textmenu.js']) for (const n of nodes(file)) {
+  for (const file of ['desktop/main.js', 'desktop/tray.js', 'desktop/textmenu.js', 'desktop/deck.js']) for (const n of nodes(file)) {
     if (n.type === 'TaggedTemplateExpression' && n.tag.name === 'tr') found.set(pattern(n.quasi.quasis), file);
     if (n.type === 'CallExpression' && n.callee.name === 'tr') for (const text of options(n.arguments[0])) if (!found.has(text)) found.set(text, file);
   }

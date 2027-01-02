@@ -1,13 +1,14 @@
 // What can be done without the mouse. The keyboard shortcuts, the icon beside the clock and the Stream Deck all use this one list.
 import { attempt, channel, desktop, findChannel, go, guild, prefs, set, setPrefs, state, togglePeople } from './store.js';
 import { closeModal, openModal } from './ui.js';
-import { call, join, leave, restartMic, stopScreen, toggleDeaf, toggleMute } from './voice.js';
+import { applyOutput, call, join, leave, restartMic, stopScreen, toggleDeaf, toggleMute } from './voice.js';
 import { accelerator, allBound, keyOf } from './keys.js';
 import { CameraDialog, camButton } from './camera.js';
+import { applyInput } from './mic.js';
 import { ShareDialog } from './share.js';
 import { UserSettings } from './settings.js';
 import { startSearch } from './chat.js';
-import { Soundboard, boardSound, boardSounds, stopSound } from './soundboard.js';
+import { Soundboard, boardSound, boardSounds, setBoardVolume, stopSound } from './soundboard.js';
 import { sortedDms } from './dms.js';
 import { P, isPlace, topOrder } from './perms.js';
 
@@ -29,6 +30,15 @@ function neighbourChannel(by) {
   go(g?.id ?? null, list[i < 0 ? (by > 0 ? 0 : list.length - 1) : (i + by + list.length) % list.length].id);
 }
 
+const between = (v, top) => Math.round(Math.max(0, Math.min(top, v)) * 100) / 100;
+/** The volumes that keys and dials change: what it is now, its highest value, and how to set it. */
+export const VOLUMES = {
+  mic: [() => prefs.micVolume, 2, (v) => { setPrefs({ micVolume: v }); applyInput(); }],
+  sound: [() => prefs.output, 2, (v) => { setPrefs({ output: v }); applyOutput(); }],
+  board: [() => prefs.board, 1, (v) => setBoardVolume(v)],
+};
+export const turn = (which, by) => { const [now, top, change] = VOLUMES[which]; change(between(now() + by, top)); };
+
 /** id: [group, name, icon, what it does, whether it works right now, whether it is on]. */
 export const ACTIONS = {
   mute: ['In a call', 'Microphone on or off', 'mic', toggleMute, ready, () => call.mute],
@@ -38,6 +48,10 @@ export const ACTIONS = {
   cam: ['In a call', 'Camera on or off', 'cam', (far) => { if (far && !call.cam && prefs.cam.preview) desktop.come(); if (!shows(CameraDialog)) camButton(); }, () => inCall() && state.config.camera, () => !!call.cam],
   screen: ['In a call', 'Share your screen or stop', 'screen', (far) => (call.screen ? stopScreen() : pane(() => ShareDialog)(far)), () => inCall() && state.config.screen, () => !!call.screen],
   noise: ['In a call', 'Noise reduction on or off', 'audiolines', () => { setPrefs({ noise: !prefs.noise }); restartMic(); }, ready, () => prefs.noise],
+  louder: ['In a call', 'White Rabbit louder', 'volume', () => turn('sound', 0.1), ready],
+  softer: ['In a call', 'White Rabbit quieter', 'minus', () => turn('sound', -0.1), ready],
+  miclouder: ['In a call', 'Microphone louder', 'plus', () => turn('mic', 0.1), ready],
+  micsofter: ['In a call', 'Microphone quieter', 'minus', () => turn('mic', -0.1), ready],
   board: ['Soundboard', 'Open the soundboard', 'music', pane(() => Soundboard), ready],
   stop: ['Soundboard', 'Stop the sound', 'x', stopSound, ready],
   open: ['Getting around', 'Open White Rabbit', 'expand', () => desktop?.come(), () => !!desktop],
@@ -71,7 +85,7 @@ export function pressed(e) {
   const key = keyOf(e), b = key && allBound(prefs.keys).find((x) => x.key === key);
   if (!b || !canDo(b.id)) return false;
   e.preventDefault();
-  if (!e.repeat || b.id === 'up' || b.id === 'down') act(b.id, { far: false });
+  if (!e.repeat || ['up', 'down', 'louder', 'softer', 'miclouder', 'micsofter'].includes(b.id)) act(b.id, { far: false });
   return true;
 }
 let asked = '';

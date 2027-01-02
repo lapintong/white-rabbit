@@ -12,6 +12,7 @@ import { canUpdate, tidy, updateApp } from './updater.js';
 import { closing, comeBack, drawTray, keepOpen, lightTray, makeTray, readClosing, setClosing } from './tray.js';
 import { registerKeys } from './shortcuts.js';
 import { textEntries } from './textmenu.js';
+import { deckDo, deckSaved, deckTurn, startDeck } from './deck.js';
 import { askWatch, closeWatch, isWatch, hushWatch, isWatchView, leaveWatch, placeWatch, watchFocused } from './watch.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -21,6 +22,8 @@ const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true } }]);
 if (process.env.WHITE_RABBIT_DATA) app.setPath('userData', process.env.WHITE_RABBIT_DATA);
 if (!app.requestSingleInstanceLock()) app.quit();
+// The spell checker downloads word lists from Google as soon as a session exists, even when it is off. Without a language there is nothing to download.
+app.on('session-created', (s) => { s.setSpellCheckerLanguages([]); s.setSpellCheckerEnabled(false); });
 
 let win = null, setup = null, active = null; // the window, the view for adding a server, and the address of the server on screen
 const servers = []; // { address, view, report, status }
@@ -40,13 +43,14 @@ const originFor = (address) => `app://${new URL(address).host.replace(':', '--')
 
 /* ---------- window and views ---------- */
 
-const save = () => fs.writeFileSync(settingsFile(), JSON.stringify({ servers: servers.map((s) => s.address), active, pins, look, closing: closing() }));
+const save = () => fs.writeFileSync(settingsFile(), JSON.stringify({ servers: servers.map((s) => s.address), active, pins, look, closing: closing(), deck: deckSaved() }));
 function load() {
   let saved = {};
   try { saved = JSON.parse(fs.readFileSync(settingsFile(), 'utf8')); } catch { /* the first start */ }
   pins = saved.pins ?? {};
   look = saved.look ?? null;
   readClosing(saved.closing);
+  startDeck(works, saved.deck);
   for (const text of saved.servers ?? [saved.server]) {
     try { const address = checkAddress(text); if (!find(address)) servers.push({ address, view: null, report: null }); } catch { /* not an address */ }
   }
@@ -68,7 +72,7 @@ function addView(url, server) {
   view.setBackgroundColor('#11201f');
   win.contentView.addChildView(view);
   view.webContents.on('page-title-updated', () => title());
-  for (const gone of ['did-navigate', 'destroyed', 'render-process-gone']) view.webContents.on(gone, () => { forget(view.webContents); lightTray(view, false); leaveWatch(view); const s = servers.find((x) => x.view === view); if (s) s.status = null; });
+  for (const gone of ['did-navigate', 'destroyed', 'render-process-gone']) view.webContents.on(gone, () => { forget(view.webContents); lightTray(view, false); leaveWatch(view); const s = servers.find((x) => x.view === view); if (s) s.status = null; deckTurn(); });
   view.webContents.on('context-menu', (_, at) => { const entries = textEntries(at); if (entries) Menu.buildFromTemplate(entries).popup({ window: win, frame: at.frame ?? undefined }); });
   view.webContents.setAudioMuted(quiet);
   view.webContents.loadURL(url);
@@ -96,6 +100,7 @@ function show(address) {
   shown().webContents.focus();
   title();
   tell();
+  deckTurn();
 }
 function open() {
   const room = screen.getPrimaryDisplay().workAreaSize; // a small screen gets a window that fits on it
@@ -141,7 +146,6 @@ async function add(text) {
     const address = checkAddress(text);
     // Asked in a session that is thrown away, because the real one would remember a refusal.
     const trial = session.fromPartition(`trial-${++trials}`), info = (from) => from.fetch(`${address}/api/info`, { credentials: 'omit' });
-    trial.setSpellCheckerEnabled(false);
     const res = await info(trial).catch(async (x) => {
       if (!/CERT/.test(x.message)) throw new Error("Can't reach that server.");
       if (pins[new URL(address).hostname] === await fingerprintOf(address) || await comparePin(address)) return info(session.defaultSession);
@@ -275,7 +279,9 @@ ipcMain.on('status', (e, status) => {
   if (!s.status && quiet) toPage(s, { type: 'quiet', on: true }); // it has just started
   s.status = { mute: status.mute === true, deaf: status.deaf === true, call: status.call === true, name: String(status.name ?? '').slice(0, 200) };
   drawTray();
+  deckTurn();
 });
+ipcMain.handle('deck', (e, action, value) => (from(e) ? deckDo(e.sender, action, value) : null));
 ipcMain.on('quiet', (e, on) => { if (from(e)) setQuiet(on === true); });
 ipcMain.on('come', (e) => { const s = from(e); if (s && win) { comeBack(win); if (s.address !== active || setup) show(s.address); } });
 /** The keys that work while another program is in front. Resolves to the actions whose keys are taken. */
@@ -339,7 +345,8 @@ function menu() {
       { role: 'togglefullscreen', label: tr('Full screen') }] },
   ]));
 }
-const works = { open: bring, act, now };
+/** What the icon beside the clock and the Stream Deck use. */
+const works = { open: bring, act, now, save, page: () => used()?.view?.webContents ?? null, pages: () => servers.map((s) => s.view?.webContents).filter((c) => c && !c.isDestroyed()) };
 /** The person's own choice, or else the system's language. What a SuperAdmin sets for a server only counts in that server's view. */
 const speak = async () => { if (await setLanguage(choose(look?.lang, app.getPreferredSystemLanguages())) && app.isReady()) { menu(); makeTray(works); } };
 
@@ -348,7 +355,6 @@ app.whenReady().then(async () => {
   await speak();
   tidy();
   refreshAutostart();
-  session.defaultSession.setSpellCheckerEnabled(false); // it would download word lists from Google
   trustPins();
   protocol.handle('app', serve);
   const allowed = new Set(['media', 'notifications', 'clipboard-sanitized-write', 'fullscreen', 'display-capture', 'speaker-selection', 'persistent-storage']);

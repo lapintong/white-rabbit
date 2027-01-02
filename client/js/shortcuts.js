@@ -1,9 +1,11 @@
 // The settings page for keyboard shortcuts.
 import { tr } from './i18n.js';
 import { desktop, prefs, setPrefs, toast } from './store.js';
-import { Icon, IconButton, confirm, html, useEffect, useLayoutEffect, useState } from './ui.js';
+import { Icon, IconButton, confirm, html, openModal, useEffect, useLayoutEffect, useState } from './ui.js';
 import { ACTIONS, pauseKeys, refused, soundActions } from './actions.js';
 import { loadSounds } from './soundboard.js';
+import { deck } from './deck.js';
+import { DeckDialog } from './deckpage.js';
 import { allBound, bound, DEFAULTS, keyOf, parts, problem } from './keys.js';
 
 const PROBLEMS = { taken: 'The app or your system already uses these keys for something else.', plain: 'Add Ctrl, Alt or Cmd, so that it stays apart from typing. F1 to F24 work alone.' };
@@ -58,6 +60,7 @@ export function ShortcutsTab() {
   const shown = [...groups].map(([group, list]) => [group, list.filter(([, , name]) => name.toLowerCase().includes(wanted))]).filter(([, list]) => list.length);
   const changed = Object.entries(prefs.keys).some(([id, v]) => (v.key ?? DEFAULTS[id]?.key ?? '') !== (DEFAULTS[id]?.key ?? '') || (v.everywhere ?? !!DEFAULTS[id]?.everywhere) !== !!DEFAULTS[id]?.everywhere);
   return html`<p class="muted">${desktop ? tr('Click the keys of an action to change them. The switch makes them work while another program is in front, such as a game. Only these keys are registered with your system, so White Rabbit never sees what else you type.') : tr('Click the keys of an action to change them. In a browser they work while this tab is in front. In the desktop app they can work everywhere.')}</p>
+    ${deck.found && html`<div class="deck-offer"><span><b>Stream Deck</b><small>${deck.on ? tr('Connected. Choose what each key and dial does.') : tr('Put these actions on its keys and dials, with their names and levels.')}</small></span><button type="button" class="btn" onClick=${() => openModal(DeckDialog)}>${deck.on ? tr('Set up') : tr('Send to Stream Deck')}</button></div>`}
     <div class="shortcut-tools"><input type="search" placeholder="Search actions" aria-label="Search actions" value=${q} onInput=${(e) => setQ(e.target.value)} /><button type="button" class="btn quiet" disabled=${!changed} onClick=${() => confirm({ title: tr('Reset all shortcuts?'), text: tr('Every action gets back the keys it had at first.'), action: tr('Reset'), onYes: () => { setPrefs({ keys: {} }); toast(tr('Shortcuts reset')); } })}>Reset all</button></div>
     ${shown.map(([group, list]) => html`<h3>${tr(group)}</h3><ul class="shortcuts">${list.map((x) => row(...x))}</ul>`)}
     ${!shown.length && html`<p class="muted">No action has that name.</p>`}`;

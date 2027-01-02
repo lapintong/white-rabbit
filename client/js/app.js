@@ -13,6 +13,7 @@ import { WatchPane, placeWatch, takeWatch } from './watch.js';
 import { Stage } from './stage.js';
 import { join, leave, takeQuiet } from './voice.js';
 import { act, pressed, tellState } from './actions.js';
+import { takeDeck, drawDeck } from './deck.js';
 import { listenToCall, ringing, sound } from './sounds.js';
 import { said } from './md.js';
 import { showWhatsNew } from './whatsnew.js';
@@ -158,6 +159,7 @@ desktop?.listen((d) => {
   else if (d.type === 'hangup') leave();
   else if (d.type === 'quiet') takeQuiet(d.on === true);
   else if (d.type === 'act') act(d.id, d);
+  else if (d.type?.startsWith('deck')) takeDeck(d);
   else if (d.type === 'look') takeLook(d.look);
   else if (d.type === 'order') takeOrder(d.guilds);
   else if (d.type === 'update') set({ updating: d.state });
@@ -177,6 +179,7 @@ onUpdate(() => {
   document.documentElement.toggleAttribute('data-trouble', state.phase === 'ready' && state.staff?.reach?.state === 'failed');
   report();
   tellState();
+  drawDeck();
 });
 
 /* ---------- notifications ---------- */

@@ -21,6 +21,8 @@
       "talk-key.js",
       "shortcuts.js",
       "textmenu.js",
+      "deck.js",
+      "deck.streamDeckPlugin",
       "watch.js",
       "tray.js",
       "tray*.png",

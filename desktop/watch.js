@@ -20,7 +20,6 @@ function outside(url) {
 
 function prepare() {
   const s = store();
-  s.setSpellCheckerEnabled(false);
   s.setPermissionRequestHandler((_, permission, done) => done(ALLOWED.includes(permission)));
   s.setPermissionCheckHandler((_, permission) => ALLOWED.includes(permission));
   s.on('will-download', (e) => e.preventDefault());

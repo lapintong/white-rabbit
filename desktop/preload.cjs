@@ -10,6 +10,7 @@ if (server) {
     canUpdate: process.argv.includes('--can-update'), updateApp: (token) => ipcRenderer.invoke('update', token), autostart: (on) => ipcRenderer.invoke('autostart', on),
     closing: (choice) => ipcRenderer.invoke('closing', choice), speaking: (on) => ipcRenderer.send('speaking', on),
     quiet: (on) => ipcRenderer.send('quiet', on), status: (now) => ipcRenderer.send('status', now), shortcuts: (list) => ipcRenderer.invoke('shortcuts', list), come: () => ipcRenderer.send('come'),
+    deck: (action, value) => ipcRenderer.invoke('deck', action, value),
     listen: (fn) => { ipcRenderer.on('event', (_, d) => fn(d)); },
   });
 } else if (location.host === 'setup') {

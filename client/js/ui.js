@@ -2,6 +2,7 @@
 import { decimal, language, locale, localize, tr } from './i18n.js';
 import { html as build, h, useEffect, useLayoutEffect, useMemo, useRef, useState } from '../vendor/preact.js';
 import icons from '../vendor/icons.js';
+export { icons };
 import { attempt, desktop, prefs, server, set, state, toast, update, upload } from './store.js';
 import { Rabbit } from './art.js';
 
