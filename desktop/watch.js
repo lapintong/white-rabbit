@@ -43,6 +43,8 @@ export function placeWatch(shown) {
   }
   view.setVisible(visible);
 }
+let hushed = false;
+export const hushWatch = (on) => { hushed = on; view?.webContents.setAudioMuted(on); };
 export const isWatchView = (v) => v === view;
 export const watchFocused = () => (view?.getVisible() && view.webContents.isFocused() ? view.webContents : null);
 
@@ -59,6 +61,7 @@ function open(window, by, shown) {
   view = new WebContentsView({ webPreferences: { session: store(), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false, disableHtmlFullscreenWindowResize: true } });
   const c = view.webContents, mine = view;
   view.setBackgroundColor('#ffffff');
+  c.setAudioMuted(hushed);
   view.setVisible(false);
   c.setWebRTCIPHandlingPolicy('default_public_interface_only'); // doesn't show the site the addresses inside the home network
   const stay = (e) => { if (e.isMainFrame !== false && !belongs(e.url)) { e.preventDefault(); outside(e.url); } };

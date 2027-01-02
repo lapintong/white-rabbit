@@ -5,7 +5,7 @@ import { audioContext, openMic, recordMic } from './mic.js';
 import { SCALES, adjust, screenBitrate, steady } from './steady.js';
 import { P } from './perms.js';
 import { notify } from './ui.js';
-import { desktop, emit, findChannel, getToken, go, on, prefs, sendLive, server, setPrefs, state, toast, update } from './store.js';
+import { desktop, emit, findChannel, getToken, go, on, prefs, sendLive, server, set, setPrefs, state, toast, update } from './store.js';
 
 const LIMIT = 8; // each person uploads once per listener, so larger calls strain home connections
 export const call = {
@@ -44,10 +44,10 @@ setInterval(() => {
   }
   if (changed) { lamp(); update(); }
 }, 100);
-/** The icon of the desktop app beside the clock turns green while someone in the call speaks. */
+/** The icon of the desktop app beside the clock turns green while the others can hear this person's own voice. */
 let lit = false;
 function lamp() {
-  const on = [...call.speaking].some((id) => !id.endsWith('|board'));
+  const on = call.speaking.has(state.me?.id) && maySpeak();
   if (on !== lit) { lit = on; desktop?.speaking?.(on); }
 }
 
@@ -146,14 +146,22 @@ function announce() {
 export function toggleMute() {
   if (call.channelId && !mic) return toast(call.problem ?? tr('No microphone.'), true);
   call.mute = !call.mute;
-  if (!call.mute) call.deaf = false;
+  if (call.deaf) call.mutedBefore = call.mute; // the microphone can be open while the sound stays off
   announce();
 }
+/** Switching the sound off closes the microphone too. Both come back together. */
 export function toggleDeaf() {
+  if (state.quiet && call.deaf) return desktop.quiet(false); // it was switched off for the whole app, and comes back for all of it
   if (!call.deaf) call.mutedBefore = call.mute;
   call.deaf = !call.deaf;
   call.mute = call.deaf || call.mutedBefore;
   announce();
+}
+/** The sound of the whole desktop app was switched off or on: every server, Watch2Gether, ringing and notifications. */
+export function takeQuiet(on) {
+  state.quiet = false;
+  if (call.deaf !== on) toggleDeaf();
+  set({ quiet: on });
 }
 async function toggleVideo(kind, open) {
   if (call[kind]) {
@@ -231,7 +239,7 @@ export async function shareScreen(options) {
   if (options.mic && !mic) await restartMic();
   // Without the microphone it stays off after the stream too, so nobody is heard when they don't expect it.
   call.mute = !options.mic || !mic;
-  if (!call.mute) call.deaf = false;
+  if (call.deaf) call.mutedBefore = call.mute;
   announce();
   for (const [id, p] of peers) offerDirect(p, id);
   return true;

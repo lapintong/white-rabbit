@@ -2,13 +2,14 @@
 import { LANGUAGES, heard, setLanguage, tr } from './i18n.js';
 import * as e2e from './crypto.js';
 import { clean, cleanSound } from './clean.js';
+import { checkedKeys } from './keys.js';
 import { TEMPLATES, cleanLook, wear, wearForum } from './look.js';
 
 export const state = {
   phase: 'loading', info: null, me: null, config: null, connected: false,
   guilds: new Map(), dms: new Map(), users: new Map(), relationships: [], voice: new Map(),
   chats: new Map(), typing: new Map(), drafts: new Map(), replies: new Map(),
-  guildId: null, channelId: null, at: '', panel: 'members', styling: false, watch: null, drawer: false, search: null, editing: null,
+  guildId: null, channelId: null, at: '', panel: 'members', styling: false, quiet: false, watch: null, drawer: false, search: null, editing: null,
   modals: [], menu: null, toasts: [], invite: null, owner: null, arriving: false, staff: null, notices: [], ring: null, restart: null, servers: [], shown: true, update: null, updating: null,
 };
 
@@ -31,10 +32,11 @@ export const set = (patch) => { Object.assign(state, patch); update(); };
 const PREFS = { theme: 'dark', look: TEMPLATES[0], looks: [], wallpaper: false, forumLook: null, forumWallpaper: false, forumAuthor: 'side', people: true, watchAgreed: false, compact: false, sounds: true, muted: [], lastChannel: {}, railOrder: [], mic: '', speaker: '', camera: '', noise: true, denoise: true, noiseCut: 0.5, nearOnly: false, echo: true, agc: true, micVolume: 1, output: 1, inputMode: 'voice', autoSense: true, sense: -50, talkKey: { code: 'ControlLeft', name: 'Left Ctrl' }, talkDelay: 200, talkAnywhere: true,
   lang: 'auto', volumes: {}, streams: {}, board: 0.6, soundVolumes: {}, ownSounds: {}, silent: [], hushed: [], remind: 15,
   cam: { height: 720, fps: 30, background: 'none', mirror: true, preview: true }, camOwn: [],
-  share: { mic: true, sound: true, height: 1080, fps: 60, style: 'motion', hardware: true } };
+  share: { mic: true, sound: true, height: 1080, fps: 60, style: 'motion', hardware: true }, keys: {} };
 export const prefs = { ...PREFS, ...JSON.parse(localStorage.getItem('prefs') ?? '{}') };
 const checked = (looks) => (Array.isArray(looks) ? looks : []).flatMap((x) => { try { return [cleanLook(x)]; } catch { return []; } });
 prefs.looks = checked(prefs.looks);
+prefs.keys = checkedKeys(prefs.keys);
 prefs.look = checked([prefs.look])[0] ?? TEMPLATES[0];
 prefs.forumLook = checked([prefs.forumLook])[0] ?? null;
 /** The members stand beside every page while there is room. In a narrow window they lie over it, so they only come when asked for. */
@@ -54,7 +56,7 @@ export const peopleOver = () => narrow.matches && (state.panel !== null || !!sta
 export const fixedLanguage = () => { const l = (state.config ?? state.info)?.language; return l in LANGUAGES ? l : null; };
 export const followLanguage = () => setLanguage(fixedLanguage() ?? prefs.lang).then((changed) => { if (changed) update(); });
 /** The parts of the look that the desktop app keeps the same on every server. */
-const LOOK = ['theme', 'look', 'looks', 'lang', 'forumLook', 'forumAuthor', 'seenNotes'];
+const LOOK = ['theme', 'look', 'looks', 'lang', 'forumLook', 'forumAuthor', 'seenNotes', 'keys'];
 let telling;
 export function setPrefs(patch, { quiet = false } = {}) {
   Object.assign(prefs, patch);
@@ -68,7 +70,7 @@ export function setPrefs(patch, { quiet = false } = {}) {
 export function takeLook(x) {
   if (!x || LOOK.every((k) => JSON.stringify(x[k]) === JSON.stringify(prefs[k]))) return;
   setPrefs({ theme: ['dark', 'light', 'auto'].includes(x.theme) ? x.theme : prefs.theme, look: checked([x.look])[0] ?? prefs.look, looks: checked(x.looks), lang: x.lang ?? prefs.lang,
-    forumLook: checked([x.forumLook])[0] ?? null, forumAuthor: x.forumAuthor === 'top' ? 'top' : 'side', seenNotes: x.seenNotes ?? prefs.seenNotes }, { quiet: true });
+    forumLook: checked([x.forumLook])[0] ?? null, forumAuthor: x.forumAuthor === 'top' ? 'top' : 'side', seenNotes: x.seenNotes ?? prefs.seenNotes, keys: checkedKeys(x.keys) }, { quiet: true });
 }
 const wallpapers = { wallpaper: null, forumWallpaper: null }; // the addresses of a person's own background pictures, while the app is open
 export const setWallpaper = (url, which = 'wallpaper') => { if (wallpapers[which]) URL.revokeObjectURL(wallpapers[which]); wallpapers[which] = url; };

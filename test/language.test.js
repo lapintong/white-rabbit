@@ -8,14 +8,14 @@ import { LANGUAGES, choose, heard, language, localize, setLanguage, texts, tr } 
 const root = new URL('../', import.meta.url), read = (file) => fs.readFileSync(new URL(file, root), 'utf8');
 const files = (dir) => fs.readdirSync(new URL(dir, root)).filter((f) => f.endsWith('.js')).map((f) => `${dir}${f}`);
 /** Lists of names and explanations at the top of a file, which are translated where they are shown. */
-const LISTS = { ui: ['STATUS_LABEL'], camera: ['THEMES', 'SIZES', 'RATES'], chat: ['LOCKED'], look: ['TEMPLATES', 'FONT_NOTE'], lookpanel: ['NAMES'], mic: ['BUTTONS'], perms: ['PERM_GROUPS'], settings: ['FORUM_LABELS', 'CALENDAR_LABELS'], share: ['RATES'],
+const LISTS = { ui: ['STATUS_LABEL'], actions: ['ACTIONS'], shortcuts: ['PROBLEMS'], camera: ['THEMES', 'SIZES', 'RATES'], chat: ['LOCKED'], look: ['TEMPLATES', 'FONT_NOTE'], lookpanel: ['NAMES'], mic: ['BUTTONS'], perms: ['PERM_GROUPS'], settings: ['FORUM_LABELS', 'CALENDAR_LABELS'], share: ['RATES'],
   sounds: ['SOUNDS'], soundboard: ['STARTERS'], communities: ['FORUM_RULES', 'STANDING_NEEDED'], members: ['STANDING'], staff: ['RANK', 'REASONS', 'STANDING', 'CADDY_TROUBLE', 'STEPS'], updates: ['STEPS', 'HOW'] };
 /** Texts that reach a list or tr() in a way that the code doesn't show, and names that stay the same. */
 const MORE = ['Profile', 'Voice', 'Video', 'Sounds', 'App', 'Account', 'Overview', 'Roles', 'Emoji', 'Invites', 'Bans', 'Audit log', 'Permissions', 'Requests', 'Reports', 'People', 'Address', 'Server check', 'General', 'Streaming', 'Network', 'Updates', 'Forum', 'Limits',
   'Pseudonym', 'Username', 'Rank', 'State', 'Invited by', 'Approved by', 'Account created', 'Approved', 'People invited', 'Communities', 'Ban reason', 'When', 'By', 'Action', 'Person', 'Detail', 'Community',
-  'All', 'Online', 'Blocked', 'light', 'dark', 'Made by you', 'Your microphone and sound', 'Streams', 'Space', 'Left Ctrl', 'Right Ctrl', 'Left Alt', 'Right Alt', 'Left Shift', 'Right Shift', 'Left Win', 'Right Win', 'Left Cmd', 'Right Cmd',
+  'All', 'Online', 'Blocked', 'light', 'dark', 'Made by you', 'Your microphone and sound', 'Streams', 'Space', 'Left Ctrl', 'Right Ctrl', 'Left Alt', 'Right Alt', 'Left Shift', 'Right Shift', 'Left Win', 'Right Win', 'Left Cmd', 'Right Cmd', 'Shift', 'Delete', 'Insert', 'PageUp', 'PageDown', 'End', 'Enter', 'Backspace', 'Home', 'Shortcuts',
   ...JSON.parse(read('client/vendor/emoji.json')).map(([group]) => group)];
-const SAME = /^[A-Z_]+$|^(480|720|1080)p$|^git |^docker |^[a-z-]+$|^#|^var\(|Mono$|Next$|^(Figtree|Rubik|Nunito|Onest|Oxanium|Texturina|VT323|Sofia Sans Condensed|Shantell Sans|Tahoma|Diablo IV|Elite Dangerous|DCS World|Grand Theft Auto VI)$/;
+const SAME = /^[A-Z_]+$|^\.[a-z]|^(480|720|1080)p$|^git |^docker |^[a-z-]+$|^#|^var\(|Mono$|Next$|^(Figtree|Rubik|Nunito|Onest|Oxanium|Texturina|VT323|Sofia Sans Condensed|Shantell Sans|Tahoma|Diablo IV|Elite Dangerous|DCS World|Grand Theft Auto VI)$/;
 
 function* walk(node) {
   if (Array.isArray(node)) { for (const n of node) yield* walk(n); return; }

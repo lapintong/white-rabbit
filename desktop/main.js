@@ -9,8 +9,9 @@ import { choose, heard, language, setLanguage, tr } from './client/js/i18n.js';
 import { autostart, refreshAutostart, setAutostart } from './autostart.js';
 import { forget, talkKey } from './talk-key.js';
 import { canUpdate, tidy, updateApp } from './updater.js';
-import { closing, comeBack, keepOpen, lightTray, makeTray, readClosing, setClosing } from './tray.js';
-import { askWatch, closeWatch, isWatch, isWatchView, leaveWatch, placeWatch, watchFocused } from './watch.js';
+import { closing, comeBack, drawTray, keepOpen, lightTray, makeTray, readClosing, setClosing } from './tray.js';
+import { registerKeys } from './shortcuts.js';
+import { askWatch, closeWatch, isWatch, hushWatch, isWatchView, leaveWatch, placeWatch, watchFocused } from './watch.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const clientDir = path.join(here, 'client');
@@ -21,7 +22,8 @@ if (process.env.WHITE_RABBIT_DATA) app.setPath('userData', process.env.WHITE_RAB
 if (!app.requestSingleInstanceLock()) app.quit();
 
 let win = null, setup = null, active = null; // the window, the view for adding a server, and the address of the server on screen
-const servers = []; // { address, view, report }
+const servers = []; // { address, view, report, status }
+let quiet = false; // whether the sound of the whole app is off
 let trials = 0, look = null, pins = {}; // host → fingerprint of a certificate that the person compared and accepted
 
 /** Only encrypted servers, except on this same computer. */
@@ -65,7 +67,8 @@ function addView(url, server) {
   view.setBackgroundColor('#11201f');
   win.contentView.addChildView(view);
   view.webContents.on('page-title-updated', () => title());
-  for (const gone of ['did-navigate', 'destroyed', 'render-process-gone']) view.webContents.on(gone, () => { forget(view.webContents); lightTray(view, false); leaveWatch(view); });
+  for (const gone of ['did-navigate', 'destroyed', 'render-process-gone']) view.webContents.on(gone, () => { forget(view.webContents); lightTray(view, false); leaveWatch(view); const s = servers.find((x) => x.view === view); if (s) s.status = null; });
+  view.webContents.setAudioMuted(quiet);
   view.webContents.loadURL(url);
   return view;
 }
@@ -102,7 +105,7 @@ function open() {
   for (const end of ['query-session-end', 'session-end']) win.on(end, () => app.quit()); // Windows is shutting down
   win.on('closed', () => {
     win = null;
-    for (const s of servers) { removeView(s.view); Object.assign(s, { view: null, report: null }); }
+    for (const s of servers) { removeView(s.view); Object.assign(s, { view: null, report: null, status: null }); }
     removeView(setup);
     setup = null;
   });
@@ -246,6 +249,35 @@ ipcMain.handle('autostart', (e, on) => (from(e) ? (typeof on === 'boolean' ? set
 /** What the cross of the window does: 'quit', 'taskbar' or 'tray'. */
 ipcMain.handle('closing', (e, choice) => { if (!from(e)) return null; if (choice !== undefined) { setClosing(choice); save(); } return closing(); });
 ipcMain.on('speaking', (e, on) => { const s = from(e); if (s) lightTray(s.view, on === true); });
+/* What the keys, the icon beside the clock and the Stream Deck do. A call comes first, or else the server on screen. */
+const used = () => servers.find((s) => s.status?.call) ?? find(active);
+const toPage = (s, event) => s?.view?.webContents.send('event', event);
+/** Every sound of the app: all servers with their calls, ringing and notices, and Watch2Gether. Other programs go on. */
+function setQuiet(on) {
+  quiet = on;
+  for (const s of servers) { s.view?.webContents.setAudioMuted(on); toPage(s, { type: 'quiet', on }); }
+  hushWatch(on);
+  drawTray();
+}
+function act(id) {
+  if (id === 'open') return bring();
+  if (id === 'quiet') return setQuiet(!quiet);
+  const s = used();
+  if (id === 'mute') { const on = !s?.status?.mute; for (const o of servers) toPage(o, { type: 'act', id, on }); return; } // the next call on any server starts like this
+  toPage(s, { type: 'act', id });
+}
+const now = () => ({ mute: !!used()?.status?.mute, quiet, call: !!used()?.status?.call });
+ipcMain.on('status', (e, status) => {
+  const s = from(e);
+  if (!s || !status || typeof status !== 'object') return;
+  if (!s.status && quiet) toPage(s, { type: 'quiet', on: true }); // it has just started
+  s.status = { mute: status.mute === true, deaf: status.deaf === true, call: status.call === true, name: String(status.name ?? '').slice(0, 200) };
+  drawTray();
+});
+ipcMain.on('quiet', (e, on) => { if (from(e)) setQuiet(on === true); });
+ipcMain.on('come', (e) => { const s = from(e); if (s && win) { comeBack(win); if (s.address !== active || setup) show(s.address); } });
+/** The keys that work while another program is in front. Resolves to the actions whose keys are taken. */
+ipcMain.handle('shortcuts', (e, list) => (from(e) ? registerKeys(list, act) : []));
 ipcMain.handle('update', (e, token) => {
   const s = from(e);
   if (!s || typeof token !== 'string') return;
@@ -305,8 +337,9 @@ function menu() {
       { role: 'togglefullscreen', label: tr('Full screen') }] },
   ]));
 }
+const works = { open: bring, act, now };
 /** The person's own choice, or else the system's language. What a SuperAdmin sets for a server only counts in that server's view. */
-const speak = async () => { if (await setLanguage(choose(look?.lang, app.getPreferredSystemLanguages())) && app.isReady()) { menu(); makeTray(bring); } };
+const speak = async () => { if (await setLanguage(choose(look?.lang, app.getPreferredSystemLanguages())) && app.isReady()) { menu(); makeTray(works); } };
 
 app.whenReady().then(async () => {
   load();
@@ -327,6 +360,6 @@ app.whenReady().then(async () => {
     } catch (e) { console.error('screen share', e); done(null); }
   }, { useSystemPicker: true });
   menu();
-  makeTray(bring);
+  makeTray(works);
   open();
 });

@@ -19,6 +19,7 @@
       "main.js",
       "autostart.js",
       "talk-key.js",
+      "shortcuts.js",
       "watch.js",
       "tray.js",
       "tray*.png",

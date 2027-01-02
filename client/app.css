@@ -511,3 +511,10 @@ dialog:has(.cam) { width: min(960px, calc(100vw - 24px)); }
 .hosted .guild-icon { width: 38px; height: 38px; font-size: calc(14 * var(--u)); flex: none; } .hosted li > span.guild-icon { flex: none; } .hosted em { font-style: normal; font-size: calc(12 * var(--u)); color: var(--bad); font-weight: 600; margin-left: 6px; }
 
 .whats-new { display: grid; gap: 16px; } .whats-new h3 { margin: 0 0 6px; } .whats-new ul { padding-left: 20px; list-style: disc; display: grid; gap: 5px; } .whats-new li { line-height: 1.45; }
+
+/* ---------- keyboard shortcuts ---------- */
+.keys { display: inline-flex; gap: 4px; } kbd { font: inherit; font-size: calc(12.5 * var(--u)); font-weight: 600; min-width: 24px; padding: 2px 7px; text-align: center; background: var(--raised); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 6px; }
+.shortcut-tools { display: flex; gap: 10px; align-items: center; margin: 12px 0; } .shortcut-tools input { flex: 1; min-width: 0; }
+.shortcuts { list-style: none; margin: 0; padding: 0; } .shortcut { display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 4px 0; border-top: 1px solid var(--line); } .shortcut:first-child { border-top: 0; }
+.shortcut-icon { display: grid; place-items: center; width: 26px; flex: none; color: var(--soft); } .shortcut-name { flex: 1; min-width: 0; overflow-wrap: anywhere; } .shortcut-name small { display: block; } .shortcut-name .bad { color: var(--bad); }
+.shortcut-key { min-width: 110px; min-height: 34px; padding: 3px 8px; border-radius: var(--r); border: 1px solid transparent; background: none; color: inherit; } .shortcut-key:hover { background: var(--hover); } .shortcut-key.on { border-color: var(--accent); color: var(--accent); }

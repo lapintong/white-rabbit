@@ -1,0 +1,51 @@
+// Doing things without the mouse, in Chromium: keyboard shortcuts and their settings. Part of: npm run test:e2e
+import assert from 'node:assert/strict';
+import { run } from './harness.js';
+
+await run('controls', async ({ say, first, shot }) => {
+  say('shortcuts work from the start');
+  const { page: ada } = await first('Ada Moreau');
+  const on = (what) => ada.evaluate(async (w) => (await import('/js/voice.js')).call[w], what);
+  await ada.keyboard.press('Control+Shift+F9');
+  assert.equal(await on('mute'), true);
+  await ada.keyboard.press('Control+Shift+F10');
+  assert.deepEqual([await on('mute'), await on('deaf')], [true, true]);
+  await ada.keyboard.press('Control+Shift+F9');
+  assert.deepEqual([await on('mute'), await on('deaf')], [false, true], 'the microphone can be open while the sound is off');
+  await ada.keyboard.press('Control+Shift+F10');
+  assert.deepEqual([await on('mute'), await on('deaf')], [false, false]);
+  await ada.keyboard.press('Control+k');
+  assert.equal(await ada.evaluate(() => document.activeElement.type), 'search');
+  const channel = () => ada.evaluate(async () => (await import('/js/store.js')).state.channelId), start = await channel();
+  await ada.keyboard.press('Alt+ArrowDown');
+  assert.notEqual(await channel(), start);
+  await ada.keyboard.press('Alt+ArrowUp');
+  assert.equal(await channel(), start);
+
+  say('choosing other keys');
+  await ada.keyboard.press('Control+,');
+  await ada.getByRole('tab', { name: 'Shortcuts', exact: true }).click();
+  const keys = (name) => ada.getByRole('button', { name: `Change the keys for ${name}`, exact: true });
+  await keys('Microphone on or off').click();
+  await ada.keyboard.press('q');
+  await ada.getByText(/^Add Ctrl, Alt or Cmd/).waitFor();
+  await ada.keyboard.press('Control+c');
+  await ada.getByText(/^The app or your system already uses/).waitFor();
+  await ada.keyboard.press('Alt+m');
+  await keys('Microphone on or off').getByText('M', { exact: true }).waitFor();
+  await shot(ada, 'shortcuts');
+  await keys('Next channel').click();
+  await ada.keyboard.press('Alt+m');
+  await ada.getByText(/^They belong to “Microphone on or off”/).waitFor();
+  await ada.getByRole('button', { name: 'Use them here' }).click();
+  await keys('Microphone on or off').getByText('None').waitFor();
+  await ada.getByLabel('Search actions').fill('air horn');
+  await ada.locator('.shortcut').first().waitFor();
+  await ada.locator('.shortcut-key').first().click();
+  await ada.keyboard.press('F7');
+  assert.ok((await ada.evaluate(() => JSON.parse(localStorage.prefs).keys['sound:airhorn'] ?? localStorage.prefs)).key === 'F7');
+  await ada.getByRole('button', { name: 'Reset all' }).click();
+  await ada.getByRole('button', { name: 'Reset', exact: true }).click();
+  await ada.getByText('Shortcuts reset').waitFor();
+  assert.deepEqual(await ada.evaluate(() => JSON.parse(localStorage.prefs).keys), {});
+});

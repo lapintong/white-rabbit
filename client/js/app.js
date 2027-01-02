@@ -11,7 +11,8 @@ import { ForumPane, placeIn } from './forum.js';
 import { CalendarPane } from './calendar.js';
 import { WatchPane, placeWatch, takeWatch } from './watch.js';
 import { Stage } from './stage.js';
-import { join, leave } from './voice.js';
+import { join, leave, takeQuiet } from './voice.js';
+import { act, pressed, tellState } from './actions.js';
 import { listenToCall, ringing, sound } from './sounds.js';
 import { said } from './md.js';
 import { showWhatsNew } from './whatsnew.js';
@@ -155,6 +156,8 @@ desktop?.listen((d) => {
   if (d.type === 'servers') set({ servers: d.list, shown: d.shown });
   else if (d.type === 'go') { if (state.phase === 'ready') { go(d.guildId); set({ drawer: !!d.guildId }); } }
   else if (d.type === 'hangup') leave();
+  else if (d.type === 'quiet') takeQuiet(d.on === true);
+  else if (d.type === 'act') act(d.id, d);
   else if (d.type === 'look') takeLook(d.look);
   else if (d.type === 'order') takeOrder(d.guilds);
   else if (d.type === 'update') set({ updating: d.state });
@@ -172,6 +175,7 @@ onUpdate(() => {
   if (document.title !== t) document.title = t;
   document.documentElement.toggleAttribute('data-trouble', state.phase === 'ready' && state.staff?.reach?.state === 'failed');
   report();
+  tellState();
 });
 
 /* ---------- notifications ---------- */
@@ -222,9 +226,9 @@ on('ready', () => {
 });
 addEventListener('popstate', () => state.phase === 'ready' && route());
 addEventListener('keydown', (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key === 'k') { e.preventDefault(); document.querySelector('.search input')?.focus(); }
+  if (pressed(e)) return;
   // Typing anywhere goes to the message box.
-  else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && e.key !== ' ' && document.activeElement === document.body && !state.modals.length) document.querySelector('.composer textarea')?.focus();
+  if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && e.key !== ' ' && document.activeElement === document.body && !state.modals.length) document.querySelector('.composer textarea')?.focus();
 });
 
 wire();

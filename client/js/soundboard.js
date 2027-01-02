@@ -113,6 +113,15 @@ export async function playSound(id, from, { alone = false, part = null } = {}) {
 }
 on('call.left', stopSound);
 
+/** Every sound with its name in this person's language, for shortcuts and the Stream Deck. */
+export const boardSounds = () => [...STARTERS.map((s) => ({ ...s, name: tr(s.name) })), ...(added ?? []).map((s) => ({ ...s, url: `/files/${s.file}` }))];
+export const loadSounds = () => (added || !state.connected ? null : load());
+export async function boardSound(id) {
+  if (!added) await load();
+  const s = boardSounds().find((x) => x.id === id);
+  if (s) return playSound(s.id, s.url);
+}
+
 /* ---------- volumes, only for this person ---------- */
 
 function setBoardVolume(v) {

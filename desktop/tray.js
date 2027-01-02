@@ -24,21 +24,38 @@ export function comeBack(win) { if (win.isMinimized()) win.restore(); win.show()
 
 // tray.png has 16 points, tray@2x.png twice as many for sharp screens. Linux panels are higher and get the large one.
 const picture = (name) => nativeImage.createFromPath(path.join(here, `${name}${process.platform === 'linux' ? '-large' : ''}.png`));
-const loud = new Set(); // the views in whose call someone speaks
-let pictures = null, green = false;
-export function makeTray(open) {
+const loud = new Set(); // the views in whose call this person's own voice is being sent
+let pictures = null, shown = 'calm', listed = '';
+/** What the menu can do, from main.js: { open, act(id), now() → { mute, deaf, call } of the server in use and `quiet` for the whole app }. */
+let works = null;
+export function makeTray(own = works) {
+  works = own;
   try {
-    pictures ??= { calm: picture('tray'), green: picture('tray-green') };
-    if (!tray) { tray = new Tray(green ? pictures.green : pictures.calm); tray.on('click', open); }
-    tray.setToolTip('White Rabbit');
-    tray.setContextMenu(Menu.buildFromTemplate([{ label: tr('Open White Rabbit'), click: open }, { type: 'separator' }, { label: tr('Quit'), click: () => app.quit() }]));
+    pictures ??= { calm: picture('tray'), green: picture('tray-green'), muted: picture('tray-muted') };
+    if (!tray) { tray = new Tray(pictures[shown]); tray.on('click', works.open); }
+    listed = '';
+    drawTray();
   } catch (e) { console.error('tray', e); tray = null; }
 }
-/** Green while someone in the call speaks. */
+const line = { type: 'separator' };
+/** Shows what is muted: with ticks in the menu, with the picture, and with a line of text under the mouse. */
+export function drawTray() {
+  const now = works.now(), picture = loud.size ? 'green' : now.mute || now.quiet ? 'muted' : 'calm';
+  if (picture !== shown) { shown = picture; tray?.setImage(pictures[picture]); }
+  const text = JSON.stringify(now);
+  if (!tray || text === listed) return;
+  listed = text;
+  tray.setToolTip(['White Rabbit', now.mute && tr('Microphone muted'), now.quiet && tr('Sound muted')].filter(Boolean).join('\n'));
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: tr('Open White Rabbit'), click: works.open }, line,
+    { label: tr('Mute microphone'), type: 'checkbox', checked: now.mute, click: () => works.act('mute') },
+    { label: tr("Mute White Rabbit's sound"), type: 'checkbox', checked: now.quiet, click: () => works.act('quiet') }, line,
+    { label: tr('Leave the voice channel'), enabled: now.call, click: () => works.act('leave') }, line,
+    { label: tr('Quit'), click: () => app.quit() },
+  ]));
+}
+/** Green while the others can hear this person's own voice. */
 export function lightTray(view, on) {
   if (on) loud.add(view); else loud.delete(view);
-  if (green === loud.size > 0) return;
-  green = loud.size > 0;
-  tray?.setImage(green ? pictures.green : pictures.calm);
+  drawTray();
 }
-export const trayState = () => ({ there: !!tray, green });

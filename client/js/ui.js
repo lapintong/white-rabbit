@@ -96,7 +96,7 @@ export async function pickImage() {
 export function notify(heading, body, tag, open) {
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
   try {
-    const n = new Notification(heading, { body, tag, icon: '/icon.svg' });
+    const n = new Notification(heading, { body, tag, icon: '/icon.svg', silent: state.quiet });
     n.onclick = () => { window.focus(); desktop?.open(server); open(); n.close(); };
   } catch { /* phones only allow these from a service worker */ }
 }

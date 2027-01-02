@@ -10,10 +10,10 @@
   "scripts": {
     "start": "node server/manage.js start",
     "servers": "node server/manage.js",
-    "test": "node --disable-warning=ExperimentalWarning --test test/api.test.js test/container.test.js test/dates.test.js test/gate.test.js test/language.test.js test/look.test.js test/manage.test.js test/steady.test.js test/update.test.js",
+    "test": "node --disable-warning=ExperimentalWarning --test test/api.test.js test/container.test.js test/dates.test.js test/gate.test.js test/keys.test.js test/language.test.js test/look.test.js test/manage.test.js test/steady.test.js test/update.test.js",
     "test:desktop": "node test/desktop.js",
     "package:server": "node scripts/package-server.js",
-    "test:e2e": "node --disable-warning=ExperimentalWarning test/e2e.js && node --disable-warning=ExperimentalWarning test/forum.js && node --disable-warning=ExperimentalWarning test/polls.js && node --disable-warning=ExperimentalWarning test/calendar.js && node --disable-warning=ExperimentalWarning test/communities.js"
+    "test:e2e": "node --disable-warning=ExperimentalWarning test/e2e.js && node --disable-warning=ExperimentalWarning test/forum.js && node --disable-warning=ExperimentalWarning test/polls.js && node --disable-warning=ExperimentalWarning test/calendar.js && node --disable-warning=ExperimentalWarning test/communities.js && node --disable-warning=ExperimentalWarning test/controls.js"
   },
   "dependencies": {
     "ws": "^8.23.4"

@@ -19,8 +19,8 @@ export async function quickMessage(userId, text) {
   await api('POST', `/channels/${id}/messages`, { sealed: await seal(c, 'message', { body }), attachments: [], mentions: mentionsIn(body) });
 }
 const latest = (c) => c.lastMessageId ?? c.id;
-const sorted = () => [...state.dms.values()].sort((a, b) => (latest(b) > latest(a) ? 1 : -1));
-export const freshDms = () => sorted().filter((c) => c.mentions > 0 && !isMuted(c));
+export const sortedDms = () => [...state.dms.values()].sort((a, b) => (latest(b) > latest(a) ? 1 : -1));
+export const freshDms = () => sortedDms().filter((c) => c.mentions > 0 && !isMuted(c));
 const partner = (c) => c.type === 'dm' && others(c)[0];
 
 export const DmFace = ({ c, size, status }) => { const u = partner(c); return u ? html`<${Avatar} user=${u} size=${size} status=${status} />` : html`<span class="group-icon" style=${{ '--size': `${size}px` }}><${Icon} name="users" size=${Math.round(size / 2)} /></span>`; };
@@ -37,7 +37,7 @@ export function dmItems(c) {
 }
 
 export function HomeList() {
-  const pending = state.relationships.filter((r) => r.type === 'incoming').length, dms = sorted();
+  const pending = state.relationships.filter((r) => r.type === 'incoming').length, dms = sortedDms();
   const about = (c) => { const u = partner(c); return u ? u.customStatus : c.recipients.length === 1 ? tr('1 member') : tr`${c.recipients.length} members`; };
   return html`<ul class="channels"><li><div class=${`chan ${!state.channelId ? 'on' : ''}`}><button type="button" onClick=${() => { go(null); set({ drawer: false }); }}><${Icon} name="users" size=${18} /><span>Friends</span></button><${Badge} n=${pending} /></div></li>
     <li class="category"><div class="cat-head"><span>Direct messages</span><${IconButton} icon="plus" size=${16} label="New message" onClick=${() => openModal(NewDm)} /></div><ul>
@@ -49,7 +49,7 @@ export function HomeList() {
 
 /** Everyone that this person may write to: conversations first, then friends, then people from the same communities. */
 export function FindDm() {
-  const [q, setQ] = useState(''), open = sorted(), known = new Set(open.map((c) => partner(c)?.id));
+  const [q, setQ] = useState(''), open = sortedDms(), known = new Set(open.map((c) => partner(c)?.id));
   const people = [...state.relationships.filter((r) => r.type === 'friend').map((r) => r.user), ...[...state.guilds.values()].flatMap((g) => g.members.map((m) => m.user))]
     .filter((u) => u.id !== state.me.id && relation(u.id) !== 'blocked' && !known.has(u.id) && known.add(u.id)).map((u) => state.users.get(u.id) ?? u);
   const wanted = q.trim().toLowerCase().replace(/^@/, ''), fits = (...names) => names.join(' ').toLowerCase().includes(wanted);
