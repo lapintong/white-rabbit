@@ -2,13 +2,18 @@
 import { heard, tr } from './i18n.js';
 import { VERSION } from './version.js';
 import { api, attempt, desktop, getToken, on, set, state, toast, update } from './store.js';
-import { Dialog, Form, Icon, Toggle, closeModal, copy, html, notify, openModal, percent, useEffect, useState, when } from './ui.js';
+import { Dialog, Form, Icon, Toggle, closeModal, confirm, copy, html, notify, openModal, percent, useEffect, useState, when } from './ui.js';
 import { sound } from './sounds.js';
 import { call } from './voice.js';
 import { level } from './staff.js';
 
 const number = (v) => String(v).split('.').reduce((n, x) => n * 10_000 + Number(x), 0);
 const newer = (a, b) => number(a) > number(b);
+
+/** A small label beside a version that came out early. */
+export const PreLabel = ({ on }) => on && html`<span class="pre-label">pre-release</span>`;
+/** Whether the app and the server here, which belong together, are a pre-release. */
+export const appIsPre = () => !!state.update?.pre && state.update.app === VERSION;
 
 /* ---------- the app ---------- */
 
@@ -38,7 +43,7 @@ export function AppUpdate() {
     } catch (e) { setText(e.message); } finally { setBusy(false); }
     return undefined;
   };
-  return html`<div class="sound-row"><span>App version ${VERSION}<small role="status">${running() ? `${tr(STEPS[state.updating.step])}.` : heard(state.updating?.error) ?? (text || (desktop ? tr('Your own server is asked, nobody else. If there is a newer version, the app installs it and opens again.') : tr('Your browser gets the app from this server.')))}</small></span>
+  return html`<div class="sound-row"><span>App version ${VERSION} <${PreLabel} on=${appIsPre()} /><small role="status">${running() ? `${tr(STEPS[state.updating.step])}.` : heard(state.updating?.error) ?? (text || (desktop ? tr('Your own server is asked, nobody else. If there is a newer version, the app installs it and opens again.') : tr('Your browser gets the app from this server.')))}</small></span>
     <button type="button" class="btn quiet" disabled=${busy || running()} onClick=${go}>${busy ? tr('Checking…') : tr('Check and update')}</button></div>`;
 }
 
@@ -113,9 +118,16 @@ function Installing({ first = null }) {
       ${!done && !off && !waiting && html`<div class="setup"><progress max="1" value=${away || i?.step !== 'fetch' ? undefined : i?.part ?? 0} aria-label="Progress of the update"></progress></div>`}`}
     <footer>${waiting && !off && html`<button type="button" class="btn quiet" onClick=${() => act('DELETE')}>Call it off</button>${left() > 10 && html`<button type="button" class="btn quiet" onClick=${() => act('POST')}>Update now</button>`}`}<button type="button" class=${done ? 'btn' : 'btn quiet'} onClick=${closeModal}>Close</button></footer><//>`;
 }
+/** Releases only, or pre-releases too. One choice for the server and everyone's apps. */
+function Versions({ r, put }) {
+  const pick = (preReleases) => { if (preReleases === r.preReleases) return; if (!preReleases) return put({ preReleases }); confirm({ title: tr('Get pre-releases too?'), text: tr('They come out before they are fully tested. This server and the apps of everyone here follow them, and there is no way back to an older version. All servers in this folder share them.'), action: tr('Get pre-releases'), onYes: () => put({ preReleases }) }); };
+  const row = (on, name, hint) => html`<label class="choice"><input type="radio" name="versions" checked=${r.preReleases === on} onClick=${(e) => { if (r.preReleases !== on) e.preventDefault(); pick(on); }} /><span>${name}<small>${hint}</small></span></label>`;
+  return html`<h3 id="which-versions">Which versions?</h3><div class="kinds-of" role="radiogroup" aria-labelledby="which-versions">${row(false, tr('Releases'), tr('Finished versions only.'))}${row(true, tr('Pre-releases too'), tr('New versions early. They may still have faults. Automatic updates never install them: someone has to press the button.'))}</div>
+    ${r.pre && html`<p class="muted after">If you go back to releases, this server keeps ${r.version} until a newer release is out.</p>`}`;
+}
 const HOW = {
-  docker: ['This container was not started with the launcher that belongs to White Rabbit, so it has to be updated once by hand. In your copy of the repository, with the same variables as the first time:', 'git pull\ndocker compose up -d --build'],
-  source: ['This server runs from its source code, so it is updated by hand. Stop the server, and then run this in its folder:', 'git pull\nnpm ci\nnpm start'],
+  docker: ['This container was not started with the launcher that belongs to White Rabbit, so it has to be updated once by hand. In your copy of the repository, with the same variables as the first time:', (v) => `git fetch --tags\ngit checkout v${v}\ndocker compose up -d --build`],
+  source: ['This server runs from its source code, so it is updated by hand. Stop the server, and then run this in its folder:', (v) => `git fetch --tags\ngit checkout v${v}\nnpm ci\nnpm start`],
 };
 export function ServerUpdate() {
   const [r, setR] = useState(null), [busy, setBusy] = useState(false), owner = level() === 3;
@@ -139,13 +151,14 @@ export function ServerUpdate() {
     } catch (e) { toast(e.message, true); } finally { setBusy(false); }
     return undefined;
   };
-  const [text, commands] = HOW[r.how] ?? [], self = r.how === 'self';
-  return html`<div class="server-update"><span class="server-icon"><${Icon} name="server" size=${26} /></span><div><p class="big">Server version <b>${r.version}</b></p>
-      ${r.problem ? html`<p class="error" role="alert">${heard(r.problem)}</p>` : r.installing && !r.installing.error ? html`<p role="status">Version <b>${r.installing.version}</b> is being installed.</p>` : r.latest ? html`<p role="status">Version <b>${r.latest.server}</b> is available.</p>` : html`<p role="status">This is the newest version.${r.checked ? tr` Checked ${when(r.checked)}.` : ''}</p>`}</div>
+  const [text, run] = HOW[r.how] ?? [], commands = run?.(r.latest?.server ?? r.version), self = r.how === 'self';
+  return html`<div class="server-update"><span class="server-icon"><${Icon} name="server" size=${26} /></span><div><p class="big">Server version <b>${r.version}</b> <${PreLabel} on=${r.pre} /></p>
+      ${r.problem ? html`<p class="error" role="alert">${heard(r.problem)}</p>` : r.installing && !r.installing.error ? html`<p role="status">Version <b>${r.installing.version}</b> is being installed.</p>` : r.latest ? html`<p role="status">Version <b>${r.latest.server}</b> is available. <${PreLabel} on=${r.latest.pre} /></p>` : html`<p role="status">This is the newest version.${r.checked ? tr` Checked ${when(r.checked)}.` : ''}</p>`}</div>
       <button type="button" class="btn server-btn" disabled=${busy} onClick=${press}><${Icon} name=${self ? 'server' : 'reload'} size=${18} /> ${busy ? tr('Checking…') : self ? tr('Server Update') : tr('Check for updates')}</button></div>
     ${r.last && !r.last.ok && html`<p class="warning">The update to ${r.last.version} didn't work ${when(r.last.at)}. ${heard(r.last.error)}</p>`}
     ${self ? html`<p class="muted">This updates the server, for everyone. One press makes a backup, installs the new version and starts the server again, on all servers in this folder. Your own app has its own button, in your settings under App.</p>`
       : html`<p>${tr(text)}</p><div class="setup"><pre>${commands}</pre><button type="button" class="btn quiet" onClick=${() => copy(commands, tr('Commands copied'))}>Copy</button></div>`}
+    ${owner && r.preReleases !== undefined && html`<${Versions} r=${r} put=${put} />`}
     ${owner && html`<hr />${self && html`<${Toggle} label="Automatic updates" hint="The server looks every 10 minutes and installs a new version as soon as it is out, also while people are there. Everyone is told 5 minutes before, 1 minute before, and in the last 10 seconds." checked=${r.auto} onChange=${(autoUpdate) => put({ autoUpdate })} />`}
       ${admins}<hr /><p><button type="button" class="link" onClick=${async () => { const x = await attempt(api('DELETE', '/staff/update')); if (x) setR(x); }}>Stop looking for updates</button></p>`}`;
 }

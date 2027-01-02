@@ -13,7 +13,7 @@ import { level } from './staff.js';
 import { canPreview } from './previews.js';
 import { CopiedRoles, ForumsTab, LimitsTab } from './communities.js';
 import { ShortcutsTab } from './shortcuts.js';
-import { AppUpdate } from './updates.js';
+import { AppUpdate, PreLabel, appIsPre } from './updates.js';
 import { pickLogo } from './logo.js';
 import { WhatsNew } from './whatsnew.js';
 
@@ -297,7 +297,7 @@ function SoundsTab() {
     ${Object.entries(SOUNDS).map(([group, list]) => html`<h3>${tr(group)}</h3>${list.map(row)}`)}
     <p class="muted">Your own files stay on this device, and only you hear them. Except for ringing and answering, they stop after ${LONGEST} seconds.</p>`;
 }
-export const UserSettings = () => html`<${Tabs} title="Settings" note=${tr`App version ${VERSION}`} tabs=${[['Profile', ProfileTab], ['Voice', VoiceTab], state.config.camera && ['Video', VideoTab], ['Sounds', SoundsTab], ['Shortcuts', ShortcutsTab], ['App', AppTab], ['Account', AccountTab]]} />`;
+export const UserSettings = () => html`<${Tabs} title="Settings" note=${html`${tr`App version ${VERSION}`} <${PreLabel} on=${appIsPre()} />`} tabs=${[['Profile', ProfileTab], ['Voice', VoiceTab], state.config.camera && ['Video', VideoTab], ['Sounds', SoundsTab], ['Shortcuts', ShortcutsTab], ['App', AppTab], ['Account', AccountTab]]} />`;
 
 /* ---------- community settings ---------- */
 

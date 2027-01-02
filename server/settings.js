@@ -33,7 +33,7 @@ const checks = {
   visits: flag('Joining communities'), communityLimits: (v) => cleanLimits(v),
   newcomerHours: (v) => int(v, 'Newcomer time', 0, 24 * 365),
   maxUploadMb: (v) => int(v, 'File size', 1, 500),
-  adminUpdates: flag('Server updates by admins'), autoUpdate: flag('Automatic server updates'),
+  adminUpdates: flag('Server updates by admins'), autoUpdate: flag('Automatic server updates'), preReleases: flag('Pre-releases'),
   camera: flag('Cameras'), screen: flag('Screen streaming'),
   stream4k: flag('4K streaming'), streamHeight: oneOf([1440, 1080, 720], 'streaming resolution'),
   streamFps: oneOf([0, 60, 30, 15], 'streaming frames'),
@@ -46,7 +46,7 @@ const checks = {
 };
 export const settings = {
   name: config.name, icon: null, registration: config.registration, language: 'choice', visits: false, communityLimits: {}, newcomerHours: 24, maxUploadMb: config.maxUploadMb,
-  adminUpdates: false, autoUpdate: false,
+  adminUpdates: false, autoUpdate: false, preReleases: false,
   camera: true, screen: true, stream4k: false, streamHeight: 1440, streamFps: 0, codecs: CODECS, iceServers: config.iceServers, hideAddresses: true, linkPreviews: true,
   ...JSON.parse(get("SELECT value FROM settings WHERE key = 'settings'")?.value ?? '{}'),
 };
@@ -70,7 +70,7 @@ export function setLogo(icon) {
 }
 export const ownRelay = () => !!settings.iceServers?.some((x) => /^turns?:/.test(x.urls));
 /** For the audit log: what a setting was changed to. Relay passwords stay out of it. */
-const LABELS = { name: 'name', registration: 'new accounts', language: 'language for everyone', visits: 'joining any community with admin rights', communityLimits: 'limits of new communities', newcomerHours: 'newcomer hours', maxUploadMb: 'largest file in MB', adminUpdates: 'server updates by admins', autoUpdate: 'automatic server updates', camera: 'cameras', screen: 'screen streaming', stream4k: '4K streaming', streamHeight: 'highest resolution', streamFps: 'highest frame rate', codecs: 'video codecs', iceServers: 'call relay', hideAddresses: 'hiding internet addresses in calls', linkPreviews: 'link previews' };
+const LABELS = { name: 'name', registration: 'new accounts', language: 'language for everyone', visits: 'joining any community with admin rights', communityLimits: 'limits of new communities', newcomerHours: 'newcomer hours', maxUploadMb: 'largest file in MB', adminUpdates: 'server updates by admins', autoUpdate: 'automatic server updates', preReleases: 'pre-releases', camera: 'cameras', screen: 'screen streaming', stream4k: '4K streaming', streamHeight: 'highest resolution', streamFps: 'highest frame rate', codecs: 'video codecs', iceServers: 'call relay', hideAddresses: 'hiding internet addresses in calls', linkPreviews: 'link previews' };
 export function describe(key) {
   if (key === 'communityLimits') return LABELS[key];
   const v = settings[key];

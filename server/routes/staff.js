@@ -13,7 +13,7 @@ import { eraseAccount, resetProfile } from './users.js';
 import { removeMessage } from './messages.js';
 import { cleanLimits, limitsOf, memberCount, storageOf } from '../limits.js';
 import * as view from '../views.js';
-import { allowUpdates, appDownload, appUpdate, autoUpdateNow, callOffUpdate, forbidUpdates, hurryUpdate, installUpdate, lookForUpdate, mayUpdate, updateReport } from '../update.js';
+import { allowUpdates, appDownload, appUpdate, autoUpdateNow, callOffUpdate, forbidUpdates, hurryUpdate, installUpdate, lookForUpdate, mayUpdate, updateReport, versionsChanged } from '../update.js';
 import { autostart } from '../reach.js';
 import { config, publicAddress } from '../config.js';
 import { advise, runCheck } from '../check.js';
@@ -259,6 +259,7 @@ route('PATCH /api/staff/settings', ({ userId, body }) => {
   if (changed.length) { log(userId, 'set', null, changed.map(describe).join(', ')); broadcast('config', publicSettings()); }
   if (changed.includes('adminUpdates')) staffChanged();
   if (changed.includes('autoUpdate') && settings.autoUpdate) autoUpdateNow();
+  if (changed.includes('preReleases')) { const off = versionsChanged(); if (off) log(userId, 'called off the update of the server', null, `to ${off}`); }
   if (changed.includes('visits') && !settings.visits) endVisits();
   return current();
 });

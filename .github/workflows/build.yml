@@ -5,7 +5,7 @@ on:
     inputs:
       mac: { description: 'With the Mac files. Without them, “Add the Mac files” adds them later', type: boolean, default: true }
       # GitHub's “latest release” skips it, and that is what servers look for. So only those who fetch it by hand get it.
-      pre: { description: 'As a pre-release, which servers and apps are not offered', type: boolean, default: false }
+      pre: { description: 'As a pre-release, offered only to servers that want pre-releases too', type: boolean, default: false }
 permissions: { contents: read }
 jobs:
   # Every release needs a new server version, and an app that fits it.

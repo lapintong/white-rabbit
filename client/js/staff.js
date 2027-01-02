@@ -8,7 +8,7 @@ import { Communities } from './communities.js';
 import { handOver, open } from './crypto.js';
 import { Message } from './chat.js';
 import { RATES, SIZES } from './share.js';
-import { Autostart, ServerUpdate, mayUpdate } from './updates.js';
+import { Autostart, PreLabel, ServerUpdate, appIsPre, mayUpdate } from './updates.js';
 import { pickLogo } from './logo.js';
 
 export const LEVEL = { '': 0, moderator: 1, admin: 2, superadmin: 3 };
@@ -420,6 +420,6 @@ function Address() {
 }
 
 export const waitingCount = () => (state.staff ? state.staff.requests + state.staff.reports : 0);
-export const StaffDialog = ({ open: first }) => html`<${Tabs} title="Server administration" cls="has-scope of-server" scope=${html`<${Scope}>For the people who run this server. It gives no rights inside communities.<//>`} huge first=${first} note=${tr`Server version ${state.staff?.version ?? tr('unknown')} · App version ${VERSION}`} tabs=${[
+export const StaffDialog = ({ open: first }) => html`<${Tabs} title="Server administration" cls="has-scope of-server" scope=${html`<${Scope}>For the people who run this server. It gives no rights inside communities.<//>`} huge first=${first} note=${html`${tr`Server version ${state.staff?.version ?? tr('unknown')} · App version ${VERSION}`} <${PreLabel} on=${appIsPre()} />`} tabs=${[
   ['Requests', Requests, state.staff?.requests], ['Reports', Reports, state.staff?.reports], level() >= 2 && ['People', People], ['Bans', Bans], level() >= 2 && ['Audit log', Log],
   level() === 3 && ['Communities', Communities], level() === 3 && ['Address', Address], level() === 3 && ['Server check', ServerCheck], level() === 3 && ['General', General], level() === 3 && ['Streaming', Streaming], level() === 3 && ['Network', Network], mayUpdate() && ['Updates', ServerUpdate]]} />`;
