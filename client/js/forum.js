@@ -3,8 +3,8 @@
 // What is on screen lives in state.chats under the channel's id, so late keys, edits and deletions reach it like any other message.
 import { language, tr } from './i18n.js';
 import { api, attempt, chat, colorIn, findChannel, go, guild, memberOf, nameIn, on, prefs, relation, server, set, setChat, state, toast, markRead } from './store.js';
-import { Avatar, Dialog, Field, Form, Icon, IconButton, closeModal, confirm, copy, dayOf, fullTime, html, openMenu, openModal, pickFile, useEffect, useLayoutEffect, useRef, useState, when } from './ui.js';
-import { Attachment, LOCKED, MuteButton, PendingFiles, Reactions, SearchBox, SearchPanel, Sealed, emojiBySlug, focused, grow, mentionsIn, pickEmoji, react, report, useFiles } from './chat.js';
+import { Avatar, Dialog, Field, Form, Icon, IconButton, closeModal, confirm, copy, dayOf, fullTime, html, openMenu, openModal, pickFile, useEffect, useLayoutEffect, useRef, useState, when, Extras } from './ui.js';
+import { Attachment, LOCKED, muteItem, PendingFiles, Reactions, SearchBox, SearchPanel, Sealed, emojiBySlug, focused, grow, mentionsIn, pickEmoji, react, report, useFiles } from './chat.js';
 import { openAll, seal, wantHistory } from './crypto.js';
 import { Markdown, decode, encode, said } from './md.js';
 import { MembersButton, SideMembers, memberMenu, openProfile, standingIn } from './members.js';
@@ -343,7 +343,7 @@ export function ForumPane({ c }) {
   useEffect(() => { seen(); addEventListener('focus', seen); return () => removeEventListener('focus', seen); }, [c.lastMessageId]);
   return html`<section class="pane" aria-label=${c.name}><header class="top"><${IconButton} icon="menu" label="Open channel list" onClick=${() => set({ drawer: true })} />
       <div class="title"><${Icon} name="forum" /><h1>${c.name}</h1><${Sealed} c=${c} />${c.topic && html`<p title=${c.topic}>${c.topic}</p>`}</div>
-      <div class="actions"><${IconButton} icon="palette" label="Look of the forum" on=${state.styling === 'forum'} onClick=${() => set({ styling: state.styling === 'forum' ? false : 'forum' })} /><${MuteButton} c=${c} /><${MembersButton} /><${SearchBox} /></div></header>
+      <div class="actions"><${Extras} items=${[{ icon: 'palette', label: tr('Look of the forum'), on: state.styling === 'forum', onClick: () => set({ styling: state.styling === 'forum' ? false : 'forum' }) }, muteItem(c)]} /><${MembersButton} /><${SearchBox} /></div></header>
     <div class="columns"><div class="forum scroll" ref=${box} tabindex="0"><div class="forum-in">
       ${now.error ? html`<div class="empty"><h2>The forum didn't load</h2><p>${now.error}</p><button type="button" class="btn" onClick=${() => load(c, state.at)}>Try again</button></div>` : !ready ? html`<p class="muted" role="status">Loading…</p>` : html`${now.setup.banner && html`<img class="forum-banner" src=${`/files/${now.setup.banner.id}`} width=${now.setup.banner.width} height=${now.setup.banner.height} alt="" />`}<${kind} key=${state.at} c=${c} g=${g} now=${now} place=${place} />`}</div></div>
       ${state.search ? html`<${SearchPanel} c=${c} g=${g} />` : html`<${SideMembers} />`}</div></section>`;

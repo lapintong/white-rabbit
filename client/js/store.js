@@ -9,7 +9,7 @@ export const state = {
   phase: 'loading', info: null, me: null, config: null, connected: false,
   guilds: new Map(), dms: new Map(), users: new Map(), relationships: [], voice: new Map(),
   chats: new Map(), typing: new Map(), drafts: new Map(), replies: new Map(),
-  guildId: null, channelId: null, at: '', panel: 'members', styling: false, quiet: false, watch: null, drawer: false, search: null, editing: null,
+  guildId: null, channelId: null, at: '', panel: 'members', styling: false, quiet: false, watch: null, drawer: false, search: null, searching: false, editing: null,
   modals: [], menu: null, toasts: [], invite: null, owner: null, arriving: false, staff: null, notices: [], ring: null, restart: null, servers: [], shown: true, update: null, updating: null,
 };
 
@@ -212,7 +212,7 @@ export function go(guildId, channelId, { replace = false, at = '' } = {}) {
   if (g && channelId) { prefs.lastChannel[guildId] = channelId; localStorage.setItem('prefs', JSON.stringify(prefs)); }
   const path = channelId ? `/c/${guildId ?? 'me'}/${channelId}${at && `/${at}`}` : guildId ? `/c/${guildId}` : '/';
   if (location.pathname !== path) history[replace ? 'replaceState' : 'pushState'](null, '', path);
-  set({ guildId: guildId ?? null, channelId: channelId ?? null, at, search: null, editing: null, menu: null, drawer: !channelId, panel: state.panel === 'pins' ? homePanel() : state.panel });
+  set({ guildId: guildId ?? null, channelId: channelId ?? null, at, search: null, searching: false, editing: null, menu: null, drawer: !channelId, panel: state.panel === 'pins' ? homePanel() : state.panel });
 }
 export function route() {
   const [, kind, a, b, at] = location.pathname.split('/');

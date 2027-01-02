@@ -2,7 +2,7 @@
 import { LANGUAGES, heard, tr } from './i18n.js';
 import { VERSION } from './version.js';
 import { api, attempt, channelName, desktop, findChannel, fixedLanguage, go, others, prefs, server, set, setPrefs, signOut, signedOut, state, toast, update, upload, written } from './store.js';
-import { Avatar, Dialog, Field, Form, Icon, IconButton, Toggle, closeModal, confirm, copy, html, initials, openModal, percent, pickFile, pickImage, useEffect, useRef, useState, when } from './ui.js';
+import { Avatar, Dialog, Field, Form, Icon, IconButton, Toggle, closeModal, confirm, copy, html, initials, openModal, percent, pickFile, pickImage, useEffect, useRef, useState, when, onPhone, openMenu } from './ui.js';
 import { VideoTab } from './camera.js';
 import { applyInput, canListen, chooseKey, isPreparing, stopChoosing, watchLevel } from './mic.js';
 import { applyOutput, call, currentTake, deleteTake, finishTake, isTesting, listening, playTake, recordTake, recorded, restartMic, stopTest, testMic } from './voice.js';
@@ -49,7 +49,7 @@ export function Tabs({ title, tabs, huge, first, note }) {
   const arrow = (by, side, label) => { const to = list[here + by]?.[0]; return html`<button type="button" class=${`step ${side}`} disabled=${!to} aria-label=${to ? `${label}: ${tr(to)}` : label} title=${to && tr(to)} onClick=${() => show(to)}><${Icon} name="down" size=${20} /><span>${to && tr(to)}</span></button>`; };
   return html`<${Dialog} title=${title} wide huge=${huge}><div class="settings" ref=${box}>
     <div class="tabs" role="tablist">${list.map(([name, , n]) => html`<button type="button" role="tab" aria-selected=${name === current} onClick=${() => show(name)}>${tr(name)}${n > 0 && html` <span class="badge">${n}</span>`}</button>`)}</div>
-    <div class="tab-main">${list.length > 1 && html`<div class="steps">${arrow(-1, 'back', tr('Previous section'))}<h3>${tr(current)}</h3>${arrow(1, 'next', tr('Next section'))}</div>`}
+    <div class="tab-main">${list.length > 1 && html`<div class="steps">${arrow(-1, 'back', tr('Previous section'))}<h3>${onPhone() ? html`<button type="button" class="section-pick" aria-haspopup="menu" onClick=${(e) => openMenu(e, list.map(([name, , n]) => [tr(name), () => show(name), { check: name === current, side: n > 0 ? n : undefined }]))}>${tr(current)}<${Icon} name="down" size=${18} /></button>` : tr(current)}</h3>${arrow(1, 'next', tr('Next section'))}</div>`}
       ${list.filter(([name]) => name === current || kept.includes(name)).map(([name, Body]) => html`<div class="tab-body" role="tabpanel" key=${name} data-section=${name} hidden=${name !== current}><${Body} /></div>`)}</div></div>
     <footer class="save-bar">${note && html`<small class="versions">${note}</small>`}<button type="button" class="btn quiet" disabled=${busy} onClick=${() => save(false)}>Save</button><button type="button" class="btn" disabled=${busy} onClick=${() => save(true)}>${busy ? tr('Saving…') : tr('Save and close')}</button></footer><//>`;
 }

@@ -48,4 +48,24 @@ await run('controls', async ({ say, first, shot }) => {
   await ada.getByRole('button', { name: 'Reset', exact: true }).click();
   await ada.getByText('Shortcuts reset').waitFor();
   assert.deepEqual(await ada.evaluate(() => JSON.parse(localStorage.prefs).keys), {});
+  await ada.keyboard.press('Escape');
+
+  say('on a phone');
+  await ada.setViewportSize({ width: 390, height: 844 });
+  const wide = () => ada.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  await ada.getByRole('button', { name: 'More', exact: true }).first().click();
+  await ada.getByRole('menuitem', { name: 'Pinned messages' }).click();
+  await ada.getByRole('button', { name: 'Close', exact: false }).first().click();
+  await ada.getByRole('button', { name: 'Search messages' }).click();
+  await ada.getByRole('searchbox', { name: 'Search messages' }).waitFor();
+  await ada.getByRole('button', { name: 'Close search' }).click();
+  await ada.getByRole('button', { name: 'Open channel list' }).click();
+  await ada.getByRole('button', { name: 'Settings', exact: true }).click();
+  await ada.getByRole('button', { name: 'Profile', exact: true }).click();
+  await ada.getByRole('menuitemcheckbox', { name: 'Shortcuts' }).click();
+  await ada.getByText('Microphone on or off').waitFor();
+  await shot(ada, 'phone-shortcuts');
+  assert.ok(await wide() <= 0, 'nothing sticks out at the side');
+  const small = await ada.evaluate(() => [...document.querySelectorAll('dialog[open] button')].map((b) => [b.ariaLabel ?? b.textContent, b.getBoundingClientRect()]).filter(([, r]) => r.width && r.height < 44).map(([n, r]) => `${n} ${Math.round(r.height)}`));
+  assert.deepEqual(small, [], 'every button is large enough for a finger');
 });

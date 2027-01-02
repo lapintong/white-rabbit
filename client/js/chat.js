@@ -1,7 +1,7 @@
 // The message list, composer, emoji picker, search and pins.
 import { language, tr } from './i18n.js';
 import { api, attempt, channelName, chat, closePanel, colorIn, findChannel, go, guild, isMuted, jumpTo, loadChat, markRead, memberOf, nameIn, others, prefs, relation, sendLive, set, silencedUntil, state, toast, toggleMuted, unread, update, uploadSealed, inVoice } from './store.js';
-import { Avatar, Dialog, Field, Form, Icon, IconButton, closeModal, confirm, dayOf, fileSize, fullTime, h, html, openMenu, openModal, pickFile, timeOf, useEffect, useLayoutEffect, untilWhen, useRef, useState, when } from './ui.js';
+import { Avatar, Dialog, Field, Form, Icon, IconButton, closeModal, confirm, dayOf, fileSize, fullTime, h, html, openMenu, openModal, pickFile, timeOf, useEffect, useLayoutEffect, untilWhen, useRef, useState, when, Extras, onPhone } from './ui.js';
 import { Component } from '../vendor/preact.js';
 import { acceptKeys, openAll, openFile, seal } from './crypto.js';
 import { Markdown, customEmoji, decode, encode, said } from './md.js';
@@ -430,9 +430,22 @@ function ThreadsDialog({ c }) {
 
 /* ---------- the whole pane ---------- */
 
-export const SearchBox = () => html`<form class="search" role="search" onSubmit=${(e) => { e.preventDefault(); const q = e.target.q.value.trim(); set({ search: q ? { q } : null }); }}><${Icon} name="search" size=${16} /><input name="q" type="search" placeholder="Search" aria-label="Search messages" /></form>`;
+const look = (e) => { e.preventDefault(); const q = e.target.q.value.trim(); set({ search: q ? { q } : null, searching: false }); };
+/** On a phone it is a button at first, and then lies over the whole top bar. */
+export function SearchBox() {
+  const small = onPhone();
+  if (small && !state.searching) return html`<${IconButton} icon="search" label="Search messages" onClick=${startSearch} />`;
+  return html`<form class="search" role="search" onSubmit=${look}><${Icon} name="search" size=${16} /><input name="q" type="search" placeholder="Search" aria-label="Search messages" />${small && html`<${IconButton} icon="x" label="Close search" onClick=${() => set({ searching: false })} />`}</form>`;
+}
+export function startSearch() {
+  const box = () => document.querySelector('.search input')?.focus();
+  set({ searching: true });
+  box();
+  setTimeout(box, 30);
+}
 export const Sealed = ({ c }) => html`<span class="seal" title="End-to-end encrypted"><${Icon} name="lock" size=${13} /></span>${c.openHistory && html`<small class="open-note" title="New members can read messages sent since this was turned on">open history</small>`}`;
-export const MuteButton = ({ c }) => html`<${IconButton} icon=${isMuted(c) ? 'belloff' : 'bell'} label=${isMuted(c) ? tr('Unmute::channel') : tr('Mute notifications')} onClick=${() => toggleMuted(c.id)} />`;
+/** For Extras: notifications of this channel on or off. */
+export const muteItem = (c) => ({ icon: isMuted(c) ? 'belloff' : 'bell', label: isMuted(c) ? tr('Unmute::channel') : tr('Mute notifications'), onClick: () => toggleMuted(c.id) });
 export function ChatPane({ c, AddPeople }) {
   const g = guild(), dm = c.type === 'dm' && others(c)[0];
   const calling = c.recipients && inVoice(c.id).length > 0;
@@ -442,10 +455,12 @@ export function ChatPane({ c, AddPeople }) {
         ${(c.topic || dm?.customStatus) && html`<p title=${c.topic || dm.customStatus}>${c.topic || dm.customStatus}</p>`}</div>
       <div class="actions">
         ${c.recipients && call.channelId !== c.id && html`<${IconButton} icon="phone" label=${calling ? tr('Join call') : tr('Start call')} on=${!!calling} onClick=${() => join(c.id)} />${!calling && html`<${IconButton} icon="cam" label="Start video call" onClick=${() => join(c.id, { video: true })} />`}`}
-        ${c.type === 'group' && html`<${IconButton} icon="adduser" label="Add people" onClick=${() => openModal(AddPeople, { dm: c })} />`}
-        ${c.type === 'text' && html`<${IconButton} icon="thread" label="Threads" onClick=${() => openModal(ThreadsDialog, { c })} />`}
-        <${MuteButton} c=${c} />
-        <${IconButton} icon="pin" label="Pinned messages" on=${state.panel === 'pins' && !state.search} onClick=${() => (state.panel === 'pins' && !state.search ? closePanel() : set({ panel: 'pins', search: null }))} />
+        <${Extras} items=${[
+          c.type === 'group' && { icon: 'adduser', label: tr('Add people'), onClick: () => openModal(AddPeople, { dm: c }) },
+          c.type === 'text' && { icon: 'thread', label: tr('Threads'), onClick: () => openModal(ThreadsDialog, { c }) },
+          muteItem(c),
+          { icon: 'pin', label: tr('Pinned messages'), on: state.panel === 'pins' && !state.search, onClick: () => (state.panel === 'pins' && !state.search ? closePanel() : set({ panel: 'pins', search: null })) },
+        ]} />
         <${MembersButton} dm=${!!dm} />
         <${SearchBox} />
       </div></header>

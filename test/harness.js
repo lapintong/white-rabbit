@@ -15,6 +15,7 @@ export async function run(name, steps, { env = {} } = {}) {
   const callPort = await new Promise((r) => { const s = dgram.createSocket('udp4').bind(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => r(port)); }); });
   const server = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', fileURLToPath(new URL('../server/index.js', import.meta.url))],
     { env: { ...process.env, RATE_LIMITS: 'off', PORT: '0', HOST: '127.0.0.1', DATA_DIR: dir, STUN_PORT: String(callPort), ...env }, stdio: ['ignore', 'pipe', 'inherit'] });
+  process.on('exit', () => server.kill());
   const setup = await new Promise((r) => { let out = ''; server.stdout.on('data', (d) => { out += d; const m = /http:\/\/localhost:\d+\/owner\/\S+/.exec(out); if (m) r(m[0]); }); });
   const base = new URL(setup).origin, pages = [];
   const browser = await chromium.launch({

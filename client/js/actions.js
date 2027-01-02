@@ -6,6 +6,7 @@ import { accelerator, allBound, keyOf } from './keys.js';
 import { CameraDialog, camButton } from './camera.js';
 import { ShareDialog } from './share.js';
 import { UserSettings } from './settings.js';
+import { startSearch } from './chat.js';
 import { Soundboard, boardSound, boardSounds, stopSound } from './soundboard.js';
 import { sortedDms } from './dms.js';
 import { P, isPlace, topOrder } from './perms.js';
@@ -40,7 +41,7 @@ export const ACTIONS = {
   board: ['Soundboard', 'Open the soundboard', 'music', pane(() => Soundboard), ready],
   stop: ['Soundboard', 'Stop the sound', 'x', stopSound, ready],
   open: ['Getting around', 'Open White Rabbit', 'expand', () => desktop?.come(), () => !!desktop],
-  search: ['Getting around', 'Search messages', 'search', () => document.querySelector('.search input')?.focus(), () => ready() && !state.modals.length],
+  search: ['Getting around', 'Search messages', 'search', startSearch, () => ready() && !state.modals.length],
   up: ['Getting around', 'Previous channel', 'up', () => neighbourChannel(-1), () => ready() && !state.modals.length],
   down: ['Getting around', 'Next channel', 'arrowdown', () => neighbourChannel(1), () => ready() && !state.modals.length],
   home: ['Getting around', 'Friends and messages', 'chat', () => go(null), ready],

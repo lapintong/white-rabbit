@@ -17,6 +17,17 @@ export const Icon = ({ name, size = 20 }) =>
 export const IconButton = ({ icon, label, onClick, on, danger, size, disabled }) =>
   html`<button type="button" class=${`icon-btn ${on ? 'on' : ''} ${danger ? 'danger' : ''}`} title=${label} aria-label=${label} aria-pressed=${on} disabled=${disabled} onClick=${onClick}><${Icon} name=${icon} size=${size} /></button>`;
 
+/** A phone, or a window as narrow as one. */
+const narrow = matchMedia('(max-width: 760px)');
+narrow.addEventListener('change', () => update());
+export const onPhone = () => narrow.matches;
+/** Buttons of a page's top bar: { icon, label, onClick, on }. On a phone they wait behind one button, so that the name of the page has room. */
+export function Extras({ items }) {
+  const list = items.filter(Boolean);
+  if (!narrow.matches || list.length < 2) return list.map((i) => html`<${IconButton} key=${i.icon} ...${i} />`);
+  return html`<${IconButton} icon="more" label="More" on=${list.some((i) => i.on)} onClick=${(e) => openMenu(e, list.map(({ icon, label, onClick }) => [label, onClick, { icon }]))} />`;
+}
+
 const hue = (id) => (Number(id.slice(-6)) * 47) % 360;
 export const initials = (name) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => [...w][0]).join('').toUpperCase();
 
