@@ -41,7 +41,7 @@ export function shown() {
       if (n.type === 'VariableDeclarator' && lists.includes(n.id.name)) for (const x of walk(n.init)) if (x.type === 'Literal' && typeof x.value === 'string' && !SAME.test(x.value) && /[A-Za-z]{2}/.test(x.value)) add(x.value);
     }
   }
-  for (const file of ['desktop/main.js', 'desktop/tray.js']) for (const n of nodes(file)) {
+  for (const file of ['desktop/main.js', 'desktop/tray.js', 'desktop/textmenu.js']) for (const n of nodes(file)) {
     if (n.type === 'TaggedTemplateExpression' && n.tag.name === 'tr') found.set(pattern(n.quasi.quasis), file);
     if (n.type === 'CallExpression' && n.callee.name === 'tr') for (const text of options(n.arguments[0])) if (!found.has(text)) found.set(text, file);
   }

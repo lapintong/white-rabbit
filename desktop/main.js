@@ -11,6 +11,7 @@ import { forget, talkKey } from './talk-key.js';
 import { canUpdate, tidy, updateApp } from './updater.js';
 import { closing, comeBack, drawTray, keepOpen, lightTray, makeTray, readClosing, setClosing } from './tray.js';
 import { registerKeys } from './shortcuts.js';
+import { textEntries } from './textmenu.js';
 import { askWatch, closeWatch, isWatch, hushWatch, isWatchView, leaveWatch, placeWatch, watchFocused } from './watch.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -68,6 +69,7 @@ function addView(url, server) {
   win.contentView.addChildView(view);
   view.webContents.on('page-title-updated', () => title());
   for (const gone of ['did-navigate', 'destroyed', 'render-process-gone']) view.webContents.on(gone, () => { forget(view.webContents); lightTray(view, false); leaveWatch(view); const s = servers.find((x) => x.view === view); if (s) s.status = null; });
+  view.webContents.on('context-menu', (_, at) => { const entries = textEntries(at); if (entries) Menu.buildFromTemplate(entries).popup({ window: win, frame: at.frame ?? undefined }); });
   view.webContents.setAudioMuted(quiet);
   view.webContents.loadURL(url);
   return view;

@@ -77,6 +77,24 @@ try {
   await signUp(page);
   const box = page.locator('.composer textarea');
   await box.waitFor();
+  // Right click in text boxes, with the real clipboard. The menu itself belongs to the system, so the test presses its entries.
+  await app.evaluate(({ Menu }) => { Menu.prototype.popup = function () { global.textMenu = this; }; });
+  const boxed = async (where) => { await app.evaluate(() => { global.textMenu = null; }); await where.click({ button: 'right' }); await page.waitForTimeout(300); return app.evaluate(() => global.textMenu?.items.map((i) => [i.role ?? i.type, i.label, i.enabled])); };
+  const pressed = (role) => app.evaluate(({ BaseWindow }, r) => { const v = BaseWindow.getAllWindows()[0].contentView.children.find((x) => x.getVisible()); v.webContents.focus(); return v.webContents[r](); }, role);
+  await box.fill('carrot');
+  let entries = await boxed(box);
+  assert.deepEqual(entries.map((x) => x[0].toLowerCase()), ['cut', 'copy', 'paste', 'separator', 'selectall']);
+  assert.equal(entries[0][2], false, 'nothing is selected yet');
+  await pressed('selectAll'); await box.evaluate((x) => x.select());
+  entries = await boxed(box);
+  assert.ok(entries[0][2] && entries[1][2]);
+  await pressed('cut'); await page.waitForTimeout(200);
+  assert.equal(await box.inputValue(), '');
+  await pressed('paste'); await page.waitForTimeout(200);
+  assert.equal(await box.inputValue(), 'carrot');
+  await box.fill('');
+  assert.equal(await boxed(page.locator('.members .person').first()), undefined, 'people keep their own menu');
+  await page.keyboard.press('Escape');
   // A pasted file goes through the upload path, which the app relays to the server.
   await box.evaluate((el) => { const data = new DataTransfer(); data.items.add(new File(['hello'], 'note.txt', { type: 'text/plain' })); el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })); });
   await box.fill('Sent from the desktop app');
