@@ -853,8 +853,8 @@ on('voice.state', (v) => {
   else if (v.left && v.channelId === call.channelId) drop(v.userId);
   applyOutput();
 });
-on('voice.signal', async ({ from, sealed }) => {
-  if (!call.channelId) return;
+on('voice.signal', async ({ from, channelId = call.channelId, sealed }) => {
+  if (!call.channelId || channelId !== call.channelId) return; // right after a change of channel, some are still on their way from the one before
   let data;
   try { data = await openSignal(call.channelId, from, sealed); } catch (e) { return console.warn('ignored a call message', e); }
   const p = peer(from);

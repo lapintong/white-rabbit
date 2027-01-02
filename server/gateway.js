@@ -175,7 +175,7 @@ const ops = {
   'voice.signal'(ws, d) {
     const from = voice.get(ws.userId), to = voice.get(d.to);
     if (from?.socket === ws && to?.channelId === from.channelId) {
-      send(to.socket, 'voice.signal', { from: ws.userId, sealed: d.sealed });
+      send(to.socket, 'voice.signal', { from: ws.userId, channelId: from.channelId, sealed: d.sealed });
     }
   },
 };

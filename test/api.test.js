@@ -876,7 +876,7 @@ test('voice: join, signalling only within the call, removal on losing access', a
   assert.deepEqual((await b.wait('voice.joined')).peers, [a.id]);
   c.send('voice.signal', { to: a.id, sealed: 'spoof' });
   b.send('voice.signal', { to: a.id, sealed: 'offer' });
-  assert.deepEqual(await a.wait('voice.signal'), { from: b.id, sealed: 'offer' });
+  assert.deepEqual(await a.wait('voice.signal'), { from: b.id, channelId: g.voice, sealed: 'offer' });
   await a.put(`/channels/${g.voice}/overwrites/${g.id}`, { allow: 0, deny: 32 });
   await b.wait('voice.left');
   await a.wait('voice.state', (v) => v.userId === b.id && v.left);
