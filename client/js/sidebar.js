@@ -8,6 +8,7 @@ import { DmFace, FindDm, HomeList, dmItems, freshDms } from './dms.js';
 import { mayMove, moveTo, memberMenu, openProfile } from './members.js';
 import { call, isHushed, join, leave, toggleDeaf, toggleMute } from './voice.js';
 import { P, isPlace, topOrder } from './perms.js';
+import { openManual } from './manual.js';
 import { StaffDialog, level, waitingCount } from './staff.js';
 import { Above } from './above.js';
 import { WatchBar } from './watch.js';
@@ -189,7 +190,7 @@ export function Sidebar() {
     <div class="scroll">${g ? html`<${GuildList} g=${g} />` : html`<${HomeList} />`}</div>
     ${where && html`<div class="in-call"><button type="button" onClick=${() => go(where.guildId, where.id)}><b>In call</b><span>${channelName(where)}</span></button><${IconButton} icon="music" label="Open the soundboard" onClick=${openSoundboard} /><${IconButton} icon="hangup" label="Leave call" danger onClick=${leave} /></div>`}
     <${WatchBar} />
-    <div class="me"><button type="button" onClick=${(e) => openMenu(e, [status('online'), status('idle'), status('dnd'), status('invisible'), null, [tr('Change the look'), () => set({ styling: true, drawer: false }), { icon: 'palette' }], [tr('Soundboard'), openSoundboard, { icon: 'music' }], [tr('Settings'), () => openModal(UserSettings), { icon: 'gear' }]])}>
+    <div class="me"><button type="button" onClick=${(e) => openMenu(e, [status('online'), status('idle'), status('dnd'), status('invisible'), null, [tr('Change the look'), () => set({ styling: true, drawer: false }), { icon: 'palette' }], [tr('Soundboard'), openSoundboard, { icon: 'music' }], [tr('Settings'), () => openModal(UserSettings), { icon: 'gear' }], [tr('Manual'), () => openManual(), { icon: 'book' }]])}>
       <${Avatar} user=${{ ...me }} size=${34} status /><span><b>${state.me.displayName}</b><small>${state.me.customStatus || tr(STATUS_LABEL[state.me.chosenStatus])}</small></span></button>
       <${IconButton} icon=${call.mute ? 'micoff' : 'mic'} size=${18} danger=${call.mute} label=${call.mute ? tr('Unmute') : tr('Mute')} onClick=${toggleMute} />
       <${IconButton} icon=${call.deaf ? 'deaf' : 'ear'} size=${18} danger=${call.deaf} label=${call.deaf ? tr('Undeafen') : tr('Deafen')} onClick=${toggleDeaf} />

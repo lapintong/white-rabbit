@@ -6,6 +6,7 @@ import { Component } from '../vendor/preact.js';
 import { acceptKeys, openAll, openFile, seal } from './crypto.js';
 import { Markdown, customEmoji, decode, encode, said } from './md.js';
 import { MembersButton, SideMembers, memberMenu, openProfile } from './members.js';
+import { SearchBox } from './manual.js';
 import { call, join } from './voice.js';
 import { Stage } from './stage.js';
 import { P } from './perms.js';
@@ -443,19 +444,6 @@ function ThreadsDialog({ c }) {
 
 /* ---------- the whole pane ---------- */
 
-const look = (e) => { e.preventDefault(); const q = e.target.q.value.trim(); set({ search: q ? { q } : null, searching: false }); };
-/** On a phone it is a button at first, and then lies over the whole top bar. */
-export function SearchBox() {
-  const small = onPhone();
-  if (small && !state.searching) return html`<${IconButton} icon="search" label="Search messages" onClick=${startSearch} />`;
-  return html`<form class="search" role="search" onSubmit=${look}><${Icon} name="search" size=${16} /><input name="q" type="search" placeholder="Search" aria-label="Search messages" />${small && html`<${IconButton} icon="x" label="Close search" onClick=${() => set({ searching: false })} />`}</form>`;
-}
-export function startSearch() {
-  const box = () => document.querySelector('.search input')?.focus();
-  set({ searching: true });
-  box();
-  setTimeout(box, 30);
-}
 export const Sealed = ({ c }) => html`<span class="seal" title="End-to-end encrypted"><${Icon} name="lock" size=${13} /></span>${c.openHistory && html`<small class="open-note" title="New members can read messages sent since this was turned on">open history</small>`}`;
 /** For Extras: notifications of this channel on or off. */
 export const muteItem = (c) => ({ icon: isMuted(c) ? 'belloff' : 'bell', label: isMuted(c) ? tr('Unmute::channel') : tr('Mute notifications'), onClick: () => toggleMuted(c.id) });

@@ -1,5 +1,5 @@
 // The version of the app. Raise it with every release that changes client/ or desktop/, here and in desktop/package.json.
-export const VERSION = '1.1.1';
+export const VERSION = '1.1.2';
 /** The interface between app and server. Raise it when one of them starts to rely on something new in the other. */
 export const API = 9;
 /** The oldest server interface this app still works with. */

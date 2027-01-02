@@ -4,9 +4,10 @@
 import { language, tr } from './i18n.js';
 import { api, attempt, chat, colorIn, findChannel, go, guild, memberOf, nameIn, on, prefs, relation, server, set, setChat, state, toast, markRead } from './store.js';
 import { Avatar, Dialog, Field, Form, Icon, IconButton, closeModal, confirm, copy, dayOf, fullTime, html, openMenu, openModal, pickFile, useEffect, useLayoutEffect, useRef, useState, when, Extras } from './ui.js';
-import { Attachment, LOCKED, PICTURE, Placed, muteItem, PendingFiles, Reactions, SearchBox, SearchPanel, Sealed, emojiBySlug, focused, mentionsIn, pickEmoji, react, report, useFiles } from './chat.js';
+import { Attachment, LOCKED, PICTURE, Placed, muteItem, PendingFiles, Reactions, SearchPanel, Sealed, emojiBySlug, focused, mentionsIn, pickEmoji, react, report, useFiles } from './chat.js';
 import { openAll, openFile, seal, wantHistory } from './crypto.js';
 import { Markdown, decode, encode, said } from './md.js';
+import { SearchBox } from './manual.js';
 import { MembersButton, SideMembers, memberMenu, openProfile, standingIn } from './members.js';
 import { LookCard } from './lookpanel.js';
 import { lookIn } from './look.js';

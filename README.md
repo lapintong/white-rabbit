@@ -88,7 +88,7 @@ A server hosts as many communities as you like. Each has its own owner, members,
 - **Limits.** For each community the SuperAdmin can limit the members, the storage, the largest file and the resolution and frame rate of streams. Its own admins can set lower limits in the community's settings, and not higher ones.
 - **What the SuperAdmin sees** of a community they aren't in is its name, its owner, and how many members and how much storage it has. They can suspend or delete it.
 - **Let me join any community** is a switch for the SuperAdmin, off at first. With it they can join any community with the rights of an admin. Its admins get a message each time, it goes into the community's audit log, and everyone sees them in the list of members. Private channels still need an invitation from inside, and direct messages stay closed. Turning it off ends the visits.
-- **Coming from version 1.0?** Moderators and admins of the server had power in the communities they were in. They keep it there through ordinary roles called Moderator and Admin. Version 1.1.1 asks the community's owner once whether to merge these into roles that exist already, to delete them or to keep them.
+- **Coming from version 1.0?** Moderators and admins of the server had power in the communities they were in. They keep it there through ordinary roles called Moderator and Admin. Version 1.1.1 asks the community's owner once whether to merge these into roles that exist already, to delete them or to keep them. From 1.1.2 on, **Merge or remove** beside such a role in the community's settings does the same at any time.
 
 **Joining and bans.** New people need an invite link, and then a server assistant approves them. Until then they see nothing. A ban signs the person out, cancels their invites, and can send everyone they invited back for approval. Newcomers can't send files, invite others or write to strangers for the first day. No email, phone number, internet address or device is recorded to recognize someone. A banned person can still talk somebody into inviting and approving a new account, but it shows who did. The SuperAdmin can change all of this under General, up to a fully open server.
 
@@ -207,6 +207,16 @@ cd desktop && npm ci && npm run dist
 ```
 
 The "Build downloads" workflow in the Actions tab builds all of them, and the server downloads, and puts them on the [Releases page](https://github.com/lapintong/white-rabbit/releases) with checksums. They are not signed with a paid certificate, so Windows and macOS show a warning the first time they are opened.
+
+## Manual and search
+
+The app has a manual of its own, in English and French, with a chapter for those who run a community. Open it with a press on your name, then **Manual**, from the sign-in page, or with the question mark beside the name of a settings page, which opens the topic for that page. People who help run the server also find the admin manual there. It is in English and names the French buttons too.
+
+**Show me** under a topic opens the right page and points at the button.
+
+**The search box at the top** finds three things while you type: topics of the manual, settings that you may open, and messages. Enter opens the first result. Shift+Enter, or the last line, searches the messages of the whole community, or of the open conversation. `from:username`, `in:channel` and `has:file` narrow that down. It forgives accents and small typos. All of it happens on your device, and the server doesn't learn what you look for.
+
+The texts are in `client/js/manual/`. `node scripts/manual.js <folder>` writes them as Markdown, for a website.
 
 ## What is protected, and what isn't
 

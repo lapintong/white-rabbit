@@ -300,8 +300,8 @@ try {
 
   say('search and pins');
   await ada.getByRole('heading', { name: 'general', exact: true }).waitFor(); // the search box belongs to the open channel
-  await ada.getByLabel('Search messages').fill('from:ben_okafor telesc');
-  await ada.getByLabel('Search messages').press('Enter');
+  await ada.getByLabel('Search the manual, settings and messages').fill('from:ben_okafor telesc');
+  await ada.getByLabel('Search the manual, settings and messages').press('Enter');
   await ada.locator('.results li', { hasText: 'bring the telescope' }).first().waitFor();
   await ada.getByRole('button', { name: 'Close search' }).click();
 
@@ -1009,8 +1009,8 @@ try {
   await signIn(ada2, ada.number.toLowerCase());
   await ada2.locator('.app').waitFor();
   await openGeneral(ada2);
-  await ada2.getByLabel('Search messages').fill('from:ben_okafor telescope');
-  await ada2.getByLabel('Search messages').press('Enter');
+  await ada2.getByLabel('Search the manual, settings and messages').fill('from:ben_okafor telescope');
+  await ada2.getByLabel('Search the manual, settings and messages').press('Enter');
   await ada2.locator('.results li', { hasText: 'bring the telescope' }).first().waitFor();
   await send(ada2, 'Hello from my new laptop');
   await openGeneral(ben);

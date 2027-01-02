@@ -438,6 +438,7 @@ function Address() {
 }
 
 export const waitingCount = () => (state.staff ? state.staff.requests + state.staff.reports : 0);
-export const StaffDialog = ({ open: first }) => html`<${Tabs} title="Server administration" cls="has-scope of-server" scope=${html`<${Scope}>For the people who run this server. It gives no rights inside communities.<//>`} huge first=${first} note=${html`${tr`Server version ${state.staff?.version ?? tr('unknown')} · App version ${VERSION}`}<${PreLabel} on=${appIsPre()} />`} tabs=${[
+export const staffTabs = () => [
   ['Requests', Requests, state.staff?.requests], ['Reports', Reports, state.staff?.reports], level() >= 2 && ['People', People], ['Bans', Bans], level() >= 2 && ['Audit log', Log],
-  level() === 3 && ['Communities', Communities], level() === 3 && ['Address', Address], level() === 3 && ['Server check', ServerCheck], (level() === 3 || (level() === 2 && state.info?.api >= 9)) && ['General', General], level() === 3 && ['Streaming', Streaming], level() === 3 && ['Network', Network], mayUpdate() && ['Updates', ServerUpdate]]} />`;
+  level() === 3 && ['Communities', Communities], level() === 3 && ['Address', Address], level() === 3 && ['Server check', ServerCheck], (level() === 3 || (level() === 2 && state.info?.api >= 9)) && ['General', General], level() === 3 && ['Streaming', Streaming], level() === 3 && ['Network', Network], mayUpdate() && ['Updates', ServerUpdate]].filter(Boolean);
+export const StaffDialog = ({ open: first }) => html`<${Tabs} title="Server administration" area="server" cls="has-scope of-server" scope=${html`<${Scope}>For the people who run this server. It gives no rights inside communities.<//>`} huge first=${first} note=${html`${tr`Server version ${state.staff?.version ?? tr('unknown')} · App version ${VERSION}`}<${PreLabel} on=${appIsPre()} />`} tabs=${staffTabs()} />`;

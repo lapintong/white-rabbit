@@ -17,6 +17,7 @@ import { AppUpdate, PreLabel, appIsPre } from './updates.js';
 import { pickLogo } from './logo.js';
 import { AboveField } from './above.js';
 import { WhatsNew } from './whatsnew.js';
+import { HelpMark } from './manual.js';
 
 const onlyHere = (address) => /^(localhost|127\.0\.0\.1)$/.test(new URL(address).hostname);
 /** Someone who runs the server and opens it as localhost still gets a link that works for others, once it has a domain name. */
@@ -24,7 +25,7 @@ const inviteBase = () => (onlyHere(server) && state.config.address) || server;
 export const inviteLink = (code) => `${inviteBase()}/invite/${code}`;
 
 /** The settings pages. A section with unsaved text stays in the page while another one is shown, and Save covers them all. */
-export function Tabs({ title, tabs, huge, first, note, scope, cls }) {
+export function Tabs({ title, tabs, huge, first, note, scope, cls, area }) {
   const list = tabs.filter(Boolean), [at, setAt] = useState(first ?? list[0][0]), [kept, setKept] = useState([]), [busy, setBusy] = useState(false), box = useRef();
   const here = Math.max(0, list.findIndex((t) => t[0] === at)), current = list[here][0], section = (name) => box.current.querySelector(`[data-section="${name}"]`);
   const show = (name) => {
@@ -51,7 +52,7 @@ export function Tabs({ title, tabs, huge, first, note, scope, cls }) {
   const arrow = (by, side, label) => { const to = list[here + by]?.[0]; return html`<button type="button" class=${`step ${side}`} disabled=${!to} aria-label=${to ? `${label}: ${tr(to)}` : label} title=${to && tr(to)} onClick=${() => show(to)}><${Icon} name="down" size=${20} /><span>${to && tr(to)}</span></button>`; };
   return html`<${Dialog} title=${title} wide huge=${huge} cls=${cls}>${scope}<div class="settings" ref=${box}>
     <div class="tabs" role="tablist">${list.map(([name, , n]) => html`<button type="button" role="tab" aria-selected=${name === current} onClick=${() => show(name)}>${tr(name)}${n > 0 && html` <span class="badge">${n}</span>`}</button>`)}</div>
-    <div class="tab-main">${list.length > 1 && html`<div class="steps">${arrow(-1, 'back', tr('Previous section'))}<h3>${onPhone() ? html`<button type="button" class="section-pick" aria-haspopup="menu" onClick=${(e) => openMenu(e, list.map(([name, , n]) => [tr(name), () => show(name), { check: name === current, side: n > 0 ? n : undefined }]))}>${tr(current)}<${Icon} name="down" size=${18} /></button>` : tr(current)}</h3>${arrow(1, 'next', tr('Next section'))}</div>`}
+    <div class="tab-main">${list.length > 1 && html`<div class="steps">${arrow(-1, 'back', tr('Previous section'))}<div class="step-name"><h3>${onPhone() ? html`<button type="button" class="section-pick" aria-haspopup="menu" onClick=${(e) => openMenu(e, list.map(([name, , n]) => [tr(name), () => show(name), { check: name === current, side: n > 0 ? n : undefined }]))}>${tr(current)}<${Icon} name="down" size=${18} /></button>` : tr(current)}</h3><${HelpMark} place=${`${area}/${current}`} /></div>${arrow(1, 'next', tr('Next section'))}</div>`}
       ${list.filter(([name]) => name === current || kept.includes(name)).map(([name, Body]) => html`<div class="tab-body" role="tabpanel" key=${name} data-section=${name} hidden=${name !== current}><${Body} /></div>`)}</div></div>
     <footer class="save-bar">${note && html`<small class="versions">${note}</small>`}<button type="button" class="btn quiet" disabled=${busy} onClick=${() => save(false)}>Save</button><button type="button" class="btn" disabled=${busy} onClick=${() => save(true)}>${busy ? tr('Saving…') : tr('Save and close')}</button></footer><//>`;
 }
@@ -298,7 +299,8 @@ function SoundsTab() {
     ${Object.entries(SOUNDS).map(([group, list]) => html`<h3>${tr(group)}</h3>${list.map(row)}`)}
     <p class="muted">Your own files stay on this device, and only you hear them. Except for ringing and answering, they stop after ${LONGEST} seconds.</p>`;
 }
-export const UserSettings = () => html`<${Tabs} title="Settings" note=${html`${tr`App version ${VERSION}`}<${PreLabel} on=${appIsPre()} />`} tabs=${[['Profile', ProfileTab], ['Voice', VoiceTab], state.config.camera && ['Video', VideoTab], ['Sounds', SoundsTab], ['Shortcuts', ShortcutsTab], ['App', AppTab], ['Account', AccountTab]]} />`;
+export const userTabs = () => [['Profile', ProfileTab], ['Voice', VoiceTab], state.config.camera && ['Video', VideoTab], ['Sounds', SoundsTab], ['Shortcuts', ShortcutsTab], ['App', AppTab], ['Account', AccountTab]].filter(Boolean);
+export const UserSettings = ({ open }) => html`<${Tabs} title="Settings" area="settings" first=${open} note=${html`${tr`App version ${VERSION}`}<${PreLabel} on=${appIsPre()} />`} tabs=${userTabs()} />`;
 
 /* ---------- community settings ---------- */
 
@@ -370,13 +372,16 @@ function AuditTab({ g }) {
   const [list] = useList(`/guilds/${g.id}/audit`);
   return html`<ul class="plain-list">${(list ?? []).map((a) => html`<li key=${a.id}><span><b>@${a.by}</b> ${heard(a.action)} <b>${a.target}</b><small>${when(a.created)}</small></span></li>`)}</ul>`;
 }
-export function GuildSettings({ id }) {
+export function guildTabs(g) {
+  const can = (p) => g.perms & p, tab = (T) => () => html`<${T} g=${state.guilds.get(g.id)} />`, late = state.info?.api >= 7;
+  return [canName(g) && ['Overview', tab(OverviewTab)], can(P.MANAGE_ROLES) && ['Roles', tab(RolesTab)], can(P.MANAGE_EMOJI) && ['Emoji', tab(EmojiTab)], can(P.MANAGE_GUILD) && late && ['Forum', tab(ForumsTab)], can(P.MANAGE_GUILD) && late && ['Limits', tab(LimitsTab)], can(P.MANAGE_GUILD) && ['Invites', tab(InvitesTab)], can(P.BAN) && ['Bans', tab(BansTab)], can(P.MANAGE_GUILD) && ['Audit log', tab(AuditTab)]].filter(Boolean);
+}
+export function GuildSettings({ id, open }) {
   const g = state.guilds.get(id), gone = !g;
   useEffect(() => { if (gone) closeModal(); }, [gone]);
   if (gone) return null;
-  const can = (p) => g.perms & p, tab = (T) => () => html`<${T} g=${state.guilds.get(id)} />`;
-  const [tabs] = useState(() => [canName(g) && ['Overview', tab(OverviewTab)], can(P.MANAGE_ROLES) && ['Roles', tab(RolesTab)], can(P.MANAGE_EMOJI) && ['Emoji', tab(EmojiTab)], can(P.MANAGE_GUILD) && state.info?.api >= 7 && ['Forum', tab(ForumsTab)], can(P.MANAGE_GUILD) && state.info?.api >= 7 && ['Limits', tab(LimitsTab)], can(P.MANAGE_GUILD) && ['Invites', tab(InvitesTab)], can(P.BAN) && ['Bans', tab(BansTab)], can(P.MANAGE_GUILD) && ['Audit log', tab(AuditTab)]]);
-  return html`<${Tabs} title="Community settings" cls="has-scope" scope=${html`<${Scope} g=${g}>Everything here counts in this community only.<//>`} tabs=${tabs} />`;
+  const [tabs] = useState(() => guildTabs(g));
+  return html`<${Tabs} title="Community settings" area="community" first=${open} cls="has-scope" scope=${html`<${Scope} g=${g}>Everything here counts in this community only.<//>`} tabs=${tabs} />`;
 }
 
 /* ---------- channel settings ---------- */
@@ -408,11 +413,14 @@ function ChannelPermissions({ c }) {
     ${CHANNEL_PERMS.filter((k) => !hide.includes(k) && knows(k)).map((k) => { const v = o.allow & P[k] ? 'allow' : o.deny & P[k] ? 'deny' : 'inherit'; return html`<div class="perm-row" key=${k}><span>${label(k)}</span><div class="tri" role="radiogroup" aria-label=${label(k)}>
       ${[['deny', 'x', tr('Deny')], ['inherit', null, tr('Role default')], ['allow', 'check', tr('Allow')]].map(([val, icon, label]) => html`<button type="button" role="radio" aria-checked=${v === val} class=${val} title=${label} aria-label=${label} disabled=${locked || !(c.perms & P[k])} onClick=${() => save(P[k], val)}>${icon ? html`<${Icon} name=${icon} size=${15} />` : '–'}</button>`)}</div></div>`; })}`;
 }
-export function ChannelSettings({ id }) {
+export function channelTabs(c) {
+  const tab = (T) => () => html`<${T} c=${findChannel(c.id)} />`;
+  return [(c.perms & P.MANAGE_CHANNELS || c.ownerId === state.me.id) && ['Overview', tab(ChannelOverview)], c.type !== 'thread' && c.type !== 'separator' && c.perms & P.MANAGE_ROLES && ['Permissions', tab(ChannelPermissions)]].filter(Boolean);
+}
+export function ChannelSettings({ id, open }) {
   const c = findChannel(id), gone = !c;
   useEffect(() => { if (gone) closeModal(); }, [gone]);
   if (gone) return null;
-  const tab = (T) => () => html`<${T} c=${findChannel(id)} />`;
-  const [tabs] = useState(() => [(c.perms & P.MANAGE_CHANNELS || c.ownerId === state.me.id) && ['Overview', tab(ChannelOverview)], c.type !== 'thread' && c.type !== 'separator' && c.perms & P.MANAGE_ROLES && ['Permissions', tab(ChannelPermissions)]]);
-  return html`<${Tabs} title=${channelName(c) || tr('Separator')} tabs=${tabs} />`;
+  const [tabs] = useState(() => channelTabs(c));
+  return html`<${Tabs} title=${channelName(c) || tr('Separator')} area="channel" first=${open} tabs=${tabs} />`;
 }

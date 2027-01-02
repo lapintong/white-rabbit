@@ -6,7 +6,8 @@ import { Rail, Sidebar, guildMentions, homeCount, summary, takeOrder } from './s
 import { MembersButton, SideMembers, memberItems, message, openProfile } from './members.js';
 import { P } from './perms.js';
 import { AddPeople, GuildDialog, InviteDialog, JoinInvite } from './settings.js';
-import { ChatPane, focused } from './chat.js';
+import { ChatPane, SearchPanel, focused } from './chat.js';
+import { SearchBox, openManual } from './manual.js';
 import { ForumPane, placeIn } from './forum.js';
 import { CalendarPane } from './calendar.js';
 import { WatchPane, placeWatch, takeWatch } from './watch.js';
@@ -59,7 +60,8 @@ function Auth() {
     ${!allowed && html`<hr /><p class="muted">${info?.ready === false ? tr("This server isn't set up yet. Its owner opens the setup link that the server showed when it started.") : info?.registration === 'closed' ? tr('New accounts are closed on this server.') : tr('New here? You need an invite link from someone on this server.')}</p>
       ${(info?.ready === false || info?.registration !== 'closed') && html`<${Form} action="Continue" onSubmit=${(f) => { if (!takeLink(f.get('link'))) throw new Error(tr("That isn't an invite link.")); setCreating(true); }}><${Field} label=${info?.ready === false ? tr('Setup link') : tr('Invite link')} name="link" required autocomplete="off" spellcheck=${false} /><//>`}`}
     ${allowed && html`<p>${isNew ? tr('Already have an account?') : tr('New here?')} <button type="button" class="link" onClick=${() => setCreating(!isNew)}>${isNew ? tr('Sign in') : tr('Create an account')}</button></p>`}
-    ${desktop && html`<p class="muted">${new URL(server).host} <button type="button" class="link" onClick=${() => desktop.setup()}>Connect to another server</button></p>`}</div></main>`;
+    ${desktop && html`<p class="muted">${new URL(server).host} <button type="button" class="link" onClick=${() => desktop.setup()}>Connect to another server</button></p>`}
+    <p><button type="button" class="link" onClick=${() => openManual()}>Manual</button></p></div></main>`;
 }
 
 /* ---------- account number ---------- */
@@ -88,7 +90,7 @@ function Friends() {
   const online = friends.filter((u) => u.status !== 'offline'), inviteTo = [...state.guilds.values()].find((g) => g.perms & P.INVITE);
   const tabs = { All: friends.length, Online: online.length, Requests: incoming.length + outgoing.length, Blocked: blocked.length };
   return html`<section class="pane" aria-label="Friends"><header class="top"><${IconButton} icon="menu" label="Open menu" onClick=${() => set({ drawer: true })} /><div class="title"><${Icon} name="users" /><h1>Friends</h1></div>
-    <div class="pills">${Object.entries(tabs).map(([t, n]) => html`<button type="button" aria-pressed=${t === tab} onClick=${() => setTab(t)}>${tr(t)} <span>${n}</span></button>`)}</div><div class="actions"><${MembersButton} /></div></header>
+    <div class="pills">${Object.entries(tabs).map(([t, n]) => html`<button type="button" aria-pressed=${t === tab} onClick=${() => setTab(t)}>${tr(t)} <span>${n}</span></button>`)}</div><div class="actions"><${MembersButton} /><${SearchBox} /></div></header>
     <div class="columns"><div class="friends"><${Form} action="Send request" onSubmit=${async (f, el) => { await api('POST', '/relationships', { username: f.get('name') }); el.reset(); setTab('Requests'); }}><${Field} label="Add a friend by username" name="name" required placeholder="username" autocomplete="off" autocapitalize="none" /><//>
     <ul class="friend-list">
       ${tab === 'All' && friends.map(friendRow)}${tab === 'Online' && online.map(friendRow)}
@@ -102,7 +104,7 @@ function Friends() {
 /* ---------- layout ---------- */
 
 function VoicePane({ c }) {
-  return html`<section class="pane" aria-label=${c.name}><header class="top"><${IconButton} icon="menu" label="Open channel list" onClick=${() => set({ drawer: true })} /><div class="title"><${Icon} name="volume" /><h1>${c.name}</h1></div><div class="actions"><${MembersButton} /></div></header><div class="columns"><${Stage} channelId=${c.id} /><${SideMembers} /></div></section>`;
+  return html`<section class="pane" aria-label=${c.name}><header class="top"><${IconButton} icon="menu" label="Open channel list" onClick=${() => set({ drawer: true })} /><div class="title"><${Icon} name="volume" /><h1>${c.name}</h1></div><div class="actions"><${MembersButton} /><${SearchBox} /></div></header><div class="columns"><${Stage} channelId=${c.id} />${state.search ? html`<${SearchPanel} c=${c} g=${guild()} />` : html`<${SideMembers} />`}</div></section>`;
 }
 function Ring() {
   const { channelId, userId, video } = state.ring, u = state.users.get(userId);
@@ -110,7 +112,7 @@ function Ring() {
     <button type="button" class="btn" onClick=${() => { go(null, channelId); join(channelId); }}>Answer</button>${video && html`<button type="button" class="btn" onClick=${() => { go(null, channelId); join(channelId, { video: true }); }}>Answer with video</button>`}<button type="button" class="btn quiet" onClick=${() => set({ ring: null })}>Dismiss</button></div>`;
 }
 /** In the desktop app, the way to the other servers stays open while this one waits or asks to sign in. */
-const beside = (page) => (desktop && state.servers.length > 1 ? html`<div class="beside"><${Rail} />${page}</div><${Menu} /><${Modals} />` : page);
+const beside = (page) => (desktop && state.servers.length > 1 ? html`<div class="beside"><${Rail} />${page}</div><${Menu} /><${Modals} />` : html`${page}<${Menu} /><${Modals} />`);
 function App() {
   if (state.phase === 'loading') return html`${beside(html`<main class="auth"><p class="muted">Connecting…</p></main>`)}<${Toasts} />`;
   const notices = {
@@ -130,8 +132,8 @@ function App() {
     <div class="notices"><${Trouble} /><${UpdateBar} /><${RestartNotice} />${!state.connected && !state.restart && html`<div class="offline" role="status">Connection lost. Reconnecting…</div>`}</div>
     <${Rail} /><${Sidebar} /><div class="shade" onClick=${() => set({ drawer: false })}></div>
     ${c ? c.type === 'voice' ? html`<${VoicePane} c=${c} />` : c.type === 'forum' ? html`<${ForumPane} key=${c.id} c=${c} />` : c.type === 'watch' ? html`<${WatchPane} key=${c.id} c=${c} />` : c.type === 'calendar' ? html`<${CalendarPane} key=${c.id} c=${c} />` : html`<${ChatPane} c=${c} AddPeople=${AddPeople} />`
-      : g?.suspended ? html`<section class="pane"><header class="top"><${IconButton} icon="menu" label="Open channel list" onClick=${() => set({ drawer: true })} /></header><div class="empty"><h2>This community is suspended</h2><p>The SuperAdmin of this server has closed it for now. Nothing was deleted.</p></div></section>`
-      : g ? html`<section class="pane"><header class="top"><${IconButton} icon="menu" label="Open channel list" onClick=${() => set({ drawer: true })} /></header><div class="empty"><h2>No text channels here</h2><p>There is nothing you can read in this community yet.</p></div></section>` : html`<${Friends} />`}
+      : g?.suspended ? html`<section class="pane"><header class="top"><${IconButton} icon="menu" label="Open channel list" onClick=${() => set({ drawer: true })} /><div class="actions"><${SearchBox} /></div></header><div class="empty"><h2>This community is suspended</h2><p>The SuperAdmin of this server has closed it for now. Nothing was deleted.</p></div></section>`
+      : g ? html`<section class="pane"><header class="top"><${IconButton} icon="menu" label="Open channel list" onClick=${() => set({ drawer: true })} /><div class="actions"><${SearchBox} /></div></header><div class="empty"><h2>No text channels here</h2><p>There is nothing you can read in this community yet.</p></div></section>` : html`<${Friends} />`}
     ${state.styling && html`<${LookPanel} key=${String(state.styling)} forum=${state.styling === 'forum' && c?.type === 'forum'} />`}
   </div><${Menu} /><${Modals} />${vault.unsaved && html`<${SaveNumber} />`}${state.ring && html`<${Ring} />`}<${Toasts} />`;
 }

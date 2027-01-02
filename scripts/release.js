@@ -20,6 +20,7 @@ if (last) {
   const appBefore = /VERSION = '([\d.]+)'/.exec(git('show', `${last}:client/js/version.js`) ?? '')?.[1];
   if (appBefore && git('diff', '--quiet', last, 'HEAD', '--', 'client', 'desktop') === null && number(app) <= number(appBefore)) problems.push(`The app changed since ${last}, but it is still ${app}. Raise it in client/js/version.js and desktop/package.json.`);
 }
+if (last && git('diff', '--quiet', last, 'HEAD', '--', 'client/js') === null && git('diff', '--quiet', last, 'HEAD', '--', 'client/js/manual') !== null) console.warn(`The app changed since ${last}, but the manuals in client/js/manual did not. Update them if people see something new.`);
 if (problems.length) { console.error(problems.join('\n')); process.exit(1); }
 console.log(`Server ${server} and app ${app} fit together.`);
 if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `server=${server}\napp=${app}\n`);

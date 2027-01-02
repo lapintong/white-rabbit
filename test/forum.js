@@ -172,8 +172,8 @@ try {
   assert.equal(await ben.locator('.post').count(), 5);
   await ben.locator('.crumbs button').last().click();
   await ben.locator('.topics li:not(.fresh)', { hasText: 'Carrot number 27' }).waitFor();
-  await ben.getByLabel('Search messages').fill('lantern');
-  await ben.getByLabel('Search messages').press('Enter');
+  await ben.getByLabel('Search the manual, settings and messages').fill('lantern');
+  await ben.getByLabel('Search the manual, settings and messages').press('Enter');
   await ben.locator('.results .post-title', { hasText: 'Moonlight picnic on Friday' }).waitFor();
   await ben.locator('.results > li', { hasText: 'Moonlight' }).getByRole('button', { name: 'Jump' }).click();
   await ben.getByRole('heading', { name: 'Moonlight picnic on Friday' }).waitFor();
