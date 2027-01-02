@@ -62,14 +62,21 @@ export function cleanLook(x) {
   if (FONTS.includes(x.font)) look.font = x.font;
   return look;
 }
+/** Which part of a moving picture is seen: x and y in percent, and the zoom. Null for a picture that doesn't move. */
+export const cleanAt = (at) => (Array.isArray(at) && at.length === 3 && at.every(Number.isFinite) ? [Math.min(100, Math.max(0, at[0])), Math.min(100, Math.max(0, at[1])), Math.min(8, Math.max(1, at[2]))] : null);
+/** A look that is kept on this device. It may also name the person's own picture above the channels, which a shared one never does. */
+export function ownLook(x) {
+  const look = cleanLook(x), { id, at } = x.picture ?? {};
+  return typeof id === 'string' && /^above-[a-z0-9-]{1,40}$/.test(id) ? { ...look, picture: { id, at: cleanAt(at) } } : look;
+}
 /** The text that people share. */
-export function lookText({ id, about, group, ...rest }, space = 1) { return JSON.stringify(rest, null, space); }
+export function lookText({ id, about, group, picture, at, ...rest }, space = 1) { return JSON.stringify(rest, null, space); }
 /** A template travels as an ordinary message, so it is end-to-end encrypted like every other. Older apps show it as a block of text. */
-export const lookMessage = (look) => `\`\`\`white-rabbit-look\n${lookText(look, 0)}\n\`\`\``;
+export const lookMessage = (look, at = null) => `\`\`\`white-rabbit-look\n${at ? JSON.stringify({ ...JSON.parse(lookText(look, 0)), at }) : lookText(look, 0)}\n\`\`\``;
 export function lookIn(text) {
   const [, inside] = /^```white-rabbit-look\n([^\n]{2,3000})\n```$/.exec(text) ?? [];
   if (!inside) return null;
-  try { return readLook(inside); } catch { return null; }
+  try { const look = readLook(inside), at = cleanAt(JSON.parse(inside).at); return at ? { ...look, at } : look; } catch { return null; }
 }
 export function readLook(text) {
   let x;

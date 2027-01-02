@@ -299,7 +299,27 @@ ipcMain.on('look', (e, chosen) => {
   save();
   speak();
   for (const o of servers) if (o !== s) o.view?.webContents.send('event', { type: 'look', look });
+  sweepPictures();
 });
+/** A person's own pictures above the channels. They belong to the look, which is the same on every server, so they can't be kept by one server's page. */
+const pictures = () => path.join(app.getPath('userData'), 'pictures');
+ipcMain.handle('picture', (e, id, bytes) => {
+  if (!from(e) || !/^above-[a-z0-9-]{1,40}$/.test(id)) return null;
+  const file = path.join(pictures(), id);
+  if (!bytes) return fs.existsSync(file) ? fs.readFileSync(file) : null;
+  if (!(bytes instanceof Uint8Array) || bytes.length > 6 * 1048576) throw new Error('That picture is too large.');
+  fs.mkdirSync(pictures(), { recursive: true });
+  fs.writeFileSync(file, bytes);
+  return null;
+});
+/** Those that no look uses any more go after a day, so that Undo can bring them back. */
+function sweepPictures() {
+  const used = JSON.stringify(look ?? null);
+  for (const id of fs.existsSync(pictures()) ? fs.readdirSync(pictures()) : []) {
+    const file = path.join(pictures(), id);
+    if (!used.includes(`"${id}"`) && fs.statSync(file).mtimeMs < Date.now() - 86_400_000) fs.rmSync(file, { force: true });
+  }
+}
 
 /** Another order for the servers in the column, or for the communities of one server, which that server's own page keeps. */
 ipcMain.on('order', (e, change) => {

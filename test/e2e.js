@@ -953,7 +953,7 @@ try {
   await editor.locator('.templates b', { hasText: '<img src=x>' }).waitFor({ state: 'detached' });
   await choose('Lagoon');
   const chooseWall = chi.waitForEvent('filechooser');
-  await editor.getByRole('button', { name: 'Use my own picture' }).click();
+  await editor.getByRole('button', { name: 'Use my own picture', exact: true }).click();
   await (await chooseWall).setFiles({ name: 'wall.png', mimeType: 'image/png', buffer: png });
   await chi.waitForFunction(() => getComputedStyle(document.querySelector('.app')).backgroundImage.startsWith('url("blob:'));
   await shot(chi, 'look-picture');

@@ -1,11 +1,11 @@
 // Running the server: approving people, ranks, bans, reports, the audit log and the settings.
 import { all, get, newId, randomToken, run, tx } from '../db.js';
 import { needLogin } from '../auth.js';
-import { claimImage, deleteFile } from '../files.js';
+import { claimAbove, claimImage, deleteFile } from '../files.js';
 import { FileReply, fail, int, limit, route, str } from '../http.js';
 import { admit, broadcast, devicesChanged, disconnect, leaveVoice, staffChanged, syncGuild, toUser, userChanged } from '../gateway.js';
 import { LEVEL, levelOf, log, makeOwner, needLevel, needOver, needOwnerCode } from '../ranks.js';
-import { changeDomain, changeNetwork, changeSettings, describe, network, ownRelay, publicSettings, changeWebPorts, chooseCertificate, forgetDns, setLogo, settings } from '../settings.js';
+import { changeDomain, changeNetwork, changeSettings, describe, network, ownRelay, publicSettings, changeWebPorts, chooseCertificate, forgetDns, setBanner, setLogo, settings } from '../settings.js';
 import { addressReport, changeCaddy, closeRouter, onReach, openFirewall, openRouter, portReport, reach, setReach, testReach } from '../reach.js';
 import { P, channelPerms } from '../perms.js';
 import { audit, deleteGuild, joinGuild, removeMember, tellAdmins } from './guilds.js';
@@ -271,6 +271,14 @@ route('PUT /api/staff/logo', ({ userId, body }) => {
   log(userId, icon ? 'changed the logo of the server' : 'removed the logo of the server');
   broadcast('config', publicSettings());
   return current();
+});
+/** The picture above the channels, where a community has none of its own. Server managers may change it too. */
+route('PUT /api/staff/banner', ({ userId, body }) => {
+  needLevel(userId, ADMIN);
+  const banner = body.banner === null ? null : claimAbove(body.banner, userId);
+  deleteFile(setBanner(banner)?.id);
+  log(userId, banner ? 'changed the picture above the channels' : 'removed the picture above the channels');
+  broadcast('config', publicSettings());
 });
 
 /* What the server can carry. Kept, so the SuperAdmin can look at it again. */

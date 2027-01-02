@@ -15,6 +15,7 @@ import { CopiedRoles, copiedIn, ForumsTab, LimitsTab } from './communities.js';
 import { ShortcutsTab } from './shortcuts.js';
 import { AppUpdate, PreLabel, appIsPre } from './updates.js';
 import { pickLogo } from './logo.js';
+import { AboveField } from './above.js';
 import { WhatsNew } from './whatsnew.js';
 
 const onlyHere = (address) => /^(localhost|127\.0\.0\.1)$/.test(new URL(address).hostname);
@@ -336,6 +337,7 @@ function OverviewTab({ g }) {
   const icon = (v) => attempt(api('PATCH', `/guilds/${g.id}`, { icon: v }));
   return html`<div class="image-row"><span class="guild-icon">${g.icon ? html`<img src=${`/files/${g.icon}`} alt="" />` : initials(g.name)}</span><button type="button" class="btn quiet" onClick=${() => pickLogo((icon) => api('PATCH', `/guilds/${g.id}`, { icon }))}>Change logo</button>${g.icon && html`<button type="button" class="btn quiet" onClick=${() => icon(null)}>Remove</button>`}</div>
     <${Form} save onSubmit=${(f) => api('PATCH', `/guilds/${g.id}`, { name: f.get('name') })}><${Field} label="Community name" name="name" required minlength="2" maxlength="100" defaultValue=${g.name} /><//>
+    ${state.info?.api >= 9 && html`<${AboveField} now=${g.banner} put=${(banner) => api('PATCH', `/guilds/${g.id}`, { banner })}>Everyone in this community sees it, whatever look they chose. Whoever runs the server can see it too.<//>`}
     ${owner && html`<hr />${heirs.length > 0 && html`<${Form} danger action="Transfer ownership" onSubmit=${(f) => { const m = g.memberMap.get(f.get('to')); confirm({ title: tr`Make ${m.user.displayName} the owner?`, text: tr("You can't take it back yourself."), action: tr('Transfer'), onYes: () => attempt(api('PUT', `/guilds/${g.id}/owner`, { userId: m.user.id })) }); }}>
       <${Field} label="Give this community to someone else"><select name="to">${heirs.map((m) => html`<option value=${m.user.id}>${m.user.displayName} (@${m.user.username})</option>`)}</select><//><//>`}
       <${Form} danger action="Delete community" onSubmit=${async (f) => { if (f.get('name') !== g.name) throw new Error(tr("The name doesn't match.")); await api('DELETE', `/guilds/${g.id}`); closeModal(); }}><${Field} label="Delete this community and everything in it" name="name" placeholder=${tr`Type “${g.name}” to confirm`} autocomplete="off" /><//>`}`;

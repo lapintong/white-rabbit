@@ -159,7 +159,7 @@ export class Message extends Component {
       <div class="body">
         ${first && html`<div class="byline">${author}<time title=${fullTime(m.created)}>${when(m.created)}</time>${m.pinned && html`<${Icon} name="pin" size=${12} />`}</div>`}
         ${m.title && html`<b class="post-title">${m.title}</b>`}
-        ${m.locked ? html`<p class="locked"><${Icon} name="lock" size=${14} /> ${tr(LOCKED[m.locked])}</p>` : editing ? html`<${Editor} m=${m} g=${g} />` : m.content && lookIn(m.content) ? html`<${LookCard} look=${lookIn(m.content)} />` : m.content && html`<${Markdown} text=${m.content} guild=${g} everyone=${m.everyone} />`}
+        ${m.locked ? html`<p class="locked"><${Icon} name="lock" size=${14} /> ${tr(LOCKED[m.locked])}</p>` : editing ? html`<${Editor} m=${m} g=${g} />` : m.content && lookIn(m.content) ? html`<${LookCard} look=${lookIn(m.content)} files=${m.attachments} />` : m.content && html`<${Markdown} text=${m.content} guild=${g} everyone=${m.everyone} />`}
         ${m.ask && !m.locked && html`<${PollCard} m=${m} c=${c} readonly=${readonly} />`}
         ${m.edited && !editing && html`<small class="edited" title=${fullTime(m.edited)}>edited</small>`}
         ${!editing && html`<${Previews} m=${m} />`}

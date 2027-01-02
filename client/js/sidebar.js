@@ -9,7 +9,7 @@ import { mayMove, moveTo, memberMenu, openProfile } from './members.js';
 import { call, isHushed, join, leave, toggleDeaf, toggleMute } from './voice.js';
 import { P, isPlace, topOrder } from './perms.js';
 import { StaffDialog, level, waitingCount } from './staff.js';
-import { Scene } from './art.js';
+import { Above } from './above.js';
 import { WatchBar } from './watch.js';
 
 export const Badge = ({ n }) => n > 0 && html`<span class="badge" aria-label=${tr`${n} mentions`}>${n > 99 ? '99+' : n}</span>`;
@@ -182,7 +182,7 @@ export function Sidebar() {
   const g = guild(), me = state.users.get(state.me.id), where = call.channelId && findChannel(call.channelId);
   const status = (s) => [tr(STATUS_LABEL[s]), () => attempt(api('PATCH', '/me', { status: s }))];
   return html`<div class="sidebar">
-    ${prefs.look.banner !== 'off' && html`<div class="banner"><${Scene} kind=${prefs.look.banner} /></div>`}
+    <${Above} />
     ${g ? html`<button type="button" class="guild-name" onClick=${(e) => openMenu(e, guildItems(g))}><span><small title=${tr`Community on the server ${state.config.name}`}>Community on ${state.config.name}</small>${g.name}</span><${Icon} name="down" size=${18} /></button>` : level() === 3 ? html`<button type="button" class="guild-name" onClick=${(e) => openMenu(e, [[tr('Change name and logo'), () => openModal(StaffDialog, { open: 'General' }), { icon: 'edit' }], [tr('Server administration'), () => openModal(StaffDialog), { icon: 'shield' }]])}><span><small>Server</small>${state.config.name}</span><${Icon} name="down" size=${18} /></button>` : html`<div class="guild-name"><span><small>Server</small>${state.config.name}</span></div>`}
     ${!g && html`<button type="button" class="find-dm" onClick=${() => openModal(FindDm)}>Find or start a conversation</button>`}
     ${g && g.perms & P.INVITE ? html`<button type="button" class="btn invite-btn" onClick=${() => openModal(InviteDialog, { g })}><${Icon} name="adduser" size=${18} /> Invite people</button>` : null}

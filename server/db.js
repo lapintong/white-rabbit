@@ -116,6 +116,10 @@ CREATE TABLE IF NOT EXISTS emojis (
 CREATE TABLE IF NOT EXISTS sounds (
   id TEXT PRIMARY KEY, file TEXT NOT NULL, user_id TEXT NOT NULL REFERENCES users ON DELETE CASCADE, name TEXT NOT NULL, emoji TEXT NOT NULL
 );
+-- Templates for the look of the app, each with the file of its picture above the channels, if that came along, and the part of it that is seen.
+CREATE TABLE IF NOT EXISTS looks (
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users ON DELETE CASCADE, look TEXT NOT NULL, file TEXT, at TEXT NOT NULL DEFAULT 'null'
+);
 -- End-to-end encryption. Everything here is either public keys or sealed with keys the server never has.
 CREATE TABLE IF NOT EXISTS device_keys (
   device_id TEXT PRIMARY KEY REFERENCES sessions (device_id) ON DELETE CASCADE, user_id TEXT NOT NULL, json TEXT NOT NULL
@@ -230,7 +234,7 @@ const EPOCH = Date.UTC(2024, 0, 1);
 let last = 0;
 export function newId() {
   // 'roles' is in the list because moving to 1.1 makes some.
-  last ||= Math.max(...['messages', 'users', 'staff_log', 'audit', 'reports', 'sounds', 'roles'].map((t) => Number(db.prepare(`SELECT MAX(id) AS m FROM ${t}`).get().m ?? 0)));
+  last ||= Math.max(...['messages', 'users', 'staff_log', 'audit', 'reports', 'sounds', 'looks', 'roles'].map((t) => Number(db.prepare(`SELECT MAX(id) AS m FROM ${t}`).get().m ?? 0)));
   last = Math.max(last + 1, (Date.now() - EPOCH) * 4096);
   return String(last).padStart(16, '0');
 }
@@ -275,6 +279,8 @@ if (!db.prepare("SELECT 1 FROM pragma_table_info('guilds') WHERE name = 'copied_
   for (const { g, ids } of db.prepare("SELECT guild_id AS g, json_group_array(r.id) AS ids FROM roles r JOIN guilds g ON g.id = r.guild_id WHERE g.copied_roles = '[]' AND ((r.name = ? AND r.perms = ?) OR (r.name = ? AND r.perms = ?)) GROUP BY guild_id").all('Moderator', MODERATOR, 'Admin', ADMIN)) db.prepare('UPDATE guilds SET copied_roles = ?, copied_decided = 1 WHERE id = ?').run(ids, g);
   db.exec('COMMIT');
 }
+// The picture above the channels, and the part of it that is seen.
+if (!db.prepare("SELECT 1 FROM pragma_table_info('guilds') WHERE name = 'banner'").get()) db.exec("BEGIN IMMEDIATE; ALTER TABLE guilds ADD COLUMN banner TEXT; ALTER TABLE guilds ADD COLUMN banner_at TEXT NOT NULL DEFAULT 'null'; COMMIT");
 db.exec(`
 -- Links with which the SuperAdmin lets one person create communities.
 CREATE TABLE IF NOT EXISTS creation_invites (

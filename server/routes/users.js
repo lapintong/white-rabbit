@@ -130,15 +130,16 @@ export function eraseAccount(userId) {
   disconnect(userId);
   for (const c of all("SELECT c.id, c.type, c.owner_id FROM channels c JOIN recipients r ON r.channel_id = c.id WHERE r.user_id = ? AND c.type = 'group'", userId)) removeFromGroup(c, userId);
   for (const { guild_id: g } of guilds) removeMember(g, userId);
-  const sounds = all('SELECT file FROM sounds WHERE user_id = ?', userId);
+  const sounds = all('SELECT file FROM sounds WHERE user_id = ?', userId), looks = all('SELECT file FROM looks WHERE user_id = ?', userId);
   tx(() => {
-    for (const table of ['sounds', 'sessions', 'relationships', 'reactions', 'reads', 'topic_reads', 'poll_voters', 'event_replies', 'silences', 'movers', 'identity_keys', 'key_vaults', 'key_backups', 'device_keys', 'mentions', 'bans']) run(`DELETE FROM ${table} WHERE user_id = ?`, userId);
+    for (const table of ['sounds', 'looks', 'sessions', 'relationships', 'reactions', 'reads', 'topic_reads', 'poll_voters', 'event_replies', 'silences', 'movers', 'identity_keys', 'key_vaults', 'key_backups', 'device_keys', 'mentions', 'bans']) run(`DELETE FROM ${table} WHERE user_id = ?`, userId);
     run('DELETE FROM relationships WHERE other_id = ?', userId);
     run('DELETE FROM key_signatures WHERE user_id = ? OR signer_id = ?', userId, userId);
     run(`UPDATE users SET username = ?, display_name = 'Deleted account', login_hash = ?, avatar = NULL, bio = '', tags = '[]', custom_status = '', status = 'invisible', standing = 'deleted', rank = '' WHERE id = ?`, `deleted_${userId}`, randomToken(), userId);
   });
   deleteFile(avatar);
-  for (const { file } of sounds) deleteFile(file);
+  for (const { file } of [...sounds, ...looks]) deleteFile(file);
+  if (looks.length) broadcast('looks', {});
   if (sounds.length) broadcast('sounds', {});
   userChanged(userId);
   for (const { other_id: other } of related) syncRelationships(other);

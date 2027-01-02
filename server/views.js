@@ -69,6 +69,7 @@ export function guild(guildId, userId, memberList = members(guildId)) {
   const visible = channels.filter((c) => c.perms & P.VIEW || parents.has(c.row.id));
   return {
     id: g.id, name: g.name, icon: g.icon, ownerId: g.owner_id, perms: ctx.base, top: ctx.owner ? 1e9 : ctx.top, limits: limitsOf(guildId).limits, ...(ctx.base & P.MANAGE_GUILD && { forumRules: JSON.parse(g.forum_rules) }), ...(g.suspended && { suspended: true }),
+    ...(g.banner && { banner: { id: g.banner, at: JSON.parse(g.banner_at) } }),
     ...copied(g, ctx), ...movers(g, userId, ctx),
     ...(g.afk_channel && { afk: { channelId: g.afk_channel, minutes: g.afk_minutes } }),
     roles: all('SELECT id, name, color, perms, position, hoist, mentionable FROM roles WHERE guild_id = ? ORDER BY position DESC', guildId),

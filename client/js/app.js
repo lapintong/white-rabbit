@@ -23,6 +23,7 @@ import { askCopiedRoles, showNotices } from './communities.js';
 import { AppUpdate, RestartNotice, UpdateBar, offerUpdate } from './updates.js';
 import { VERSION, tooOld } from './version.js';
 import { LookPanel, loadWallpaper } from './lookpanel.js';
+import { sweepPictures } from './above.js';
 import { Scene } from './art.js';
 
 /* ---------- signing in ---------- */
@@ -239,6 +240,7 @@ addEventListener('keydown', (e) => {
 wire();
 applyTheme();
 loadWallpaper();
+sweepPictures().catch(() => {});
 loadWallpaper('forumWallpaper');
 takeLink(location.pathname);
 const askServer = () => api('GET', '/info').then((info) => { set({ info }); return followLanguage(); }, () => {});

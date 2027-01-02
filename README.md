@@ -220,6 +220,7 @@ Whoever runs the server **can't** read messages or files. They **can** see:
 - names and topics of communities, channels and threads, names of categories and separators, names and descriptions of forum sections, the banner of a forum and the names and style of its levels, profiles with their tags, avatars, logos and custom emoji
 - which forum topic a post belongs to, and which topics are pinned or locked, but not their titles
 - links that people post in channels and forums, for a moment, if link previews are on. It keeps no record of them. See [Link previews](#link-previews)
+- pictures above the channels of communities and of the server, and templates that people add to the server, with their picture if they included it, and who added them
 - sounds that people add to the soundboard, with their names and who added them, but not who plays which sound in a call
 - which messages hold a poll, how many answers it has, who has voted and the totals per answer, but not the question, the words of the answers or who chose what
 - who added an event to a calendar and when, who is invited by name and who answered, but not the event, its date or the answers
@@ -357,6 +358,16 @@ w2g.tv isn't part of White Rabbit, and the app says so before it opens. The site
 
 In a web browser, a button opens the site in a new tab, because it doesn't allow browsers to show it inside another page.
 
+## Pictures above the channels
+
+The strip above the channel list can show a picture. There are three, and the first one that is set is shown:
+
+1. **The community's.** Whoever manages a community sets it in its settings, under Overview.
+2. **The server's.** Server managers and the SuperAdmin set it behind the shield button, under General. It also shows in direct messages.
+3. **Your own.** Choose it in **Change the look**, under "Scene above the channels". It belongs to your look and stays on your device. The desktop app shows it on all your servers, a browser only on the server where you chose it.
+
+Without any of them you see the drawing of your template. Nobody can switch off the pictures of the community and the server for themselves. The sign-in page keeps its drawing. PNG, JPEG and WebP pictures can have up to 20 MB and are cut and made small on your device. GIFs keep moving and can have up to 5 MB. They stand still for people who asked their device for less motion. Pictures of communities and of the server are not encrypted.
+
 ## Your own look
 
 Everyone chooses how their own app looks: click your name, then **Change the look**. Start from a template (Classic, Wonder, Lagoon, Citrus, Ink, Old School, Lucky, Lucky-extra, Tibz, Zeltragh, Rupture, thirteen inspired by well-known games such as Diablo IV, Elite Dangerous and DCS World, or six video game styles, each in light and dark) and change colors, shapes, message style, font, text size and background while you see the result. Save it as your own template, and change or rename it whenever you like.
@@ -365,9 +376,9 @@ Everyone chooses how their own app looks: click your name, then **Change the loo
 
 **Games.** The templates inspired by real games use our own drawings, colors and free fonts, and hold no artwork, logos or fan art. The studios' fan rules cover things like fan sites and videos, not files handed out inside an app. White Rabbit isn't made or approved by those studios, and the names belong to their owners. To see official artwork or fan art, use a picture you have as your own background: it stays on your device.
 
-**Sharing.** "Share with people here" posts a template to a channel or conversation, where others get a button to use it. It is an ordinary message, so it is end-to-end encrypted and only people who can read that channel see it. For someone on another server, copy it as text.
+**Sharing.** "Share with people here" offers two ways. "Send in a channel" posts a template to a channel or conversation, where others get a button to use it. It is an ordinary message, so it is end-to-end encrypted and only people who can read that channel see it. "Add to this server" puts it in everyone's look editor, under "From this server". That one is not encrypted. Everyone may add up to 10, newcomers after the same wait as for sounds, and a server holds up to 200. The SuperAdmin can change both numbers under General. You can replace and remove your own, and server assistants and managers can remove any. Whoever uses a template keeps a copy. Your own picture above the channels only goes along if you tick "Include my own picture". For someone on another server, copy the template as text.
 
-Unless you share it, your look stays on your device. The server never learns it either way. A template only holds colors and choices. It can't run code or load anything from the internet, so using one from someone else is safe. Your own background picture isn't uploaded and isn't part of a template. The desktop app uses one look for all your servers, but a background picture only on the server where you chose it. The red screen that tells the SuperAdmin about a server nobody can reach stays red in every look.
+Unless you share it, your look stays on your device. The server only learns a template that you add to it. A template only holds colors and choices. It can't run code or load anything from the internet, so using one from someone else is safe. Your own background picture isn't uploaded and isn't part of a template. The desktop app uses one look for all your servers, but a background picture only on the server where you chose it. The red screen that tells the SuperAdmin about a server nobody can reach stays red in every look.
 
 ## Languages
 

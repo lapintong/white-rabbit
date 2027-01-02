@@ -269,6 +269,13 @@ try {
   await page.waitForFunction(() => document.documentElement.dataset.layout === 'float');
   if (process.env.SHOTS) await other.screenshot({ path: path.join(process.env.SHOTS, 'desktop-look.png') });
   await other.getByRole('button', { name: 'Done' }).click();
+  // The same goes for a picture above the channels, which the app keeps itself.
+  await other.evaluate(async () => {
+    const { prefs, setPrefs } = await import('/js/store.js'), { keepPicture } = await import('/js/above.js'), c = Object.assign(document.createElement('canvas'), { width: 32, height: 11 });
+    c.getContext('2d').fillRect(0, 0, 32, 11);
+    setPrefs({ look: { ...prefs.look, picture: await keepPicture(await new Promise((r) => c.toBlob(r)), null) } });
+  });
+  await page.waitForFunction(() => document.querySelector('.sidebar .banner img')?.naturalWidth === 32);
   // So is the language, and the window's own parts follow it. What a SuperAdmin sets only counts for that server.
   const speak = (p, lang) => p.evaluate(async (l) => (await import('/js/store.js')).setPrefs({ lang: l }), lang), spoken = (p, lang) => p.waitForFunction((l) => document.documentElement.lang === l, lang);
   const menus = () => app.evaluate(({ Menu }) => Menu.getApplicationMenu().items.map((i) => i.label));
@@ -307,6 +314,7 @@ try {
   await page.locator('.chan button', { hasText: 'Welcome' }).first().click();
   await page.locator('.msg', { hasText: 'Sent from the desktop app' }).waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.dataset.layout), 'float', 'the look is kept');
+  await page.waitForFunction(() => document.querySelector('.sidebar .banner img')?.naturalWidth === 32);
   await page.getByRole('button', { name: 'Friends and messages on Warren' }).click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Remove from the list' }).click();
   await page.getByRole('button', { name: 'Remove', exact: true }).click();

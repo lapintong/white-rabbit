@@ -753,6 +753,71 @@ test('address: the test needs approval, finds what is wrong, and a visitor from 
   assert.ok(isPublic('172.32.0.1') && isPublic('8.8.8.8'));
 });
 
+test('pictures above the channels: the server\'s by its managers, a community\'s by those who manage it', async () => {
+  const [a, b] = [await user(), await user()], g = await guild(a, b), put = async (u, type = 'image/png', size = 90) => (await (await fetch(`${base}/api/uploads?name=picture`, { method: 'POST', headers: { authorization: `Bearer ${u.token}`, 'content-type': type }, body: Buffer.alloc(size, 1) })).json()).id;
+  const there = async (id) => (await fetch(`${base}/files/${id}`)).status, url = `/guilds/${g.id}`;
+  await b.patch(url, { banner: { file: await put(b), at: null } }, 403);
+  const first = await put(a);
+  await a.patch(url, { banner: { file: first, at: null } });
+  assert.deepEqual((await latest(b, g.id)).banner, { id: first, at: null });
+  await a.patch(url, { name: 'Same picture' });
+  assert.equal((await latest(a, g.id)).banner.id, first);
+  const second = await put(a, 'image/gif');
+  for (const at of [[0, 0, 9], [0, 0], [-1, 0, 1], ['0', 0, 1], 'x']) await a.patch(url, { banner: { file: second, at } }, 400);
+  await a.patch(url, { banner: { file: await put(a, 'image/svg+xml'), at: null } }, 400);
+  await a.patch(url, { banner: { file: await put(a, 'image/png', 5 * 1048576 + 1), at: null } }, 400);
+  await a.patch(url, { banner: { file: second, at: [10, 20.5, 2] } });
+  assert.deepEqual([(await latest(b, g.id)).banner, await there(first), await there(second)], [{ id: second, at: [10, 20.5, 2] }, 404, 200]);
+  assert.ok((await a.get(`/guilds/${g.id}/audit`)).some((l) => l.action === 'changed the picture above the channels'));
+  await a.patch(url, { banner: null });
+  assert.deepEqual([(await latest(b, g.id)).banner, await there(second)], [undefined, 404]);
+
+  const third = await put(a, 'image/gif');
+  await a.put('/staff/banner', { banner: { file: third, at: null } }, 403);
+  await owner.put(`/staff/people/${a.id}/rank`, { rank: 'moderator' });
+  await a.put('/staff/banner', { banner: { file: third, at: null } }, 403);
+  await owner.put(`/staff/people/${a.id}/rank`, { rank: 'admin' });
+  await a.put('/staff/banner', { banner: { file: third, at: [50, 50, 1] } });
+  await b.wait('config', (c) => c.banner?.id === third);
+  await a.put('/staff/banner', { banner: null });
+  assert.equal(await there(third), 404);
+  const last = await put(a);
+  await a.patch(url, { banner: { file: last, at: null } });
+  await a.del(url);
+  assert.equal(await there(last), 404, 'it goes with its community');
+});
+
+test('shared templates: known settings only, limits of the SuperAdmin, removed by whoever added them or the staff', async () => {
+  const [a, b] = [await user(), await user()], look = { name: 'Night pier', light: { ground: '#112233', panel: '#ffffff', accent: '#ff0000' }, dark: {}, round: 9, evil: 'url(x)', picture: { id: 'above-x' } };
+  const put = async (u) => (await (await fetch(`${base}/api/uploads?name=picture`, { method: 'POST', headers: { authorization: `Bearer ${u.token}`, 'content-type': 'image/gif' }, body: Buffer.alloc(90, 1) })).json()).id;
+  const { id } = await a.post('/looks', { look });
+  await b.wait('looks');
+  const seen = (await b.get('/looks')).looks.find((l) => l.id === id);
+  assert.deepEqual([seen.look.name, seen.look.light.ground, seen.look.round, seen.look.evil, seen.look.picture, seen.mine, seen.by, seen.picture], ['Night pier', '#112233', 9, undefined, undefined, false, undefined, undefined]);
+  assert.equal((await owner.get('/looks')).looks.find((l) => l.id === id).by, a.name);
+  for (const bad of [null, 'x', [], {}]) await a.post('/looks', { look: bad }, 400);
+  await b.put(`/looks/${id}`, { look }, 403);
+  await b.del(`/looks/${id}`, 403);
+  const file = await put(a);
+  await a.put(`/looks/${id}`, { look: { ...look, name: 'Day pier' }, picture: { file, at: [1, 2, 3] } });
+  const now = (await a.get('/looks')).looks.find((l) => l.id === id);
+  assert.deepEqual([now.look.name, now.picture, now.mine], ['Day pier', { id: file, at: [1, 2, 3] }, true]);
+  await owner.patch('/staff/settings', { looksEach: 1 });
+  assert.equal((await a.get('/looks')).each, 1);
+  await a.post('/looks', { look }, 400);
+  await owner.patch('/staff/settings', { looksEach: 10, looksTotal: 1 });
+  await b.post('/looks', { look }, 400);
+  await owner.patch('/staff/settings', { looksTotal: 200 });
+  await owner.patch('/staff/settings', { looksEach: -1 }, 400);
+  await owner.del(`/looks/${id}`);
+  assert.equal((await fetch(`${base}/files/${file}`)).status, 404);
+  assert.ok((await owner.get('/staff/log')).some((l) => l.action === 'removed a template of' && l.detail === 'Day pier'));
+  const mine = await put(b);
+  await b.post('/looks', { look, picture: { file: mine, at: null } });
+  await b.post('/me/delete', { login: b.login });
+  assert.deepEqual([(await a.get('/looks')).looks.length, (await fetch(`${base}/files/${mine}`)).status], [0, 404]);
+});
+
 test('soundboard: one for the whole server, up to 2 MB, deleted by whoever added it or a moderator', async () => {
   const [a, b, c] = [await user(), await user(), await user()]; // they share no community
   const upload = async (u, size, type = 'audio/mpeg') => (await (await fetch(`${base}/api/uploads?name=sound`, { method: 'POST', headers: { authorization: `Bearer ${u.token}`, 'content-type': type }, body: Buffer.alloc(size, 1) })).json()).id;
@@ -1224,7 +1289,7 @@ test('data from 1.0.0: the staff of the server keeps its powers as roles, and th
   const once = async () => { const [p] = await boot({ DATA_DIR: old, STUN_PORT: '34789' }); p.removeAllListeners('exit'); await new Promise((r) => { p.on('exit', r); p.kill(); }); };
   await once();
   const db = new DatabaseSync(file), rules = { topics: 1, replies: 0, files: 0, moderate: 0, boards: 0 };
-  for (const column of ['limits', 'own_limits', 'suspended', 'forum_rules', 'afk_channel', 'afk_minutes', 'copied_roles', 'copied_decided']) db.exec(`ALTER TABLE guilds DROP COLUMN ${column}`);
+  for (const column of ['limits', 'own_limits', 'suspended', 'forum_rules', 'afk_channel', 'afk_minutes', 'copied_roles', 'copied_decided', 'banner', 'banner_at']) db.exec(`ALTER TABLE guilds DROP COLUMN ${column}`);
   db.exec(`ALTER TABLE members DROP COLUMN allow; ALTER TABLE members DROP COLUMN visiting; ALTER TABLE users DROP COLUMN may_create; DROP TABLE notices; DROP TABLE creation_invites;
     INSERT INTO users (id, username, display_name, login_hash, rank) VALUES ('1', 'a', 'A', 'a', 'superadmin'), ('2', 'b', 'B', 'b', 'admin'), ('3', 'c', 'C', 'c', 'moderator'), ('4', 'd', 'D', 'd', '');
     INSERT INTO guilds VALUES ('10', 'One', NULL, '1'), ('11', 'Two', NULL, '4'); INSERT INTO roles (id, guild_id, name, perms) VALUES ('10', '10', 'everyone', 1), ('11', '11', 'everyone', 1);

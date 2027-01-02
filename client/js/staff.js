@@ -10,6 +10,7 @@ import { Message } from './chat.js';
 import { RATES, SIZES } from './share.js';
 import { Autostart, PreLabel, ServerUpdate, appIsPre, mayUpdate } from './updates.js';
 import { pickLogo } from './logo.js';
+import { AboveField } from './above.js';
 
 export const LEVEL = { '': 0, moderator: 1, admin: 2, superadmin: 3 };
 /** Ranks are about running the server. They have names of their own, because “Admin” and “Moderator” belong to communities. */
@@ -134,7 +135,7 @@ function Log() {
   const load = async () => { const r = await attempt(api('GET', `/staff/log?before=${list.at(-1)?.id ?? ''}`)); if (r) { setList([...list, ...r]); setMore(r.length === 200); } };
   useEffect(() => { load(); }, []);
   // What people wrote themselves, such as the reason of a ban, stays as it is.
-  const detail = (l) => (['banned', 'refused', 'deleted a sound of', 'created the community', 'joined the community', 'deleted the community', 'suspended the community', 'reopened the community', 'set the limits of the community', 'made an invite to create a community'].includes(l.action) ? l.detail : l.action === 'set' ? l.detail.split(', ').map(heard).join(', ') : heard(l.detail)) ?? '';
+  const detail = (l) => (['banned', 'refused', 'deleted a sound of', 'removed a template of', 'created the community', 'joined the community', 'deleted the community', 'suspended the community', 'reopened the community', 'set the limits of the community', 'made an invite to create a community'].includes(l.action) ? l.detail : l.action === 'set' ? l.detail.split(', ').map(heard).join(', ') : heard(l.detail)) ?? '';
   const line = (l) => `${at(l.by)} ${heard(l.action)} ${at(l.target)}${l.target && l.detail ? tr(': ') : ''}${detail(l)}`;
   const shown = list.filter((l) => line(l).toLowerCase().includes(q.toLowerCase()));
   return html`<div class="report-bar"><input type="search" aria-label="Search the log" placeholder="Person or action…" value=${q} onInput=${(e) => setQ(e.target.value)} />
@@ -162,19 +163,25 @@ function useSettings() {
   };
   return [s, save, setS];
 }
+const most = (list, value, onChange) => pick([...new Set([...list, value])].sort((a, b) => a - b).map((v) => [v, v || tr('None')]), value, (v) => onChange(Number(v)));
 const pick = (list, value, onChange) => html`<select value=${value} onChange=${(e) => onChange(e.target.value)}>${list.map(([v, l]) => html`<option value=${v}>${l}</option>`)}</select>`;
-function General() {
+/** What server managers can change as well. */
+const ServerPicture = () => html`<${AboveField} now=${state.config.banner} put=${(banner) => api('PUT', '/staff/banner', { banner })}>It shows in every community without a picture of its own, and in direct messages. Server managers can change it too.<//>`;
+const General = () => (level() === 3 ? html`<${Settings} />` : html`<${ServerPicture} />`);
+function Settings() {
   const [s, save, setS] = useSettings();
   if (!s) return html`<p>Loading…</p>`;
   const { settings: o } = s, put = (patch) => attempt(save(patch)), logo = async (icon) => setS(await api('PUT', '/staff/logo', { icon }));
   return html`<div class="image-row"><span class="guild-icon">${o.icon ? html`<img src=${`/files/${o.icon}`} alt="" />` : html`<${Icon} name="chat" size=${24} />`}</span><button type="button" class="btn quiet" onClick=${() => pickLogo(logo)}>Change logo</button>${o.icon && html`<button type="button" class="btn quiet" onClick=${() => attempt(logo(null))}>Remove</button>`}</div>
     <p class="muted">The logo is on the server's button at the top left, and on the sign-in page. Anyone who opens this server's address can see it.</p>
+    ${state.info?.api >= 9 && html`<${ServerPicture} />`}
     <${Form} save onSubmit=${(f) => save({ name: f.get('name') })}><${Field} label="Name of this server" name="name" required maxlength="60" defaultValue=${o.name} /><//>
     <${Field} label="New accounts" hint="Approval is the only choice that keeps a banned person from simply making another account.">${pick([['approval', tr('With an invite, after approval')], ['invite', tr('With an invite')], ['open', tr('Open to everyone')], ['closed', tr('Closed')]], o.registration, (registration) => put({ registration }))}<//>
     <${Field} label="Newcomers" hint="Until then they can't send files, invite people or write to strangers. The server's assistants and managers can trust someone sooner.">${pick([[0, tr('No limits')], [1, tr('Limited for 1 hour')], [24, tr('Limited for 1 day')], [168, tr('Limited for 1 week')], [720, tr('Limited for 30 days')]], o.newcomerHours, (v) => put({ newcomerHours: Number(v) }))}<//>
     <${Field} label="Language for everyone" hint="With one language set, nobody can choose another in their own settings.">${pick([['choice', tr('Each person chooses')], ...Object.entries(LANGUAGES)], o.language ?? 'choice', (language) => put({ language }))}<//>
     <${Field} label="Largest file for members" hint="Server managers can send up to 2 GB. You have no limit. A community can have a lower one.">${pick([...new Set([10, 25, 50, 100, 250, 500, o.maxUploadMb])].sort((a, b) => a - b).map((v) => [v, tr`${v} MB`]), o.maxUploadMb, (v) => put({ maxUploadMb: Number(v) }))}<//>
     ${o.linkPreviews !== undefined && html`<${Toggle} label="Link previews" hint="When someone posts a link in a channel, this server fetches the page's title and picture. It then sees that link, but keeps no record of it, and the site sees this server's address. Never in direct messages." checked=${o.linkPreviews} onChange=${(linkPreviews) => put({ linkPreviews })} />`}
+    ${o.looksEach !== undefined && html`<h3>Shared templates</h3><p class="muted">People can add their own look to this server, for everyone here. They are not encrypted.</p><div class="two"><${Field} label="Most per person">${most([0, 5, 10, 20, 50, 100], o.looksEach, (v) => put({ looksEach: v }))}<//><${Field} label="Most on this server">${most([50, 100, 200, 500, 1000], o.looksTotal, (v) => put({ looksTotal: v }))}<//></div>`}
     ${state.info?.api >= 6 && html`<${Autostart} />`}`;
 }
 function Streaming() {
@@ -433,4 +440,4 @@ function Address() {
 export const waitingCount = () => (state.staff ? state.staff.requests + state.staff.reports : 0);
 export const StaffDialog = ({ open: first }) => html`<${Tabs} title="Server administration" cls="has-scope of-server" scope=${html`<${Scope}>For the people who run this server. It gives no rights inside communities.<//>`} huge first=${first} note=${html`${tr`Server version ${state.staff?.version ?? tr('unknown')} · App version ${VERSION}`}<${PreLabel} on=${appIsPre()} />`} tabs=${[
   ['Requests', Requests, state.staff?.requests], ['Reports', Reports, state.staff?.reports], level() >= 2 && ['People', People], ['Bans', Bans], level() >= 2 && ['Audit log', Log],
-  level() === 3 && ['Communities', Communities], level() === 3 && ['Address', Address], level() === 3 && ['Server check', ServerCheck], level() === 3 && ['General', General], level() === 3 && ['Streaming', Streaming], level() === 3 && ['Network', Network], mayUpdate() && ['Updates', ServerUpdate]]} />`;
+  level() === 3 && ['Communities', Communities], level() === 3 && ['Address', Address], level() === 3 && ['Server check', ServerCheck], (level() === 3 || (level() === 2 && state.info?.api >= 9)) && ['General', General], level() === 3 && ['Streaming', Streaming], level() === 3 && ['Network', Network], mayUpdate() && ['Updates', ServerUpdate]]} />`;

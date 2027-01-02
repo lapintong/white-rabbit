@@ -1,5 +1,5 @@
 import { all, get, newId, randomToken, run, tx } from '../db.js';
-import { claimImage, deleteFile } from '../files.js';
+import { claimAbove, claimImage, deleteFile } from '../files.js';
 import { fail, idList, int, limit, route, str } from '../http.js';
 import { callOf, leaveVoice, memberJoined, memberLeft, moveVoice, syncGuild, toUser, toUsers, voiceIn } from '../gateway.js';
 import { needRoom, cleanLimits, isFull, limitsOf, memberCount, newLimits, storageOf } from '../limits.js';
@@ -74,12 +74,17 @@ route('PATCH /api/guilds/:g', ({ userId, params, body }) => {
   need(params.g, userId, P.MANAGE_GUILD);
   const g = get('SELECT * FROM guilds WHERE id = ?', params.g);
   const name = body.name === undefined ? g.name : str(body.name, 'Community name', { min: 2 });
-  if (body.icon) needRoom(g.id, [String(body.icon)]);
+  needRoom(g.id, [body.icon, body.banner?.file].filter(Boolean).map(String));
   const limits = body.limits === undefined ? g.own_limits : JSON.stringify(cleanLimits(body.limits, JSON.parse(g.limits)));
   const rules = body.forumRules === undefined ? g.forum_rules : JSON.stringify(cleanRules(g.id, body.forumRules));
   const icon = body.icon === undefined ? g.icon : body.icon === null ? null : claimImage(body.icon, userId);
-  run('UPDATE guilds SET name = ?, icon = ?, own_limits = ?, forum_rules = ? WHERE id = ?', name, icon, limits, rules, g.id);
+  const banner = body.banner === undefined ? { id: g.banner, at: JSON.parse(g.banner_at) } : body.banner === null ? null : claimAbove(body.banner, userId);
+  run('UPDATE guilds SET name = ?, icon = ?, banner = ?, banner_at = ?, own_limits = ?, forum_rules = ? WHERE id = ?', name, icon, banner?.id ?? null, JSON.stringify(banner?.at ?? null), limits, rules, g.id);
   if (icon !== g.icon) deleteFile(g.icon);
+  if ((banner?.id ?? null) !== g.banner) {
+    deleteFile(g.banner);
+    audit(g.id, userId, banner ? 'changed the picture above the channels' : 'removed the picture above the channels');
+  }
   if (limits !== g.own_limits) audit(g.id, userId, 'changed the limits of the community');
   if (rules !== g.forum_rules) audit(g.id, userId, 'changed who may do what in forums');
   if (name === g.name && icon === g.icon) return syncGuild(g.id);
@@ -107,7 +112,7 @@ route('DELETE /api/guilds/:g', ({ userId, params }) => {
 export function deleteGuild(g) {
   const params = { g };
   const members = all('SELECT user_id FROM members WHERE guild_id = ?', params.g).map((m) => m.user_id);
-  const images = [get('SELECT icon FROM guilds WHERE id = ?', params.g).icon, ...all('SELECT id FROM emojis WHERE guild_id = ?', params.g).map((e) => e.id),
+  const own = get('SELECT icon, banner FROM guilds WHERE id = ?', params.g), images = [own.icon, own.banner, ...all('SELECT id FROM emojis WHERE guild_id = ?', params.g).map((e) => e.id),
     ...all('SELECT f.banner FROM forums f JOIN channels c ON c.id = f.channel_id WHERE c.guild_id = ?', params.g).map((f) => f.banner)];
   for (const c of all("SELECT id FROM channels WHERE guild_id = ? AND type = 'voice'", params.g)) for (const v of voiceIn(c.id)) leaveVoice(v.userId);
   tx(() => {

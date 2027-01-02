@@ -382,6 +382,10 @@ button, .btn, .icon-btn, .chan, .person, a, input, select, textarea, .choice, .t
 /* ---------- looks: what a person's template changes (js/look.js sets the values) ---------- */
 .avatar svg { display: block; width: 100%; height: 100%; border-radius: var(--av); }
 .banner { height: 112px; flex: none; overflow: hidden; } .banner svg { display: block; width: 100%; height: 100%; }
+.framed { position: relative; left: 50%; transform: translateX(-50%); height: 100%; aspect-ratio: 320 / 112; min-width: 100%; overflow: hidden; } .framed > * { display: block; width: 100%; height: 100%; object-fit: cover; }
+.banner .framed { aspect-ratio: auto; width: max(100%, 320px); } .above-now { width: 320px; max-width: 100%; aspect-ratio: 320 / 112; overflow: hidden; border-radius: var(--r2); margin: 8px 0 10px; background: var(--rail); } .look .callout { margin: 12px 0; } .look .setting + .btn { margin-bottom: 8px; }
+.above-cut { position: relative; aspect-ratio: 320 / 112; overflow: hidden; border-radius: var(--r2); margin: 14px 0; background: var(--rail); cursor: grab; touch-action: none; } .above-cut:active { cursor: grabbing; } .above-cut .framed > * { pointer-events: none; }
+.above-cut::before, .above-cut::after { content: ''; position: absolute; top: 0; bottom: 0; width: 10.5%; background: #000a; z-index: 1; pointer-events: none; } .above-cut::before { left: 0; } .above-cut::after { right: 0; }
 .auth.with-scene { grid-template-columns: 1.15fr minmax(0, 1fr); padding: 0; } .with-scene > .auth-scene { width: 100%; height: 100%; display: block; } .with-scene .auth-card { padding: 24px; max-height: 100%; overflow-y: auto; }
 
 [data-layout=float] body, [data-messages=bubbles] body { background: var(--ground); }
