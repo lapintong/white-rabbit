@@ -33,7 +33,7 @@ const manage = async (p, tab) => { await p.getByRole('button', { name: /^Server 
 /** The settings of the community on screen. */
 const community = async (p, tab) => { await p.locator('.guild-name').click(); await p.getByRole('menuitem', { name: 'Community settings' }).click(); await p.getByRole('tab', { name: tab, exact: true }).click(); };
 const chan = (p, name) => p.locator('.chan button', { hasText: name }).first();
-const text = (p) => p.locator('.writer textarea').last();
+const text = (p) => p.locator('.writer .paper').last();
 const post = (p, t) => p.locator('.post', { hasText: t }).last();
 
 try {
@@ -96,7 +96,7 @@ try {
   await text(ben).fill('Who brings the lantern?');
   await text(ben).selectText();
   await ben.getByRole('button', { name: 'Bold' }).click();
-  assert.equal(await text(ben).inputValue(), '**Who brings the lantern?**');
+  assert.equal(await text(ben).innerText(), '**Who brings the lantern?**');
   await text(ben).press('End');
   await text(ben).pressSequentially('\n\n- blankets\n- carrots\n\n@ada_moreau any idea?');
   await ben.getByRole('button', { name: 'Preview' }).click();
@@ -122,7 +122,7 @@ try {
   await ada.locator('.emoji-picker .grid button').first().click();
   await post(ben, 'I have two').locator('.reactions button').waitFor();
   await post(ada, 'I have two').getByRole('button', { name: 'Edit', exact: true }).click();
-  await ada.locator('.post textarea').fill('I have three of them.');
+  await ada.locator('.post .paper').fill('I have three of them.');
   await ada.locator('.post').getByRole('button', { name: 'Save' }).click();
   await post(ben, 'I have three').getByText('edited').waitFor();
   await ben.locator('.post').first().getByRole('button', { name: 'Edit', exact: true }).click();

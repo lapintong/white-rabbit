@@ -1,9 +1,9 @@
 import { all, get, newId, randomToken, run, tx } from '../db.js';
 import { claimImage, deleteFile } from '../files.js';
 import { fail, idList, int, limit, route, str } from '../http.js';
-import { leaveVoice, memberJoined, memberLeft, syncGuild, toUser, toUsers, voiceIn } from '../gateway.js';
+import { callOf, leaveVoice, memberJoined, memberLeft, moveVoice, syncGuild, toUser, toUsers, voiceIn } from '../gateway.js';
 import { needRoom, cleanLimits, isFull, limitsOf, memberCount, newLimits, storageOf } from '../limits.js';
-import { ALL, DEFAULT, P, forumRules, memberContext } from '../perms.js';
+import { ALL, DEFAULT, P, channelPerms, forumRules, memberContext } from '../perms.js';
 import { permLabel } from '../../client/js/perms.js';
 import { postSystem } from './messages.js';
 import { LEVEL, levelOf, log, needSettled } from '../ranks.js';
@@ -364,6 +364,41 @@ route('PUT /api/guilds/:g/role-order', ({ userId, params: { g }, body }) => {
   const before = [...roles.keys()].sort((a, b) => roles.get(b) - roles.get(a));
   if (ids.some((id, i) => id !== before[i] && (roles.get(id) >= ctx.top || roles.get(before[i]) >= ctx.top))) fail(403, 'You can only move roles below your own.');
   tx(() => ids.forEach((id, i) => run('UPDATE roles SET position = ? WHERE id = ?', ids.length - i, id)));
+  syncGuild(g);
+});
+
+/* ---------- moving people between voice channels ---------- */
+
+route('POST /api/guilds/:g/move', ({ userId, params: { g }, body }) => {
+  const ctx = need(g, userId), to = view.channelRow(String(body.channelId)), id = String(body.userId), them = memberContext(g, id), call = them && callOf(id), from = call && view.channelRow(call.channelId);
+  if (to?.guild_id !== g || to.type !== 'voice') fail(404, 'No such channel.');
+  if (from?.guild_id !== g || !(channelPerms(from, userId) & P.VIEW)) fail(404, "They aren't in a voice channel here any more.");
+  // Who runs the server decides alone who may move them, and nobody may at first.
+  if (levelOf(id) === LEVEL.superadmin) {
+    const chosen = get('SELECT roles, users FROM movers WHERE guild_id = ? AND user_id = ?', g, id);
+    if (!chosen || !view.movedBy({ roles: JSON.parse(chosen.roles), users: JSON.parse(chosen.users) }, userId, ctx)) fail(403, "The SuperAdmin hasn't allowed you to move them.");
+  } else {
+    need(g, userId, P.MOVE);
+    if (them.top > ctx.top) fail(403, 'You can only move people with the same role as yours or a lower one.');
+  }
+  if (from.id === to.id) return;
+  const mayEnter = (who) => (channelPerms(to, who) & (P.VIEW | P.CONNECT)) === (P.VIEW | P.CONNECT);
+  if (!mayEnter(userId)) fail(403, "You can't join that channel.");
+  if (!mayEnter(id)) fail(403, "They aren't allowed in that channel.");
+  if (!call.movable) fail(409, 'Their app is too old to be moved. They can change the channel themselves.');
+  limit(`move:${userId}`, 20, 10_000);
+  audit(g, userId, 'moved to another voice channel', nameOf(id));
+  moveVoice(id, to.id, userId);
+});
+/** The SuperAdmin chooses who may move them in this community. Without a list, nobody may. */
+route('PUT /api/guilds/:g/movers', ({ userId, params: { g }, body }) => {
+  need(g, userId);
+  if (levelOf(userId) !== LEVEL.superadmin) fail(403, "You don't have permission to do that.");
+  if (body.on === false) run('DELETE FROM movers WHERE guild_id = ? AND user_id = ?', g, userId);
+  else {
+    const roles = idList(body.roles ?? [], 'Roles').filter((r) => get('SELECT 1 FROM roles WHERE id = ? AND guild_id = ?', r, g)), users = idList(body.users ?? [], 'People').filter((u) => u !== userId && memberContext(g, u));
+    run('INSERT OR REPLACE INTO movers VALUES (?, ?, ?, ?)', g, userId, JSON.stringify(roles), JSON.stringify(users));
+  }
   syncGuild(g);
 });
 

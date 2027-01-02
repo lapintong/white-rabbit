@@ -106,6 +106,17 @@ export function leaveVoice(userId) {
   else toUsers(conns.keys(), 'voice.state', data);
 }
 
+/**
+ * Someone moves a person to another voice channel. The person's own app changes the channel, because only it has the keys to the call.
+ * An app that doesn't follow is taken out of the old channel.
+ */
+export const callOf = (userId) => voice.get(userId);
+export function moveVoice(userId, channelId, by) {
+  const v = voice.get(userId), from = v.channelId;
+  send(v.socket, 'voice.move', { from, channelId, by });
+  setTimeout(() => { if (voice.get(userId) === v) leaveVoice(userId); }, 8000).unref();
+}
+
 const streamId = (x) => (typeof x === 'string' && x.length <= 100 ? x : null);
 
 function joinVoice(ws, d) {
@@ -118,7 +129,7 @@ function joinVoice(ws, d) {
   if (settings.hideAddresses && !ownRelay() && !relayUp()) return send(ws, 'voice.error', { message: "Calls don't work right now, because this server's call relay isn't running. Tell whoever runs the server." });
   leaveVoice(ws.userId);
   const starting = !voiceIn(ch.id).length;
-  const v = { channelId: ch.id, socket: ws, mute: !!d.mute, deaf: !!d.deaf, cam: null, screen: null, relay: openRelay(ch.id) };
+  const v = { channelId: ch.id, socket: ws, mute: !!d.mute, deaf: !!d.deaf, cam: null, screen: null, relay: openRelay(ch.id), movable: !!d.movable };
   voice.set(ws.userId, v);
   send(ws, 'voice.joined', { channelId: ch.id, relay: v.relay, peers: voiceIn(ch.id).map((x) => x.userId).filter((u) => u !== ws.userId) });
   toChannel(ch, 'voice.state', voiceView(ws.userId, v));

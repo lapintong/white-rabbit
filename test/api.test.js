@@ -1264,6 +1264,20 @@ test('roles copied by an earlier update: only the community decides, and a merge
   assert.deepEqual([now.copiedRoles, now.roles.some((r) => [old, odd].includes(r.id)), now.members.find((m) => m.id === b.id || m.user?.id === b.id).roles], [undefined, false, [fish]]);
 });
 
+test('changing a post in a forum: other files come with it, and those left out are deleted', async () => {
+  const [a, b] = [await user(), await user()], g = await guild(a, b), f = (await a.post(`/guilds/${g.id}/channels`, { type: 'forum', name: 'F' })).id, board = (await a.get(`/channels/${f}/forum`)).boards.find((x) => x.topicsHere).id;
+  const up = async (u) => (await (await fetch(`${base}/api/uploads?name=sealed`, { method: 'POST', headers: { authorization: `Bearer ${u.token}`, 'content-type': 'application/octet-stream' }, body: Buffer.alloc(9, 1) })).json()).id;
+  const there = async (id) => (await fetch(`${base}/files/${id}`, { headers: { authorization: `Bearer ${b.token}` } })).status === 200 || (await fetch(`${base}/api/files/${id}`, { headers: { authorization: `Bearer ${b.token}` } })).status === 200;
+  const [one, two, three, other] = [await up(a), await up(a), await up(a), await up(b)], t = await a.post(`/channels/${f}/topics`, { board, sealed: seal('x'), attachments: [one, two] }), url = `/channels/${f}/messages/${t.id}`;
+  assert.deepEqual([await there(one), await there(two)], [true, true]);
+  await a.patch(url, { sealed: seal('y'), attachments: [two, other] }, 400);
+  assert.equal(await there(one), true, 'nothing is lost when a change fails');
+  await a.patch(url, { sealed: seal('y'), attachments: [two, three] });
+  assert.deepEqual([await there(one), await there(two), await there(three)], [false, true, true]);
+  await a.patch(url, { sealed: seal('z') });
+  assert.equal(await there(three), true, 'older apps say nothing about files, so nothing changes');
+});
+
 test('channel list: separators and categories keep their place, and loose channels stay on top', async () => {
   const [a, b] = [await user(), await user()], g = await guild(a, b), add = async (type, name, more = {}) => (await a.post(`/guilds/${g.id}/channels`, { type, name, ...more })).id;
   const top = async (u = a) => topOrder((await latest(u, g.id)).channels).map((c) => c.name || '-');

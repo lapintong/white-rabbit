@@ -5,7 +5,7 @@ import { audioContext, openMic, recordMic } from './mic.js';
 import { SCALES, adjust, screenBitrate, steady } from './steady.js';
 import { P } from './perms.js';
 import { notify } from './ui.js';
-import { desktop, emit, findChannel, getToken, go, on, prefs, sendLive, server, set, setPrefs, state, toast, update } from './store.js';
+import { desktop, emit, findChannel, getToken, go, nameIn, on, prefs, sendLive, server, set, setPrefs, state, toast, update } from './store.js';
 
 const LIMIT = 8; // each person uploads once per listener, so larger calls strain home connections
 export const call = {
@@ -101,7 +101,7 @@ export async function join(channelId, { video = false } = {}) {
   call.dialing = !!findChannel(channelId)?.recipients && !there;
   if (call.dialing) setTimeout(() => { if (call.channelId === channelId && call.dialing) { call.dialing = false; update(); } }, 60_000);
   state.ring = null;
-  sendLive('voice.join', { channelId, video, mute: call.mute, deaf: call.deaf });
+  sendLive('voice.join', { channelId, video, mute: call.mute, deaf: call.deaf, movable: true });
   if (answering) emit('call.answered');
   update();
   if (video) emit('call.video');
@@ -830,6 +830,17 @@ on('voice.joined', ({ channelId, peers: ids, relay: access }) => {
   hidden = state.config.hideAddresses;
   entered = true;
   ids.forEach(peer);
+});
+/** Someone moved this person. The microphone stays as it was, open or muted. Camera and stream end, as the people there are others. */
+on('voice.move', async ({ from, channelId, by }) => {
+  const c = findChannel(channelId), g = c && state.guilds.get(c.guildId);
+  if (call.channelId !== from || !c) return;
+  if (state.channelId === from) go(g.id, c.id);
+  await join(c.id);
+  const user = state.users.get(by), text = tr`${user ? nameIn(g, user) : tr('Someone')} moved you to ${c.name}.`;
+  emit('call.moved');
+  toast(text);
+  notify(c.name, text, 'moved', () => go(g.id, c.id));
 });
 on('guild.sync', () => { if (call.channelId) { applyMute(); applyOutput(); } }); // someone may have been silenced
 on('voice.state', (v) => {

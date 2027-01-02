@@ -49,6 +49,13 @@ function copied(g, ctx) {
   const ids = ctx.base & P.MANAGE_ROLES && !ctx.visiting ? JSON.parse(g.copied_roles) : [], rows = ids.map((id) => get('SELECT position FROM roles WHERE id = ? AND guild_id = ?', id, g.id));
   return rows.some(Boolean) && rows.every((r) => !r || r.position < ctx.top) ? { copiedRoles: ids.filter((_, i) => rows[i]) } : {};
 }
+/** Who let themselves be moved by this person, and for a SuperAdmin their own choice. */
+function movers(g, userId, ctx) {
+  const list = all("SELECT v.user_id AS id, v.roles, v.users FROM movers v JOIN users u ON u.id = v.user_id WHERE v.guild_id = ? AND u.rank = 'superadmin'", g.id).map((r) => ({ id: r.id, roles: JSON.parse(r.roles), users: JSON.parse(r.users) }));
+  const own = list.find((r) => r.id === userId), may = list.filter((r) => r.id !== userId && movedBy(r, userId, ctx)).map((r) => r.id);
+  return { ...(own && { movers: { roles: own.roles, users: own.users } }), ...(may.length && { mayMove: may }) };
+}
+export const movedBy = ({ roles, users }, userId, ctx) => users.includes(userId) || roles.some((r) => ctx.roleIds.has(r));
 export function guild(guildId, userId, memberList = members(guildId)) {
   const g = get('SELECT * FROM guilds WHERE id = ?', guildId);
   const ctx = memberContext(guildId, userId);
@@ -61,7 +68,7 @@ export function guild(guildId, userId, memberList = members(guildId)) {
   const visible = channels.filter((c) => c.perms & P.VIEW || parents.has(c.row.id));
   return {
     id: g.id, name: g.name, icon: g.icon, ownerId: g.owner_id, perms: ctx.base, top: ctx.owner ? 1e9 : ctx.top, limits: limitsOf(guildId).limits, ...(ctx.base & P.MANAGE_GUILD && { forumRules: JSON.parse(g.forum_rules) }), ...(g.suspended && { suspended: true }),
-    ...copied(g, ctx),
+    ...copied(g, ctx), ...movers(g, userId, ctx),
     ...(g.afk_channel && { afk: { channelId: g.afk_channel, minutes: g.afk_minutes } }),
     roles: all('SELECT id, name, color, perms, position, hoist, mentionable FROM roles WHERE guild_id = ? ORDER BY position DESC', guildId),
     emojis: all('SELECT id, name FROM emojis WHERE guild_id = ? ORDER BY name', guildId),

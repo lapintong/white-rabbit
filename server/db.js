@@ -209,6 +209,11 @@ db.exec('CREATE INDEX IF NOT EXISTS boards_parent ON boards (parent_id)');
 if (!db.prepare("SELECT 1 FROM pragma_table_info('users') WHERE name = 'tags'").get()) db.exec("ALTER TABLE users ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'");
 db.exec(`
 -- Who may not speak or not write in a community, and until when. It stays when someone leaves, so that coming back doesn't lift it.
+-- By whom a SuperAdmin lets themselves be moved between the voice channels of a community: lists of role and account ids. Nobody, without a row.
+CREATE TABLE IF NOT EXISTS movers (
+  guild_id TEXT NOT NULL REFERENCES guilds ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users ON DELETE CASCADE, roles TEXT NOT NULL, users TEXT NOT NULL,
+  PRIMARY KEY (guild_id, user_id)
+);
 CREATE TABLE IF NOT EXISTS silences (
   guild_id TEXT NOT NULL REFERENCES guilds ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users ON DELETE CASCADE,
   voice_until INTEGER NOT NULL DEFAULT 0, text_until INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (guild_id, user_id)

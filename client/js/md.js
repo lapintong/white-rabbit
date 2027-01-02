@@ -5,6 +5,7 @@ import { h, useState } from '../vendor/preact.js';
 import { findChannel, go, nameIn, state } from './store.js';
 import { openProfile } from './members.js';
 import { lookIn } from './look.js';
+import { atSpots, hasSpot, settle, spotIn } from './places.js';
 
 const INLINE = /\\([\\*_~`|<>#:@-])|(`+)(.+?)\2(?!`)|\*\*(.+?)\*\*(?!\*)|__(.+?)__(?!_)|~~(.+?)~~|\|\|(.+?)\|\||\*([^*\s](?:[^*]*[^*\s])?)\*|(?<![\p{L}\p{N}])_([^_\s](?:[^_]*[^_\s])?)_(?![\p{L}\p{N}])|<@(\d+)>|<@&(\d+)>|<#(\d+)>|<:(\w+):([\w-]+)>|(?<!\S)(@everyone|@here)\b|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<]+)/gsu;
 
@@ -56,7 +57,7 @@ function inline(text, ctx) {
     } else out.push(all);
   }
   if (last < text.length) out.push(text.slice(last));
-  return out;
+  return ctx.picture ? out.flatMap((x) => (typeof x === 'string' && hasSpot.test(x) ? x.split(atSpots).filter(Boolean).map((part) => (hasSpot.test(part) ? ctx.picture(spotIn(part)) : part)) : [x])) : out;
 }
 
 function blocks(text, ctx) {
@@ -82,11 +83,13 @@ function blocks(text, ctx) {
 const CODE = /```(?:[\w+#-]*\n)?([\s\S]+?)```/;
 const ONLY_EMOJI = /^(?:\s*(?:\p{RGI_Emoji}|<:\w+:[\w\-]+>)){1,12}\s*$/v;
 
-export function Markdown({ text, guild, everyone }) {
+/** `picture` draws the pictures that stand in the text, see places.js. */
+export function Markdown({ text, guild, everyone, picture }) {
+  if (picture) text = settle(text);
   if (ONLY_EMOJI.test(text)) return h('div', { class: 'md jumbo' }, inline(text, { guild, big: true }));
   // Odd parts are code blocks.
   const parts = text.split(CODE);
-  return h('div', { class: 'md' }, parts.map((part, i) => (i % 2 ? h('pre', null, h('code', null, part.replace(/\n$/, ''))) : part.trim() && blocks(part.replace(/^\n|\n$/g, ''), { guild, everyone }))));
+  return h('div', { class: `md ${picture ? 'placed' : ''}` }, parts.map((part, i) => (i % 2 ? h('pre', null, h('code', null, part.replace(/\n$/, ''))) : part.trim() && blocks(part.replace(/^\n|\n$/g, ''), { guild, everyone, picture }))));
 }
 
 /** One-line preview without formatting, for replies and notifications. */

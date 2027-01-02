@@ -94,7 +94,13 @@ function actions(m, c) {
 function ImageDialog({ file, src }) {
   return html`<${Dialog} title=${file.name} bare><img class="full-image" src=${src} alt=${file.name} onClick=${closeModal} /><p class="caption"><a href=${src} download=${file.name}>Save picture</a></p><//>`;
 }
-const PICTURE = /^image\/(png|jpeg|gif|webp|avif)$/, VIDEO = /^video\/(mp4|webm)$/, SOUND = /^audio\/(mpeg|ogg|wav|webm|mp4)$/;
+export const PICTURE = /^image\/(png|jpeg|gif|webp|avif)$/, VIDEO = /^video\/(mp4|webm)$/, SOUND = /^audio\/(mpeg|ogg|wav|webm|mp4)$/;
+/** A picture that stands in the text of a post. It is as wide as its author chose, and has its height before it is loaded. */
+export function Placed({ file: f, src: given, side, width }) {
+  const [src, setSrc] = useState(given ?? null), [error, setError] = useState('');
+  useEffect(() => { if (!given) openFile(f, f.mime).then(setSrc, (e) => setError(e.message)); }, []);
+  return html`<span class="pic" data-side=${side} style=${{ width: `${width}%` }}>${error ? `${f.name}: ${error}` : html`<button type="button" aria-label=${tr`Open ${f.name}`} disabled=${!src} onClick=${() => openModal(ImageDialog, { file: f, src })}><img src=${src ?? 'data:,'} alt=${src ? f.name : ''} width=${f.width || null} height=${f.height || null} /></button>`}</span>`;
+}
 export function Attachment({ file: f }) {
   const kind = PICTURE.test(f.mime) ? 'image' : VIDEO.test(f.mime) ? 'video' : SOUND.test(f.mime) ? 'audio' : 'file';
   const [src, setSrc] = useState(null), [error, setError] = useState(''), [part, setPart] = useState(null);
@@ -237,18 +243,23 @@ function MessageList({ c, g }) {
 /* ---------- composer ---------- */
 
 /** Files that are being encrypted and sent while someone is still writing. */
-export function useFiles(allowed) {
+/** `others` are files that were there before and count as well. `inText` says which of the pictures in the text are still there. */
+export function useFiles(allowed, others = 0, inText = () => true) {
   const [files, setFiles] = useState([]);
   const add = (list) => {
-    if (!allowed) return toast(tr("You can't attach files here."), true);
-    for (const file of list) {
+    if (!allowed) { toast(tr("You can't attach files here."), true); return []; }
+    const room = 10 - others - files.filter((f) => !f.placed || inText(f)).length, items = [];
+    if (list.length > room) toast(tr('You can attach up to 10 files.'), true);
+    for (const file of [...list].slice(0, Math.max(0, room))) {
       const item = { file, key: Math.random(), url: file.type.startsWith('image/') ? URL.createObjectURL(file) : null };
       const stop = new AbortController();
       item.stop = () => stop.abort();
       item.done = uploadSealed(file, (part) => setFiles((f) => f.map((x) => (x.key === item.key ? Object.assign(x, { part }) : x))), stop.signal);
       item.done.catch((e) => { if (!stop.signal.aborted) toast(e.message, true); setFiles((f) => f.filter((x) => x !== item)); });
-      setFiles((f) => (f.length >= 10 ? (toast(tr('You can attach up to 10 files.'), true), f) : [...f, item]));
+      items.push(item);
     }
+    setFiles((f) => [...f, ...items]);
+    return items;
   };
   const clear = () => { files.forEach((f) => f.url && URL.revokeObjectURL(f.url)); setFiles([]); };
   return { files, add, clear, setFiles };

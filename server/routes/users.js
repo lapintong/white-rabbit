@@ -132,7 +132,7 @@ export function eraseAccount(userId) {
   for (const { guild_id: g } of guilds) removeMember(g, userId);
   const sounds = all('SELECT file FROM sounds WHERE user_id = ?', userId);
   tx(() => {
-    for (const table of ['sounds', 'sessions', 'relationships', 'reactions', 'reads', 'topic_reads', 'poll_voters', 'event_replies', 'silences', 'identity_keys', 'key_vaults', 'key_backups', 'device_keys', 'mentions', 'bans']) run(`DELETE FROM ${table} WHERE user_id = ?`, userId);
+    for (const table of ['sounds', 'sessions', 'relationships', 'reactions', 'reads', 'topic_reads', 'poll_voters', 'event_replies', 'silences', 'movers', 'identity_keys', 'key_vaults', 'key_backups', 'device_keys', 'mentions', 'bans']) run(`DELETE FROM ${table} WHERE user_id = ?`, userId);
     run('DELETE FROM relationships WHERE other_id = ?', userId);
     run('DELETE FROM key_signatures WHERE user_id = ? OR signer_id = ?', userId, userId);
     run(`UPDATE users SET username = ?, display_name = 'Deleted account', login_hash = ?, avatar = NULL, bio = '', tags = '[]', custom_status = '', status = 'invisible', standing = 'deleted', rank = '' WHERE id = ?`, `deleted_${userId}`, randomToken(), userId);
