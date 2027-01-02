@@ -7,6 +7,7 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url)), FOLDER = 'app.whiterabbit.deck.sdPlugin';
+const { Version } = JSON.parse(fs.readFileSync(path.join(here, FOLDER, 'manifest.json'), 'utf8')); // raise it there when the plugin changes
 /** name: [model number, columns, rows, dials]. */
 export const MODELS = { 'White Rabbit': ['20GBA9901', 5, 3, 0], 'White Rabbit Mini': ['20GAI9901', 3, 2, 0], 'White Rabbit XL': ['20GAT9901', 8, 4, 0], 'White Rabbit +': ['20GBD9901', 4, 2, 4], 'White Rabbit Neo': ['20GBJ9901', 4, 2, 0], 'White Rabbit + XL': ['20GBX9901', 9, 4, 6] };
 
@@ -35,7 +36,7 @@ const folder = (id) => `${`${id.replaceAll('-', '')}000`.match(/.{5}/g).map((s) 
 /** A profile as the Stream Deck software exports it. Elgato doesn't document this format. */
 export function profile(name) {
   const [model, columns, rows, dials] = MODELS[name], page = uuid(`${name} page`), first = uuid(`${name} first`), root = `${uuid(name).toUpperCase()}.sdProfile`;
-  const action = (kind, at) => ({ ActionID: uuid(`${name} ${kind} ${at}`), LinkedTitle: false, Name: `White Rabbit ${kind}`, Plugin: { Name: 'White Rabbit', UUID: 'app.whiterabbit.deck', Version: '1.1.1.0' }, Settings: { auto: true }, State: 0, States: [{ ShowTitle: false }], UUID: `app.whiterabbit.deck.${kind}` });
+  const action = (kind, at) => ({ ActionID: uuid(`${name} ${kind} ${at}`), LinkedTitle: false, Name: `White Rabbit ${kind}`, Plugin: { Name: 'White Rabbit', UUID: 'app.whiterabbit.deck', Version }, Settings: { auto: true }, State: 0, States: [{ ShowTitle: false }], UUID: `app.whiterabbit.deck.${kind}` });
   const grid = (kind, width, height) => Object.fromEntries(Array.from({ length: width * height }, (_, i) => `${i % width},${Math.floor(i / width)}`).map((at) => [at, action(kind, at)]));
   const sheet = (keys, turns) => JSON.stringify({ Controllers: [...(dials ? [{ Actions: turns, Type: 'Encoder' }] : []), { Actions: keys, Type: 'Keypad' }], Icon: '', Name: '' });
   return zip([

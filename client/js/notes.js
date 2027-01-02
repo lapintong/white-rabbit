@@ -1,78 +1,80 @@
 // The patch notes of this version, in both languages. They are shown in the app after an update, and scripts/notes.js
 // puts the same text on the release page. Replace them with every release.
 export const NOTES = {
-  version: '1.1.0',
+  version: '1.1.1',
   en: {
-    title: "What's new in White Rabbit 1.1",
-    intro: 'A new menu on every name, clearer lines between a server and its communities, an AFK channel and three templates.',
+    title: "What's new in White Rabbit 1.1.1",
+    intro: 'A fresh look, keyboard shortcuts, a Stream Deck plugin, link previews, and pictures wherever you want them in a forum post.',
     parts: [
-      ['The menu of a person', [
-        'Right-click a name or a picture anywhere in the app to open it.',
-        'All moderation tools are together in one Moderation menu. It only shows the tools that you may use.',
-        'Roles: tick a role to give it, untick it to take it away. You see the roles below your own.',
-        'Permissions: admins can give one person a single permission without making a role for it.',
-        'A volume bar sets how loud that person is for you. They are not told.',
-        'A box at the bottom sends a direct message without leaving the page. It is end-to-end encrypted like every other.',
+      ['The look', [
+        'The whole app has clearer spacing, text sizes and buttons, and everything you can press reacts to the mouse and the keyboard in the same way.',
+        'On a phone, buttons are large enough for a finger and the page bar leaves room for its name. Your template and colors stay as they are.',
       ]],
-      ['Servers and communities', [
-        'One server hosts several communities, and the app now says so. Each has its own members, roles and permissions, apart from those of the server.',
-        'The SuperAdmin decides who may create a community, and can send an invitation for just that. The person invited does not see the other communities.',
-        'The SuperAdmin can limit the members, storage, file size and stream quality of a community. Its own admins can only go lower.',
-        'With a switch that is off at first, the SuperAdmin can join any community. Its admins are told each time. Private channels still need an invitation, and direct messages stay closed.',
-        'Admins and moderators of the server no longer have power inside communities because of that rank. Those who were members of a community when the server was updated got an Admin or Moderator role there instead.',
-        'The rules for forums are now set by each community.',
+      ['Shortcuts and Stream Deck', [
+        'Settings, Shortcuts: give every action a key or a combination, also each sound of the soundboard. In the desktop app, each can work while a game is in front.',
+        'Stream Deck: a plugin puts White Rabbit on its keys, with a layout for each model. On the Stream Deck +, the dials set the volume of your microphone, of White Rabbit, of a person in the channel and of the soundboard.',
+        'Click a key in the app to change what it does. The soundboard has a button that sends your sounds to the Stream Deck.',
       ]],
-      ['Calls and messages', [
-        'AFK channel: tick the box in the settings of a voice channel and choose a time. People who do not speak for that long are moved there, and nobody has a microphone in it. People who share their screen or watch a stream stay where they are.',
-        'An @ button beside the message box shows who can be mentioned. Roles that you may not mention are greyed out, with the reason.',
+      ['Messages and forum', [
+        'Links in channels and forums show a card with title, text and picture. Your server fetches the page and sees that link, but keeps no record of it. You can turn previews off for your links, and there are none in direct messages.',
+        'Pictures in a forum post stand where you put them: drag them, and the text flows around. Drag a corner to change the size.',
+        'A right click in a text box offers cut, copy, paste and select all.',
       ]],
-      ['The app', [
-        'Choose what the closing cross does: quit, minimise to the taskbar, or minimise to the icon beside the clock.',
-        'The icon beside the clock turns green while someone in your voice channel speaks.',
-        'Settings have two buttons: Save keeps the page open, Save and close closes it.',
-        'These notes show once after each update. You can open them again in the settings, under App.',
+      ['Voice channels', [
+        'Drag someone to another voice channel, or use Move to in their menu. A new permission allows it, and only between people with the same role or for the one with the higher role.',
+        'The SuperAdmin is only moved by the roles and people they chose in their profile.',
       ]],
-      ['Templates', [
-        'Zeltragh is new: a town of cut-out paper in the snow.',
-        'Rupture is new: a day of fishing under a rainbow, with pride.',
-        'The green template that was called Zeltragh is now Lucky-extra. If you use it, your look stays as it is.',
+      ['Server and community', [
+        'The administration of the server and the settings of a community no longer mix. Each page says what it is about.',
+        'The ranks of the server have names of their own: server assistant and server manager. Roles only exist in communities.',
+        'The permissions of a person open in a window that says which role gives each one.',
+        "If the last update gave your community copies of the Admin and Moderator ranks, its owner is asked once what to do with them.",
+      ]],
+      ['The icon beside the clock', [
+        'Its menu mutes your microphone, mutes all sound of White Rabbit, leaves the voice channel or quits. Muting the sound closes the microphone too, and you can open it again by itself.',
+        'It turns green only while the others hear your own voice.',
+      ]],
+      ['Fixed', [
+        'Files added while editing a forum post no longer disappear after a day.',
+        'The desktop app on Windows and Linux fetched a word list from Google at its start, for a spell checker that it does not use. It no longer does.',
       ]],
     ],
   },
   fr: {
-    title: 'Nouveautés de White Rabbit 1.1',
-    intro: 'Un nouveau menu sur chaque nom, une séparation plus claire entre un serveur et ses communautés, un salon AFK et trois modèles.',
+    title: 'Nouveautés de White Rabbit 1.1.1',
+    intro: "Une nouvelle apparence, des raccourcis clavier, un plugin Stream Deck, des aperçus de liens, et des images placées où vous voulez dans un message de forum.",
     parts: [
-      ["Le menu d'une personne", [
-        "Faites un clic droit sur un nom ou une image, n'importe où dans l'application, pour l'ouvrir.",
-        'Tous les outils de modération sont réunis dans un seul menu Modération. Il ne montre que les outils que vous pouvez utiliser.',
-        'Rôles : cochez un rôle pour le donner, décochez-le pour le retirer. Vous voyez les rôles placés sous le vôtre.',
-        'Permissions : les admins peuvent donner une seule permission à une personne, sans créer de rôle.',
-        "Une barre de volume règle le son de cette personne pour vous. Elle n'en est pas informée.",
-        "Un champ en bas du menu envoie un message privé sans quitter la page. Il est chiffré de bout en bout comme tous les autres.",
+      ["L'apparence", [
+        "Toute l'application a des espacements, des tailles de texte et des boutons plus clairs, et tout ce qui se clique réagit de la même façon à la souris et au clavier.",
+        "Sur un téléphone, les boutons sont assez grands pour un doigt et la barre laisse de la place au nom de la page. Votre modèle et vos couleurs restent les mêmes.",
       ]],
-      ['Serveurs et communautés', [
-        "Un serveur héberge plusieurs communautés, et l'application l'indique maintenant. Chacune a ses membres, ses rôles et ses permissions, séparés de ceux du serveur.",
-        "Le SuperAdmin décide qui peut créer une communauté, et peut envoyer une invitation pour cela seulement. La personne invitée ne voit pas les autres communautés.",
-        "Le SuperAdmin peut limiter les membres, le stockage, la taille des fichiers et la qualité de diffusion d'une communauté. Les admins de celle-ci peuvent seulement descendre plus bas.",
-        "Avec une option désactivée au départ, le SuperAdmin peut rejoindre n'importe quelle communauté. Ses admins en sont informés à chaque fois. Les salons privés demandent toujours une invitation, et les messages privés restent fermés.",
-        "Les admins et modérateurs du serveur n'ont plus de pouvoir dans les communautés grâce à ce rang. Les membres concernés au moment de la mise à jour y ont reçu un rôle Admin ou Modérateur à la place.",
-        'Les règles des forums sont maintenant fixées par chaque communauté.',
+      ['Raccourcis et Stream Deck', [
+        "Paramètres, Raccourcis : donnez une touche ou une combinaison à chaque action, et aussi à chaque son de la soundboard. Dans l'application de bureau, chacune peut fonctionner quand un jeu est au premier plan.",
+        "Stream Deck : un plugin place White Rabbit sur ses touches, avec une disposition pour chaque modèle. Sur le Stream Deck +, les molettes règlent le volume de votre micro, de White Rabbit, d'une personne du salon et de la soundboard.",
+        "Cliquez sur une touche dans l'application pour changer son rôle. La soundboard a un bouton qui envoie vos sons au Stream Deck.",
       ]],
-      ['Appels et messages', [
-        "Salon AFK : cochez la case dans les paramètres d'un salon vocal et choisissez une durée. Les personnes qui ne parlent pas pendant ce temps y sont déplacées, et aucun micro n'y fonctionne. Celles qui partagent leur écran ou regardent une diffusion restent où elles sont.",
-        "Un bouton @ à côté du champ de message montre qui peut être mentionné. Les rôles que vous ne pouvez pas mentionner sont grisés, avec la raison.",
+      ['Messages et forum', [
+        "Les liens dans les salons et les forums affichent une carte avec titre, texte et image. Votre serveur va chercher la page et voit ce lien, mais n'en garde aucune trace. Vous pouvez désactiver les aperçus pour vos liens, et il n'y en a pas dans les messages privés.",
+        "Les images d'un message de forum se placent où vous voulez : faites-les glisser, et le texte les contourne. Tirez un coin pour changer leur taille.",
+        'Un clic droit dans une zone de texte propose couper, copier, coller et tout sélectionner.',
       ]],
-      ["L'application", [
-        "Choisissez ce que fait la croix de fermeture : quitter, réduire dans la barre des tâches, ou réduire dans l'icône près de l'horloge.",
-        "L'icône près de l'horloge devient verte quand quelqu'un parle dans votre salon vocal.",
-        'Les paramètres ont deux boutons : Enregistrer garde la page ouverte, Enregistrer et fermer la ferme.',
-        "Ces notes s'affichent une fois après chaque mise à jour. Vous pouvez les rouvrir dans les paramètres, sous Application.",
+      ['Salons vocaux', [
+        "Faites glisser une personne vers un autre salon vocal, ou utilisez Déplacer vers dans son menu. Une nouvelle permission le permet, seulement entre personnes de même rôle ou pour celle qui a le rôle le plus élevé.",
+        "Le SuperAdmin n'est déplacé que par les rôles et les personnes choisis dans son profil.",
       ]],
-      ['Modèles', [
-        'Zeltragh est nouveau : une ville en papier découpé dans la neige.',
-        'Rupture est nouveau : une journée de pêche sous un arc-en-ciel, avec fierté.',
-        "Le modèle vert qui s'appelait Zeltragh est maintenant Lucky-extra. Si vous l'utilisez, votre apparence ne change pas.",
+      ['Serveur et communauté', [
+        "L'administration du serveur et les paramètres d'une communauté ne se mélangent plus. Chaque page indique ce qu'elle concerne.",
+        "Les rangs du serveur ont leurs propres noms : aide du serveur et responsable du serveur. Les rôles n'existent que dans les communautés.",
+        "Les permissions d'une personne s'ouvrent dans une fenêtre qui indique quel rôle donne chacune d'elles.",
+        "Si la dernière mise à jour a donné à votre communauté des copies des rangs Admin et Modérateur, son propriétaire choisit une fois ce qu'elles deviennent.",
+      ]],
+      ["L'icône près de l'horloge", [
+        "Son menu coupe votre micro, coupe tout le son de White Rabbit, quitte le salon vocal ou ferme l'application. Couper le son ferme aussi le micro, que vous pouvez rouvrir séparément.",
+        "Elle ne devient verte que lorsque les autres entendent votre propre voix.",
+      ]],
+      ['Corrigé', [
+        "Les fichiers ajoutés en modifiant un message de forum ne disparaissent plus après un jour.",
+        "Au démarrage, l'application de bureau sous Windows et Linux téléchargeait une liste de mots chez Google, pour un correcteur orthographique qu'elle n'utilise pas. Elle ne le fait plus.",
       ]],
     ],
   },

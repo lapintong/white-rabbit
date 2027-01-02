@@ -1,6 +1,6 @@
 {
   "name": "white-rabbit",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Self-hosted group chat: servers, channels, roles, DMs, voice, video and screen sharing.",
   "type": "module",
   "private": true,

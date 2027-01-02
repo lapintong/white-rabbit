@@ -17,6 +17,7 @@ Node.js 22.13 or newer (CI uses 24).
 | Browser tests, several people in Chromium | `npm run test:e2e` |
 | One browser test | `node test/polls.js` |
 | Desktop tests | `cd desktop && npm ci && npm run prepare-client && cd .. && npm run test:desktop` |
+| Load test | `node scripts/bench.js [people] [messages a second] [seconds]` |
 | Build server downloads, desktop installers | `npm run package:server`, `npm run dist` in `desktop/` |
 
 - There is no build step, linter, formatter or type checker. Don't add one unasked.
@@ -41,10 +42,12 @@ server/            HTTP and WebSocket server
   relay.js, relay-worker.js                 call relay
 client/            web client, served as it is
   js/store.js      state, prefs, api(), live connection      js/ui.js    html, dialogs, forms, menus
+  js/actions.js    everything keys, the tray icon and the Stream Deck can do      js/deck.js  Stream Deck
   js/crypto.js     encryption and keys                       js/i18n.js, js/lang/fr.js   languages
   js/notes.js      patch notes of the current version        app.css     all styles
   vendor/          third-party code, never edit by hand
-desktop/           Electron app; client/ and release.js in it are generated and not in git
+desktop/           Electron app; client/, release.js and deck.streamDeckPlugin in it are generated and not in git
+streamdeck/        plugin for the Stream Deck software; build.js packs it with a profile for each model
 test/              *.test.js = node:test, other files = browser and desktop scripts
 scripts/           release, packaging, load test, camera backgrounds
 .github/workflows/ Test, App update, Build downloads, Add the Mac files
