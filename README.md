@@ -72,11 +72,11 @@ All settings are explained in [`config.example.env`](config.example.env). Copy i
 | Approve newcomers, handle reports, delete messages, kick, ban | yes | yes | yes |
 | Name server assistants and managers | | yes | yes |
 | See the report of everyone with who invited and who approved them, and the audit log. Both can be saved as CSV. | | yes | yes |
-| Take away a server manager's rank, change the server's name and logo, server settings, ports, relay, 4K streaming, file size, and limits on codecs, resolution and frame rate | | | yes |
+| Take away a server manager's role, change the server's name and logo, server settings, ports, relay, 4K streaming, file size, and limits on codecs, resolution and frame rate | | | yes |
 | Say who may create a community, set limits for each, suspend or delete one | | | yes |
 | Largest file | 500 MB, or less if the SuperAdmin lowers it | 2 GB | no limit |
 
-Members have the same file limit as server assistants. Staff find all of this behind the shield button at the top left, in the **Server administration**. These are ranks of the **server**. They give no power inside a community, and they never open private channels or direct messages.
+Members have the same file limit as server assistants. Staff find all of this behind the shield button at the top left, in the **Server administration**. These are roles on the **server**. They can also be changed from a person's menu, under **Roles**, where the server role stands above the line and the community's roles below it. Server roles give no power inside a community, and they never open private channels or direct messages.
 
 Communities have **roles** instead. Every page says at the top whether it is about the server or about one community, a profile shows the two in separate blocks, and the right-click menu of a person only holds what belongs to the community. **Permissions** in that menu opens a window that groups the permissions and says which role gives each one.
 
@@ -250,7 +250,7 @@ The server only fetches public addresses on the usual web ports, never ones insi
 
 **Keyboard shortcuts** are under Settings, Shortcuts. Every action can have a key or a combination: microphone, sound, camera, leaving a call, the soundboard and each of its sounds, going from channel to channel and more. A few have keys from the start, and **Reset all** brings those back. In the desktop app, a switch beside each makes it work while another program is in front, such as a game. Only these combinations are registered with your system, so White Rabbit doesn't see what else you type. In a browser they work while its tab is in front.
 
-**Stream Deck.** The desktop app for Windows and Mac works with Elgato's Stream Deck, with its software in version 7.1 or later. The **Send to Stream Deck** button is under Settings, Shortcuts, and in the soundboard. The app says so when it comes with a newer version of the plugin, and **Update the plugin** installs it.
+**Stream Deck.** The desktop app for Windows and Mac works with Elgato's Stream Deck, with its software in version 7.1 or later. The **Send to Stream Deck** button is under Settings, Shortcuts, and in the soundboard. Known problem: some keys and dials can keep showing the white rabbit instead of their own picture. They still work, and restarting White Rabbit brings the pictures back. Version 1.1.3 will fix it.
 
 1. Press **Send to Stream Deck** and **Install the plugin**. The Stream Deck software asks whether to install it.
 2. White Rabbit asks whether to let the Stream Deck in. Press **Allow**.

@@ -11,7 +11,7 @@ import { LONGEST, SOUNDS, setOwn, setWanted, tryOut } from './sounds.js';
 import { CHANNEL_PERMS, P, PERM_GROUPS, isPlace, permLabel, topOrder } from './perms.js';
 import { level } from './staff.js';
 import { canPreview } from './previews.js';
-import { CopiedRoles, ForumsTab, LimitsTab } from './communities.js';
+import { CopiedRoles, copiedIn, ForumsTab, LimitsTab } from './communities.js';
 import { ShortcutsTab } from './shortcuts.js';
 import { AppUpdate, PreLabel, appIsPre } from './updates.js';
 import { pickLogo } from './logo.js';
@@ -297,7 +297,7 @@ function SoundsTab() {
     ${Object.entries(SOUNDS).map(([group, list]) => html`<h3>${tr(group)}</h3>${list.map(row)}`)}
     <p class="muted">Your own files stay on this device, and only you hear them. Except for ringing and answering, they stop after ${LONGEST} seconds.</p>`;
 }
-export const UserSettings = () => html`<${Tabs} title="Settings" note=${html`${tr`App version ${VERSION}`} <${PreLabel} on=${appIsPre()} />`} tabs=${[['Profile', ProfileTab], ['Voice', VoiceTab], state.config.camera && ['Video', VideoTab], ['Sounds', SoundsTab], ['Shortcuts', ShortcutsTab], ['App', AppTab], ['Account', AccountTab]]} />`;
+export const UserSettings = () => html`<${Tabs} title="Settings" note=${html`${tr`App version ${VERSION}`}<${PreLabel} on=${appIsPre()} />`} tabs=${[['Profile', ProfileTab], ['Voice', VoiceTab], state.config.camera && ['Video', VideoTab], ['Sounds', SoundsTab], ['Shortcuts', ShortcutsTab], ['App', AppTab], ['Account', AccountTab]]} />`;
 
 /* ---------- community settings ---------- */
 
@@ -312,9 +312,9 @@ function RolesTab({ g }) {
   const save = (patch) => attempt(api('PATCH', `${url}/${id}`, patch));
   const move = (r, by) => { const ids = movable.map((x) => x.id), i = ids.indexOf(r.id); ids.splice(i, 1); ids.splice(i + by, 0, r.id); attempt(api('PUT', `/guilds/${g.id}/role-order`, { ids })); };
   if (!role) {
-    return html`<p>Roles exist only in communities. People get the permissions of every role they have, and higher roles can manage lower ones.</p>
-      ${g.copiedRoles && html`<div class="copied-note"><span>Two kinds of roles came from the server's ranks with version 1.1.0. Decide what becomes of them.</span><button type="button" class="btn quiet" onClick=${() => openModal(CopiedRoles, { id: g.id })}>Decide</button></div>`}
-      <ul class="plain-list">${g.roles.map((r, i) => html`<li key=${r.id}><i class="swatch" style=${{ background: r.color || 'var(--faint)' }}></i><button type="button" class="row-btn" onClick=${() => setId(r.id)}>${r.id === g.id ? tr('everyone') : r.name}<small>${r.id === g.id ? tr('all members') : tr`${g.members.filter((m) => m.roles.includes(r.id)).length} members`}</small></button>
+    return html`<p>Community roles count in ${g.name} only. People get the permissions of every role they have, and higher roles can manage lower ones. Server roles are in Server administration.</p>
+      <ul class="plain-list">${g.roles.map((r, i) => html`<li key=${r.id}><i class="swatch" style=${{ background: r.color || 'var(--faint)' }}></i><button type="button" class="row-btn" onClick=${() => setId(r.id)}>${r.id === g.id ? tr('everyone') : r.name}<small>${r.id === g.id ? tr('all members') : tr`${g.members.filter((m) => m.roles.includes(r.id)).length} members`}${copiedIn(g).includes(r.id) ? ` · ${tr('copied from the server in 1.1.0')}` : ''}</small></button>
+        ${copiedIn(g).includes(r.id) && r.position < g.top && html`<button type="button" class="btn quiet" onClick=${() => openModal(CopiedRoles, { id: g.id })}>Merge or remove</button>`}
         ${r.id !== g.id && r.position < g.top && html`<${IconButton} icon="up" size=${16} label=${tr`Move ${r.name} up`} disabled=${i === 0 || g.roles[i - 1].position >= g.top} onClick=${() => move(r, -1)} /><${IconButton} icon="arrowdown" size=${16} label=${tr`Move ${r.name} down`} disabled=${i >= movable.length - 1} onClick=${() => move(r, 1)} />`}</li>`)}</ul>
       <footer><button type="button" class="btn" onClick=${async () => { const r = await attempt(api('POST', url, { name: tr('New role') })); if (r) setId(r.id); }}>Create role</button></footer>`;
   }

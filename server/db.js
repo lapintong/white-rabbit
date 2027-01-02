@@ -269,6 +269,12 @@ if (!db.prepare("SELECT 1 FROM pragma_table_info('guilds') WHERE name = 'copied_
   db.exec("ALTER TABLE guilds ADD COLUMN copied_roles TEXT NOT NULL DEFAULT '[]'");
   for (const { g, ids } of db.prepare('SELECT guild_id AS g, json_group_array(id) AS ids FROM roles WHERE (name = ? AND perms = ?) OR (name = ? AND perms = ?) GROUP BY guild_id').all('Moderator', MODERATOR, 'Admin', ADMIN)) db.prepare('UPDATE guilds SET copied_roles = ? WHERE id = ?').run(ids, g);
 }
+// Since 1.1.2 they stay marked after the question was answered with "keep". 1.1.1 forgot them then, so they are looked up once more.
+if (!db.prepare("SELECT 1 FROM pragma_table_info('guilds') WHERE name = 'copied_decided'").get()) {
+  db.exec('BEGIN IMMEDIATE; ALTER TABLE guilds ADD COLUMN copied_decided INTEGER NOT NULL DEFAULT 0');
+  for (const { g, ids } of db.prepare("SELECT guild_id AS g, json_group_array(r.id) AS ids FROM roles r JOIN guilds g ON g.id = r.guild_id WHERE g.copied_roles = '[]' AND ((r.name = ? AND r.perms = ?) OR (r.name = ? AND r.perms = ?)) GROUP BY guild_id").all('Moderator', MODERATOR, 'Admin', ADMIN)) db.prepare('UPDATE guilds SET copied_roles = ?, copied_decided = 1 WHERE id = ?').run(ids, g);
+  db.exec('COMMIT');
+}
 db.exec(`
 -- Links with which the SuperAdmin lets one person create communities.
 CREATE TABLE IF NOT EXISTS creation_invites (

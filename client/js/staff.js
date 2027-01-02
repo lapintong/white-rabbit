@@ -13,7 +13,19 @@ import { pickLogo } from './logo.js';
 
 export const LEVEL = { '': 0, moderator: 1, admin: 2, superadmin: 3 };
 /** Ranks are about running the server. They have names of their own, because “Admin” and “Moderator” belong to communities. */
-export const RANK = { '': 'No rank', moderator: 'Server assistant', admin: 'Server manager', superadmin: 'SuperAdmin' };
+export const RANK = { '': 'Member', moderator: 'Server assistant', admin: 'Server manager', superadmin: 'SuperAdmin' };
+/** What each server role allows, for everyone to read. */
+export const RANK_MEANS = { '': ['Nothing on the server itself'], moderator: ['Lets newcomers in', 'Handles reports and bans from the server'], admin: ['Lets newcomers in', 'Handles reports and bans from the server', 'Looks after people, their server roles and communities'], superadmin: ['Everything on the server'] };
+/** Asks before someone gets another server role. */
+export const changeRank = (p, rank, after = () => {}) => confirm({
+  title: rank === 'admin' ? tr`Make ${p.displayName} a server manager?` : rank ? tr`Make ${p.displayName} a server assistant?` : tr`Take the server role of ${p.displayName} away?`,
+  text: rank === 'admin' ? tr`They help run the server ${state.config.name}. Only the SuperAdmin can take that back. It gives them no rights inside communities.` : rank ? tr`They let newcomers in and handle reports on the server ${state.config.name}. It gives them no rights inside communities.` : tr`They no longer help run the server ${state.config.name}. Their roles in communities stay.`,
+  action: rank ? tr('Give the role') : tr('Take it away'), onYes: async () => { await attempt(api('PUT', `/staff/people/${p.id}/rank`, { rank })); after(); } });
+/** The server roles as a single choice. Those who may not change it see what it is. */
+export function rankItems(u) {
+  const now = u.rank ?? '', may = u.id !== state.me.id && level() >= 2 && LEVEL[now] < level();
+  return (may ? ['', 'moderator', 'admin'] : [now]).map((r) => [tr(RANK[r]), () => r !== now && changeRank(u, r), { check: r === now, radio: true, disabled: !may, title: may ? undefined : tr("You can't change this server role.") }]);
+}
 export const level = () => LEVEL[state.me?.rank ?? ''];
 const day = (t) => (t ? new Date(t).toLocaleDateString(locale()) : '');
 const at = (p) => (p ? `@${p.username}` : '');
@@ -85,8 +97,7 @@ function Reports() {
 
 function personItems(p, load, showInvited) {
   const over = LEVEL[p.rank] < level() && p.id !== state.me.id, do_ = (method, path, body) => async () => { await attempt(api(method, `/staff/people/${p.id}/${path}`, body)); load(); };
-  const rank = (r) => over && p.standing === 'active' && p.rank !== r && [r ? tr`Give the rank “${tr(RANK[r])}”` : tr('Take rank away'), r === 'admin'
-    ? () => confirm({ title: tr`Make ${p.displayName} a server manager?`, text: tr('They help run the server. Only the SuperAdmin can take that back. It gives them no rights inside communities.'), action: tr('Give the rank'), onYes: do_('PUT', 'rank', { rank: r }) }) : do_('PUT', 'rank', { rank: r }), { icon: r ? 'up' : 'arrowdown' }];
+  const rank = (r) => over && p.standing === 'active' && p.rank !== r && [r ? tr`Give the server role “${tr(RANK[r])}”` : tr('Take the server role away'), () => changeRank(p, r, load), { icon: r ? 'up' : 'arrowdown' }];
   return [
     p.invited > 0 && [tr('Show who they invited'), () => showInvited(p), { icon: 'users' }],
     rank('admin'), rank('moderator'), p.rank && rank(''),
@@ -104,7 +115,7 @@ function People() {
   const shown = (list ?? []).filter((p) => (!by || p.invitedBy?.id === by.id) && `${p.displayName} ${p.username} ${at(p.invitedBy)} ${at(p.approvedBy)} ${tr(RANK[p.rank])} ${p.standing}`.toLowerCase().includes(q.toLowerCase()));
   const save = () => csv('white-rabbit-people', [['Pseudonym', 'Username', 'Rank', 'State', 'Invited by', 'Approved by', 'Account created', 'Approved', 'People invited', 'Communities', 'Ban reason'].map((x) => tr(x)),
     ...shown.map((p) => [p.displayName, p.username, tr(RANK[p.rank]), tr(STANDING[p.standing] ?? p.standing), p.invitedBy?.username, p.approvedBy?.username, day(p.created), day(p.approvedAt), p.invited, p.servers, p.reason])]);
-  return html`<p>Who helps run the server. A ${tr(RANK.admin)} looks after people, communities and reports. A ${tr(RANK.moderator)} lets people in and handles reports.</p><div class="report-bar"><input type="search" aria-label="Search people" placeholder="Name, inviter, approver, rank…" value=${q} onInput=${(e) => setQ(e.target.value)} /><button type="button" class="btn quiet" onClick=${save}>Save as CSV</button></div>
+  return html`<p>Who helps run the server. A ${tr(RANK.admin)} looks after people, communities and reports. A ${tr(RANK.moderator)} lets people in and handles reports.</p><div class="report-bar"><input type="search" aria-label="Search people" placeholder="Name, inviter, approver, server role…" value=${q} onInput=${(e) => setQ(e.target.value)} /><button type="button" class="btn quiet" onClick=${save}>Save as CSV</button></div>
     <p class="muted">${by ? html`Invited by ${at(by)}. <button type="button" class="link" onClick=${() => setBy(null)}>Show everyone</button>` : `${shown.length} ${shown.length === 1 ? tr('person') : tr('people')}`}</p>
     <div class="table"><table><thead><tr><th>Person</th><th>Rank</th><th>Invited by</th><th>Approved by</th><th>Joined</th><th aria-label="Actions"></th></tr></thead><tbody>
     ${shown.map((p) => html`<tr key=${p.id}><td><span class="who" data-user=${p.id}><${Avatar} user=${p} size=${28} /><span>${p.displayName}<small>@${p.username}</small></span></span></td>
@@ -420,6 +431,6 @@ function Address() {
 }
 
 export const waitingCount = () => (state.staff ? state.staff.requests + state.staff.reports : 0);
-export const StaffDialog = ({ open: first }) => html`<${Tabs} title="Server administration" cls="has-scope of-server" scope=${html`<${Scope}>For the people who run this server. It gives no rights inside communities.<//>`} huge first=${first} note=${html`${tr`Server version ${state.staff?.version ?? tr('unknown')} · App version ${VERSION}`} <${PreLabel} on=${appIsPre()} />`} tabs=${[
+export const StaffDialog = ({ open: first }) => html`<${Tabs} title="Server administration" cls="has-scope of-server" scope=${html`<${Scope}>For the people who run this server. It gives no rights inside communities.<//>`} huge first=${first} note=${html`${tr`Server version ${state.staff?.version ?? tr('unknown')} · App version ${VERSION}`}<${PreLabel} on=${appIsPre()} />`} tabs=${[
   ['Requests', Requests, state.staff?.requests], ['Reports', Reports, state.staff?.reports], level() >= 2 && ['People', People], ['Bans', Bans], level() >= 2 && ['Audit log', Log],
   level() === 3 && ['Communities', Communities], level() === 3 && ['Address', Address], level() === 3 && ['Server check', ServerCheck], level() === 3 && ['General', General], level() === 3 && ['Streaming', Streaming], level() === 3 && ['Network', Network], mayUpdate() && ['Updates', ServerUpdate]]} />`;

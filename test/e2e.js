@@ -142,7 +142,7 @@ try {
   if (shots) await ada.screenshot({ path: path.join(shots, 'updates-ask.png') });
   await ada.getByRole('button', { name: 'Allow and check' }).click();
   await ada.getByText('Version 90.0.0 is available.').waitFor();
-  await ada.getByText('git pull').waitFor(); // this server runs from the repository
+  await ada.getByText('git checkout v').waitFor(); // this server runs from the repository
   if (shots) await ada.screenshot({ path: path.join(shots, 'updates.png') });
   await ada.getByRole('tab', { name: 'Streaming' }).click();
   await ada.getByLabel('4K streaming').check();
@@ -1130,11 +1130,12 @@ try {
   await row('Dee Laurent').getByText('@ada_moreau').nth(1).waitFor(); // invited by and approved by
   await shot(ada, 'people');
   await ada.getByRole('button', { name: 'Actions for Ben Okafor' }).click();
-  await ada.getByRole('menuitem', { name: 'Give the rank “Server assistant”' }).click();
+  await ada.getByRole('menuitem', { name: 'Give the server role “Server assistant”' }).click();
+  await ada.getByRole('dialog', { name: 'Make Ben Okafor a server assistant?' }).getByRole('button', { name: 'Give the role' }).click();
   await row('Ben Okafor').getByText('Server assistant').waitFor();
   const saved = ada.waitForEvent('download');
   await ada.getByRole('button', { name: 'Save as CSV' }).click();
-  assert.match(fs.readFileSync(await (await saved).path(), 'utf8'), /"Dee Laurent","dee_laurent","No rank","Active","ada_moreau","ada_moreau"/);
+  assert.match(fs.readFileSync(await (await saved).path(), 'utf8'), /"Dee Laurent","dee_laurent","Member","Active","ada_moreau","ada_moreau"/);
   await ada.keyboard.press('Escape');
   await manage(ben, 'Reports');
   assert.equal(await ben.getByRole('tab', { name: 'People' }).count(), 0);
@@ -1154,7 +1155,7 @@ try {
   await ben.getByRole('menuitem', { name: 'Profile' }).waitFor();
   assert.equal(await ben.getByRole('menuitem', { name: 'Moderation' }).count(), 0, 'a rank on the server gives no power inside the community');
   await ben.getByRole('menuitem', { name: 'Profile' }).click();
-  await ben.locator('.block.of-server').getByText('No rank').waitFor();
+  await ben.locator('.block.of-server').getByText('Member', { exact: true }).waitFor();
   await shot(ben, 'profile-server');
   await ben.getByRole('button', { name: 'Ban from the server…' }).click();
   await ben.getByLabel('Reason (optional)').fill('Advertising');

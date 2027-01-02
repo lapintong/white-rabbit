@@ -1224,7 +1224,7 @@ test('data from 1.0.0: the staff of the server keeps its powers as roles, and th
   const once = async () => { const [p] = await boot({ DATA_DIR: old, STUN_PORT: '34789' }); p.removeAllListeners('exit'); await new Promise((r) => { p.on('exit', r); p.kill(); }); };
   await once();
   const db = new DatabaseSync(file), rules = { topics: 1, replies: 0, files: 0, moderate: 0, boards: 0 };
-  for (const column of ['limits', 'own_limits', 'suspended', 'forum_rules', 'afk_channel', 'afk_minutes', 'copied_roles']) db.exec(`ALTER TABLE guilds DROP COLUMN ${column}`);
+  for (const column of ['limits', 'own_limits', 'suspended', 'forum_rules', 'afk_channel', 'afk_minutes', 'copied_roles', 'copied_decided']) db.exec(`ALTER TABLE guilds DROP COLUMN ${column}`);
   db.exec(`ALTER TABLE members DROP COLUMN allow; ALTER TABLE members DROP COLUMN visiting; ALTER TABLE users DROP COLUMN may_create; DROP TABLE notices; DROP TABLE creation_invites;
     INSERT INTO users (id, username, display_name, login_hash, rank) VALUES ('1', 'a', 'A', 'a', 'superadmin'), ('2', 'b', 'B', 'b', 'admin'), ('3', 'c', 'C', 'c', 'moderator'), ('4', 'd', 'D', 'd', '');
     INSERT INTO guilds VALUES ('10', 'One', NULL, '1'), ('11', 'Two', NULL, '4'); INSERT INTO roles (id, guild_id, name, perms) VALUES ('10', '10', 'everyone', 1), ('11', '11', 'everyone', 1);
@@ -1234,11 +1234,16 @@ test('data from 1.0.0: the staff of the server keeps its powers as roles, and th
   db.close();
   await once();
   await once(); // and only the first time
+  // 1.1.1 forgot the roles of a community that kept them. They are found again, without asking again.
+  const between = new DatabaseSync(file);
+  between.exec("ALTER TABLE guilds DROP COLUMN copied_decided; UPDATE guilds SET copied_roles = '[]' WHERE id = '11'"); between.close();
+  await once();
   const now = new DatabaseSync(file), roles = now.prepare("SELECT r.guild_id AS g, r.name, r.perms, r.position, m.user_id AS u FROM roles r JOIN member_roles m ON m.role_id = r.id ORDER BY g, u").all().map((x) => ({ ...x }));
   assert.deepEqual(roles.map((x) => [x.g, x.u, x.name]), [['10', '2', 'Admin'], ['10', '3', 'Moderator'], ['11', '1', 'Admin']]);
   assert.ok(roles[0].perms & P.MANAGE_CHANNELS && roles[0].perms & P.MANAGE_GUILD && !(roles[0].perms & (P.ADMIN | P.VIEW)) && roles[1].perms & P.KICK && roles[0].position > roles[1].position);
   const copied = (g) => JSON.parse(now.prepare('SELECT copied_roles FROM guilds WHERE id = ?').get(g).copied_roles).map((id) => now.prepare('SELECT name FROM roles WHERE id = ?').get(id).name).sort();
   assert.deepEqual([copied('10'), copied('11')], [['Admin', 'Moderator'], ['Admin']], 'and the community is asked what becomes of them');
+  assert.deepEqual(now.prepare('SELECT copied_decided AS d FROM guilds ORDER BY id').all().map((x) => x.d), [0, 1]);
   assert.deepEqual(JSON.parse(now.prepare("SELECT forum_rules FROM guilds WHERE id = '10'").get().forum_rules), { all: rules, own: { 20: { ...rules, topics: 2 } } });
   assert.deepEqual(now.prepare('PRAGMA foreign_key_check').all(), []);
   now.close();
@@ -1256,12 +1261,14 @@ test('roles copied by an earlier update: only the community decides, and a merge
   assert.deepEqual((await view(a)).copiedRoles, [old, odd]);
   assert.equal((await view(b)).copiedRoles, undefined, 'only who may manage roles is asked');
   const url = `/guilds/${g.id}/copied-roles`;
+  await a.put(url, { choices: { [old]: 'keep' } });
+  assert.deepEqual([(await view(a)).copiedRoles, (await view(a)).copied, (await view(b)).copied], [undefined, [old, odd], undefined], 'a kept role stays marked, and nobody is asked again');
   await b.put(url, { choices: {} }, 403);
   await a.put(url, { choices: { [old]: odd, [odd]: 'keep' } }, 400);
   await a.put(url, { choices: { [old]: g.id, [odd]: 'keep' } }, 403);
   await a.put(url, { choices: { [old]: fish, [odd]: 'remove' } });
   const now = await view(a);
-  assert.deepEqual([now.copiedRoles, now.roles.some((r) => [old, odd].includes(r.id)), now.members.find((m) => m.id === b.id || m.user?.id === b.id).roles], [undefined, false, [fish]]);
+  assert.deepEqual([now.copied, now.roles.some((r) => [old, odd].includes(r.id)), now.members.find((m) => m.id === b.id || m.user?.id === b.id).roles], [undefined, false, [fish]]);
 });
 
 test('changing a post in a forum: other files come with it, and those left out are deleted', async () => {

@@ -331,7 +331,7 @@ route('DELETE /api/guilds/:g/roles/:r', ({ userId, params: { g, r } }) => {
   audit(g, userId, 'deleted the role', role.name);
   syncGuild(g);
 });
-/** What becomes of the roles that the update to 1.1 made: 'keep', 'remove', or the id of the role whose place its holders take. */
+/** What becomes of the roles that the update to 1.1 made: 'keep' (also when nothing is said), 'remove', or the id of the role whose place its holders take. */
 route('PUT /api/guilds/:g/copied-roles', ({ userId, params: { g }, body }) => {
   const ctx = need(g, userId, P.MANAGE_ROLES), { copied_roles: kept } = get('SELECT copied_roles FROM guilds WHERE id = ?', g), copied = JSON.parse(kept);
   if (ctx.visiting) fail(403, VISITOR);
@@ -339,10 +339,10 @@ route('PUT /api/guilds/:g/copied-roles', ({ userId, params: { g }, body }) => {
   tx(() => {
     for (const id of copied) {
       const choice = body.choices?.[id], there = get('SELECT 1 FROM roles WHERE id = ? AND guild_id = ?', id, g);
-      if (!there || choice === 'keep') continue;
+      if (!there || (choice ?? 'keep') === 'keep') continue;
       const role = below(id);
       if (choice !== 'remove') {
-        const into = below(str(choice ?? '', 'Role'));
+        const into = below(str(choice, 'Role'));
         if (copied.includes(into.id)) fail(400, 'Choose another role to merge into.');
         run('INSERT OR IGNORE INTO member_roles SELECT guild_id, user_id, ? FROM member_roles WHERE guild_id = ? AND role_id = ?', into.id, g, id);
         audit(g, userId, 'merged a role into', into.name);
@@ -350,7 +350,8 @@ route('PUT /api/guilds/:g/copied-roles', ({ userId, params: { g }, body }) => {
       run('DELETE FROM roles WHERE id = ?', id);
       audit(g, userId, 'deleted the role', role.name);
     }
-    run("UPDATE guilds SET copied_roles = '[]' WHERE id = ?", g);
+    const left = copied.filter((id) => get('SELECT 1 FROM roles WHERE id = ? AND guild_id = ?', id, g)); // they stay marked, and can still be merged or removed later
+    run('UPDATE guilds SET copied_roles = ?, copied_decided = 1 WHERE id = ?', JSON.stringify(left), g);
   });
   syncGuild(g);
 });

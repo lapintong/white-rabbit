@@ -1,7 +1,6 @@
 // The White Rabbit plugin for the Stream Deck. It passes presses and turns to the White Rabbit app on this computer and shows
 // what the app sends back. It knows nothing about channels, people or sounds by itself, and never contacts another computer.
 import crypto from 'node:crypto';
-import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -15,7 +14,6 @@ function place() {
   return path.join(own || path.join(home, process.platform === 'darwin' ? 'Library/Application Support' : '.config', 'White Rabbit'), 'deck.sock');
 }
 
-const { Version: version } = JSON.parse(fs.readFileSync(new URL('manifest.json', import.meta.url), 'utf8'));
 let app = null, welcome = false, token = null, asking = null; // asking: the settings page of a key that waits for its choices
 const slots = new Map(), devices = new Map(); // what is visible on the Stream Decks: id → { device, dial, col, row, does, auto }
 const tell = (message) => { if (app?.writable) app.write(`${JSON.stringify(message)}\n`); };
@@ -27,7 +25,7 @@ function connect() {
   let rest = '';
   app = net.connect(place());
   app.setEncoding('utf8');
-  app.on('connect', () => tell({ hello: 1, token, version }));
+  app.on('connect', () => tell({ hello: 1, token }));
   app.on('data', (data) => {
     const lines = (rest + data).split('\n');
     rest = lines.pop();
@@ -36,7 +34,6 @@ function connect() {
   app.on('error', () => {}); // White Rabbit isn't running. It is tried again below
   app.on('close', () => {
     app = null;
-    faces.clear();
     if (welcome) for (const [id, s] of slots) blank(id, s);
     welcome = false;
     setTimeout(connect, 3000);
@@ -44,7 +41,7 @@ function connect() {
 }
 function heard(m) {
   if (m.welcome) { welcome = true; tellDevices(); tellSlots(); }
-  if (m.faces && typeof m.faces === 'object') for (const [id, face] of Object.entries(m.faces)) { if (slots.has(id)) faces.set(id, face); show(id, face); }
+  if (m.faces && typeof m.faces === 'object') for (const [id, face] of Object.entries(m.faces)) show(id, face);
   if (Array.isArray(m.show)) for (const { id, type } of devices.values()) if (m.show.includes(id) && PROFILES[type]) send('switchToProfile', own, { profile: PROFILES[type] }, { device: id });
   if (m.choices && asking) { send('sendToPropertyInspector', asking, { choices: m.choices }); asking = null; }
 }
@@ -56,16 +53,6 @@ const given = Object.fromEntries(process.argv.flatMap((a, i, all) => (a.startsWi
 const own = given.pluginUUID, deck = new WebSocket(`ws://127.0.0.1:${given.port}`);
 const send = (event, context, payload, more) => deck.send(JSON.stringify({ event, context, ...(payload && { payload }), ...more }));
 
-/** What each key and dial shows. The Stream Deck software goes back to the rabbit when it brings up a profile or a page, often without saying so before. */
-const faces = new Map(), again = new Set();
-let soon = null;
-/** Draws a key that came up again, and once more when the software has settled, because it can drop a picture that arrives too early. */
-function redraw(id) {
-  show(id, faces.get(id));
-  again.add(id);
-  clearTimeout(soon);
-  soon = setTimeout(() => { for (const x of again) show(x, faces.get(x)); again.clear(); }, 700);
-}
 /** Shows a key or a dial as the app draws it. */
 function show(id, face) {
   const s = slots.get(id);
@@ -85,9 +72,9 @@ const EVENTS = {
     if (!token) send('setGlobalSettings', own, { token: token = crypto.randomBytes(32).toString('base64url') });
     connect();
   },
-  willAppear(e) { keep(e); if (welcome) { redraw(e.context); tellSlots(); } else blank(e.context, slots.get(e.context)); },
-  didReceiveSettings(e) { if (slots.has(e.context)) { keep(e); redraw(e.context); tellSlots(); } },
-  willDisappear({ context }) { slots.delete(context); faces.delete(context); tellSlots(); },
+  willAppear(e) { keep(e); if (welcome) tellSlots(); else blank(e.context, slots.get(e.context)); },
+  didReceiveSettings(e) { if (slots.has(e.context)) { keep(e); tellSlots(); } },
+  willDisappear({ context }) { slots.delete(context); tellSlots(); },
   keyDown({ context }) { if (welcome) tell({ press: context }); else { send('showAlert', context); tell({ again: true }); } },
   dialDown({ context }) { if (welcome) tell({ press: context }); else tell({ again: true }); },
   touchTap({ context }) { if (welcome) tell({ press: context }); },

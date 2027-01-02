@@ -2,7 +2,7 @@
   "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
   "UUID": "app.whiterabbit.deck",
   "Name": "White Rabbit",
-  "Version": "1.1.2.0",
+  "Version": "1.1.1.0",
   "Author": "White Rabbit",
   "Description": "Controls for calls, volumes and the soundboard of White Rabbit, with their names and levels.",
   "URL": "https://github.com/lapintong/white-rabbit",

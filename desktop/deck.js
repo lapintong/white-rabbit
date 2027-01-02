@@ -27,11 +27,10 @@ function installed() {
 
 const ID = /^[\w:.-]{1,200}$/, DOES = /^[\w:-]{0,80}$/, PICTURE = /^data:image\/png;base64,[A-Za-z0-9+/=]{0,200000}$/;
 let works = null, allowed = null, refused = null, layouts = {}; // works: what main.js can do, allowed and refused: the fingerprint of a plugin's password, layouts: what the person put on the keys, per model
-const PLUGIN = '1.1.2.0'; // the version in the plugin's manifest. An older plugin that is installed is offered the update
 let plug = null, devices = [], slots = [], drawn = null, asking = false; // plug: the connection that was let in, drawn: the page that decides
 
 const tell = (message, to = plug) => { if (to?.writable) to.write(`${JSON.stringify(message)}\n`); };
-const info = () => ({ type: 'deck', found: possible, software: !!plug || installed(), on: !!plug, old: !!plug && plug.version !== PLUGIN, devices, layouts });
+const info = () => ({ type: 'deck', found: possible, software: !!plug || installed(), on: !!plug, devices, layouts });
 /** Tells every page whether there is a Stream Deck, and the one in use what is visible on it. */
 export function tellDeck() {
   drawn = works?.page() ?? null;
@@ -46,7 +45,6 @@ export const deckSaved = () => ({ allowed, refused, layouts });
 function enter(socket) {
   if (plug && plug !== socket) plug.destroy();
   plug = socket;
-  [devices, slots] = [[], []]; // it says itself what is visible, and the pages draw everything again
   tell({ welcome: true });
   tellDeck();
 }
@@ -70,7 +68,7 @@ const clean = {
   slots: (list) => list.slice(0, 500).filter((s) => ID.test(s?.id) && ID.test(s.device) && DOES.test(s.does ?? '')).map((s) => ({ id: s.id, device: s.device, dial: s.dial === true, col: s.col | 0, row: s.row | 0, does: s.does ?? '', auto: s.auto === true })),
 };
 function heard(socket, m) {
-  if (m.hello) { socket.version = m.version; return hello(socket, m.token); }
+  if (m.hello) return hello(socket, m.token);
   if (m.again && socket.token && socket !== plug) return hello(socket, socket.token, true); // a key was pressed
   if (socket !== plug) return;
   if (Array.isArray(m.devices)) { devices = clean.devices(m.devices); tellDeck(); }

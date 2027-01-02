@@ -124,18 +124,6 @@ try {
   await until(async () => (await pref('micVolume')) === 0.8 && (await pref('board')) === 1, 'the volumes follow');
   await until(() => dials.get(at(PLUS, 'Encoder', 0, 0)).indicator.value === 40 && dials.get(at(PLUS, 'Encoder', 0, 0)).value === '80%', 'the touch strip shows the level');
 
-  console.log('· keys that come up again without having gone away');
-  for (const again of [false, true]) { // the software may also drop the first pictures
-    const [pictures, strips] = [new Map(images), new Map(dials)];
-    images.clear(); dials.clear();
-    fill(PLUS); fill(XL);
-    if (again) { await until(() => images.size === 40, 'the first pictures'); images.clear(); dials.clear(); }
-    await until(() => images.size === 40 && dials.size === 4, 'every key and dial is drawn again');
-    for (const [id, x] of pictures) assert.equal(images.get(id), x);
-    for (const [id, x] of strips) assert.deepEqual(dials.get(id), x);
-    await page.waitForTimeout(900);
-  }
-
   console.log('· choosing in the app');
   await page.getByRole('button', { name: 'Settings', exact: true }).first().click();
   await page.getByRole('tab', { name: 'Shortcuts' }).click();
@@ -143,7 +131,6 @@ try {
   await shot('deck-offer');
   await page.getByRole('button', { name: 'Set up', exact: true }).click();
   await shot('deck-plus');
-  assert.equal(await page.getByRole('button', { name: 'Update the plugin' }).count(), 0, 'the plugin is the one that comes with the app');
   const empty = images.get(key(PLUS, 7));
   await page.getByRole('button', { name: 'Key 4 in row 2: Empty' }).click();
   await page.getByLabel('Key 8').selectOption('noise');

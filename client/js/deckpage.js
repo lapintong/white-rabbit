@@ -26,7 +26,6 @@ export function DeckDialog() {
   const dial = (x, n) => { const face = dialFace(x, { id: `${d.id}-${n}` }); return cell('dials', n, tr`Dial ${n + 1}: ${face.title || tr('Empty')}`, html`<b>${face.title}</b><span>${face.value}</span><i style=${{ width: `${face.level ?? 0}%` }}></i>`); };
   return html`<${Dialog} title="Stream Deck" wide>
     ${deck.devices.length > 1 && html`<div class="pills" role="group" aria-label="Stream Deck">${deck.devices.map((x) => html`<button type="button" key=${x.id} aria-pressed=${x === d} onClick=${() => { setId(x.id); setChosen(null); }}>${x.name || 'Stream Deck'}</button>`)}</div>`}
-    ${deck.old && html`<p class="callout" role="status">A newer version of the plugin comes with this app. <button type="button" class="link" onClick=${install}>Update the plugin</button></p>`}
     <p class="muted">${onPhone() ? tr('Choose a key or a dial to change what it does.') : tr('Click a key or a dial to change what it does. The Stream Deck changes at once.')}</p>
     <div class="deck" style=${{ '--columns': d.columns }}><div class="deck-keys">${keys.map(key)}</div>${dials.length > 0 && html`<div class="deck-dials" style=${{ '--columns': dials.length }}>${dials.map(dial)}</div>`}</div>
     <label class="field"><span>${now ? (now.kind === 'dials' ? tr`Dial ${now.n + 1}` : tr`Key ${now.n + 1}`) : tr('What it does')}</span><select disabled=${!now} value=${does ?? ''} onChange=${(e) => changeLayout(d, now.kind, now.n, e.target.value)}><option value="">${now ? tr('Nothing') : tr('Choose a key first')}</option>

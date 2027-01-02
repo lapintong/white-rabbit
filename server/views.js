@@ -44,10 +44,11 @@ function readStates(userId, where, arg) {
   ).map(({ id, ...rest }) => [id, rest]));
 }
 
-/** The roles from the update to 1.1 that still need a decision, for someone who may take it for all of them. */
+/** The roles that the update to 1.1 made, for those who manage roles. While nobody has decided about them, whoever may do so for all of them is asked. */
 function copied(g, ctx) {
   const ids = ctx.base & P.MANAGE_ROLES && !ctx.visiting ? JSON.parse(g.copied_roles) : [], rows = ids.map((id) => get('SELECT position FROM roles WHERE id = ? AND guild_id = ?', id, g.id));
-  return rows.some(Boolean) && rows.every((r) => !r || r.position < ctx.top) ? { copiedRoles: ids.filter((_, i) => rows[i]) } : {};
+  const there = ids.filter((_, i) => rows[i]);
+  return { ...(there.length && { copied: there }), ...(there.length && !g.copied_decided && rows.every((r) => !r || r.position < ctx.top) && { copiedRoles: there }) };
 }
 /** Who let themselves be moved by this person, and for a SuperAdmin their own choice. */
 function movers(g, userId, ctx) {

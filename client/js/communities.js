@@ -108,23 +108,25 @@ export function Communities() {
 
 const later = new Set(); // communities whose question waits until the next start
 /** Version 1.1.0 made roles out of the server's ranks. Nobody but the community itself decides what becomes of them. */
-export function CopiedRoles({ id }) {
-  const g = state.guilds.get(id), copied = (g?.copiedRoles ?? []).map((r) => g.roles.find((x) => x.id === r)).filter(Boolean), [choices, setChoices] = useState({}), done = !copied.length;
+/** The roles that 1.1.0 made. Servers before 1.1.2 only tell while nobody has decided. */
+export const copiedIn = (g) => g?.copied ?? g?.copiedRoles ?? [];
+export function CopiedRoles({ id, asked }) {
+  const g = state.guilds.get(id), copied = copiedIn(g).map((r) => g.roles.find((x) => x.id === r)).filter((r) => r && r.position < g.top), [choices, setChoices] = useState({}), done = !copied.length;
   useEffect(() => { if (done) closeModal(); }, [done]);
   if (done) return null;
-  const others = g.roles.filter((r) => r.id !== g.id && r.position < g.top && !copied.includes(r)), count = (r) => g.members.filter((m) => m.roles.includes(r.id)).length;
+  const others = g.roles.filter((r) => r.id !== g.id && r.position < g.top && !copiedIn(g).includes(r.id)), count = (r) => g.members.filter((m) => m.roles.includes(r.id)).length;
   return html`<${Dialog} title="Roles from an earlier update" wide><${Scope} g=${g}>Version 1.1.0 copied these roles from the ranks of the server. What should happen to them?<//>
     ${copied.map((r) => html`<label class="role-row" key=${r.id}><i class="swatch" style=${{ background: r.color || 'var(--faint)' }}></i><span><b>${r.name}</b><small>${count(r) === 1 ? tr('1 member has it') : tr`${count(r)} members have it`}</small></span>
       <select value=${choices[r.id] ?? 'keep'} onChange=${(e) => setChoices({ ...choices, [r.id]: e.target.value })}><option value="keep">Keep it</option>${others.map((o) => html`<option value=${o.id}>${tr`Merge into “${o.name}”`}</option>`)}<option value="remove">Remove it</option></select></label>`)}
-    <p class="muted">Merging gives the other role to everyone who has this one. Nothing changes until you press Apply, and everyone keeps their other roles.</p>
-    <${Form} action="Apply" quiet=${html`<button type="button" class="btn quiet" onClick=${() => { later.add(id); closeModal(); }}>Ask me later</button>`} onSubmit=${() => api('PUT', `/guilds/${id}/copied-roles`, { choices: Object.fromEntries(copied.map((r) => [r.id, choices[r.id] ?? 'keep'])) })}><//><//>`;
+    <p class="muted">Merging gives the other role to everyone who has this one. Nothing changes until you press Apply, and everyone keeps their other roles. You can come back to this at any time, in the community's settings under Roles.</p>
+    <${Form} action="Apply" quiet=${html`<button type="button" class="btn quiet" onClick=${closeModal}>${asked ? tr('Ask me later') : tr('Cancel')}</button>`} onSubmit=${async () => { await api('PUT', `/guilds/${id}/copied-roles`, { choices: Object.fromEntries(copied.map((r) => [r.id, choices[r.id] ?? 'keep'])) }); closeModal(); }}><//><//>`;
 }
 /** Asks once after the start, when nothing else is open. */
 export function askCopiedRoles() {
   const g = state.phase === 'ready' && state.shown && !state.modals.length && !state.menu && state.guilds.get(state.guildId);
   if (!g?.copiedRoles || later.has(g.id)) return;
   later.add(g.id);
-  openModal(CopiedRoles, { id: g.id });
+  openModal(CopiedRoles, { id: g.id, asked: true });
 }
 
 /* ---------- what admins have to hear ---------- */
