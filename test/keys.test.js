@@ -1,7 +1,7 @@
 // Keyboard shortcuts: naming, conflicts and what is kept of saved choices.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULTS, accelerator, allBound, bound, checkedKeys, keyOf, parts, problem } from '../client/js/keys.js';
+import { DEFAULTS, MAC, accelerator, allBound, bound, checkedKeys, keyOf, parts, problem } from '../client/js/keys.js';
 
 const press = (code, key, mods = '') => keyOf({ code, key, ctrlKey: mods.includes('c'), altKey: mods.includes('a'), shiftKey: mods.includes('s'), metaKey: mods.includes('m') });
 
@@ -20,7 +20,7 @@ test('combinations are named by what stands on the keyboard', () => {
 test('keys that type, or that belong to something else, are refused', () => {
   assert.equal(problem('A'), 'plain');
   assert.equal(problem('Shift+A'), 'plain');
-  assert.equal(problem('Ctrl+C'), 'taken');
+  assert.equal(problem(MAC ? 'Cmd+C' : 'Ctrl+C'), 'taken');
   assert.equal(problem('Alt+F4'), 'taken');
   assert.equal(problem('F8'), null);
   for (const { key } of Object.values(DEFAULTS)) { assert.equal(problem(key), null, key); assert.doesNotMatch(key, /Ctrl\+Alt/); }

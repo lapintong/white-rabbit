@@ -14,6 +14,7 @@ export const NOTES = {
         'Settings, Shortcuts: give every action a key or a combination, also each sound of the soundboard. In the desktop app, each can work while a game is in front.',
         'Stream Deck: a plugin puts White Rabbit on its keys, with a layout for each model. On the Stream Deck +, the dials set the volume of your microphone, of White Rabbit, of a person in the channel and of the soundboard.',
         'Click a key in the app to change what it does. The soundboard has a button that sends your sounds to the Stream Deck.',
+        'The Stream Deck part has not been tried on a real Stream Deck yet, only on a simulated one. Please tell us if something does not work on yours.',
       ]],
       ['Messages and forum', [
         'Links in channels and forums show a card with title, text and picture. Your server fetches the page and sees that link, but keeps no record of it. You can turn previews off for your links, and there are none in direct messages.',
@@ -52,6 +53,7 @@ export const NOTES = {
         "Paramètres, Raccourcis : donnez une touche ou une combinaison à chaque action, et aussi à chaque son de la soundboard. Dans l'application de bureau, chacune peut fonctionner quand un jeu est au premier plan.",
         "Stream Deck : un plugin place White Rabbit sur ses touches, avec une disposition pour chaque modèle. Sur le Stream Deck +, les molettes règlent le volume de votre micro, de White Rabbit, d'une personne du salon et de la soundboard.",
         "Cliquez sur une touche dans l'application pour changer son rôle. La soundboard a un bouton qui envoie vos sons au Stream Deck.",
+        "La partie Stream Deck n'a pas encore été essayée sur un vrai Stream Deck, seulement sur une simulation. Merci de nous signaler ce qui ne fonctionne pas sur le vôtre.",
       ]],
       ['Messages et forum', [
         "Les liens dans les salons et les forums affichent une carte avec titre, texte et image. Votre serveur va chercher la page et voit ce lien, mais n'en garde aucune trace. Vous pouvez désactiver les aperçus pour vos liens, et il n'y en a pas dans les messages privés.",
