@@ -166,6 +166,7 @@ desktop?.listen((d) => {
   else if (d.type === 'watch') takeWatch(d.state);
   if (d.type === 'servers' && d.shown) dispatchEvent(new Event('focus')); // marks what is now on screen as read
 });
+desktop?.deck?.('info'); // nothing else tells this page about a Stream Deck before the plugin is installed
 const root = document.getElementById('app');
 onUpdate(() => {
   render(html`<${App} />`, root);

@@ -2166,6 +2166,7 @@ export const words = {
   'Not in a call': 'Pas en appel',
   'Muted': 'Coupé',
   'White Rabbit needs its plugin in the Stream Deck software. It only talks to this app on this computer.': 'White Rabbit a besoin de son plugin dans le logiciel Stream Deck. Il ne communique qu’avec cette application, sur cet ordinateur.',
+  "The Stream Deck software wasn't found on this computer. If the button below does nothing, install it from Elgato's website, start it once and try again.": 'Le logiciel Stream Deck n’a pas été trouvé sur cet ordinateur. Si le bouton ci-dessous ne fait rien, installez-le depuis le site d’Elgato, lancez-le une fois et réessayez.',
   'Click the button below. The Stream Deck software opens and asks whether to install the plugin.': 'Cliquez sur le bouton ci-dessous. Le logiciel Stream Deck s’ouvre et demande s’il faut installer le plugin.',
   'Come back here and allow the Stream Deck when White Rabbit asks.': 'Revenez ici et autorisez le Stream Deck quand White Rabbit le demande.',
   'The Stream Deck software offers the White Rabbit profile. Install it, and the keys appear.': 'Le logiciel Stream Deck propose le profil White Rabbit. Installez-le et les touches apparaissent.',

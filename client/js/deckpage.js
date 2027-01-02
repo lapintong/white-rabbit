@@ -8,6 +8,7 @@ import { changeLayout, choices, deck, deckSounds, dialFace, keyFace, layoutOf, m
 const install = async () => { const wrong = await attempt(desktop.deck('install')); if (wrong) toast(wrong, true); };
 /** What to do until the plugin is there. The window changes by itself when it has connected. */
 const Install = () => html`<p>White Rabbit needs its plugin in the Stream Deck software. It only talks to this app on this computer.</p>
+  ${!deck.software && html`<p class="bad" role="status">The Stream Deck software wasn't found on this computer. If the button below does nothing, install it from Elgato's website, start it once and try again.</p>`}
   <ol class="deck-steps"><li>Click the button below. The Stream Deck software opens and asks whether to install the plugin.</li><li>Come back here and allow the Stream Deck when White Rabbit asks.</li><li>The Stream Deck software offers the White Rabbit profile. Install it, and the keys appear.</li></ol>
   <footer><button type="button" class="btn" onClick=${install}>Install the plugin</button></footer>
   <p class="muted">Already installed? Press a White Rabbit key on the Stream Deck, and White Rabbit asks again.</p>`;

@@ -17,7 +17,9 @@ function place() {
   if (process.platform === 'win32') return `\\\\.\\pipe\\white-rabbit-deck-${sha(own || home.toLowerCase()).slice(0, 24)}`;
   return path.join(own || path.join(home, process.platform === 'darwin' ? 'Library/Application Support' : '.config', 'White Rabbit'), 'deck.sock');
 }
-/** Whether the Stream Deck software is on this computer. */
+/** The Stream Deck software exists for Windows and Mac. The test has a stand-in for it on Linux. */
+const possible = process.platform !== 'linux' || !!process.env.WHITE_RABBIT_DATA;
+/** Whether it seems to be on this computer. Only for a hint: it may be in a place that isn't known here. */
 function installed() {
   if (process.platform === 'darwin') return ['/Applications', path.join(os.homedir(), 'Applications')].some((dir) => fs.existsSync(path.join(dir, 'Elgato Stream Deck.app')));
   return process.platform === 'win32' && !!process.env.APPDATA && fs.existsSync(path.join(process.env.APPDATA, 'Elgato', 'StreamDeck'));
@@ -28,7 +30,7 @@ let works = null, allowed = null, refused = null, layouts = {}; // works: what m
 let plug = null, devices = [], slots = [], drawn = null, asking = false; // plug: the connection that was let in, drawn: the page that decides
 
 const tell = (message, to = plug) => { if (to?.writable) to.write(`${JSON.stringify(message)}\n`); };
-const info = () => ({ type: 'deck', found: !!plug || installed(), on: !!plug, devices, layouts });
+const info = () => ({ type: 'deck', found: possible, software: !!plug || installed(), on: !!plug, devices, layouts });
 /** Tells every page whether there is a Stream Deck, and the one in use what is visible on it. */
 export function tellDeck() {
   drawn = works?.page() ?? null;
@@ -105,7 +107,7 @@ export function startDeck(own, saved = {}) {
   allowed = typeof saved.allowed === 'string' ? saved.allowed : null;
   refused = typeof saved.refused === 'string' ? saved.refused : null;
   layouts = saved.layouts && typeof saved.layouts === 'object' ? saved.layouts : {};
-  if (process.platform !== 'linux' || process.env.WHITE_RABBIT_DATA) listen(); // the Stream Deck software exists for Windows and Mac
+  if (possible) listen();
 }
 /** What the pages ask for. Resolves to what went wrong, if anything. */
 export async function deckDo(page, action, value) {

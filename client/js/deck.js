@@ -6,8 +6,8 @@ import { applyOutput, call, isHushed, toggleHush } from './voice.js';
 import { loadSounds, playingSound, stopSound } from './soundboard.js';
 import { icons, percent } from './ui.js';
 
-/** What the app told about it: { found, on, devices, layouts, slots }. */
-export const deck = { found: false, on: false, devices: [], layouts: {}, slots: [] };
+/** What the app told about it: { found: this computer can have one, software: its software was seen, on: the plugin is connected, devices, layouts, slots }. */
+export const deck = { found: false, software: false, on: false, devices: [], layouts: {}, slots: [] };
 
 /* ---------- layouts ---------- */
 
@@ -205,9 +205,9 @@ export function takeDeck(d) {
   if (d.type === 'deck-press') return press(d.slot);
   if (d.type === 'deck-turn') return rotate(d.slot, d.by);
   if (d.type === 'deck-choices') return desktop.deck('choices', choices(d.dial));
-  const { found, on, devices, layouts, slots } = d;
+  const { found, software, on, devices, layouts, slots } = d;
   const before = new Map(deck.slots.map((s) => [s.id, JSON.stringify(s)]));
-  Object.assign(deck, { found, on, devices, layouts, slots });
+  Object.assign(deck, { found, software, on, devices, layouts, slots });
   for (const id of [...sent.keys()]) if (!slots.some((s) => s.id === id && before.get(id) === JSON.stringify(s))) sent.delete(id); // a key that comes back starts empty
   for (const id of [...pages.keys()]) if (!devices.some((x) => x.id === id)) pages.delete(id);
   if (on && slots.length && state.connected) loadSounds();

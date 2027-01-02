@@ -250,7 +250,7 @@ The server only fetches public addresses on the usual web ports, never ones insi
 
 **Keyboard shortcuts** are under Settings, Shortcuts. Every action can have a key or a combination: microphone, sound, camera, leaving a call, the soundboard and each of its sounds, going from channel to channel and more. A few have keys from the start, and **Reset all** brings those back. In the desktop app, a switch beside each makes it work while another program is in front, such as a game. Only these combinations are registered with your system, so White Rabbit doesn't see what else you type. In a browser they work while its tab is in front.
 
-**Stream Deck.** The desktop app for Windows and Mac works with Elgato's Stream Deck, with its software in version 7.1 or later. If that is on your computer, a Stream Deck button appears under Settings, Shortcuts, and in the soundboard. This part is new and has only been tested on a simulated Stream Deck so far.
+**Stream Deck.** The desktop app for Windows and Mac works with Elgato's Stream Deck, with its software in version 7.1 or later. The **Send to Stream Deck** button is under Settings, Shortcuts, and in the soundboard. This part is new and has only been tested on a simulated Stream Deck so far.
 
 1. Press **Send to Stream Deck** and **Install the plugin**. The Stream Deck software asks whether to install it.
 2. White Rabbit asks whether to let the Stream Deck in. Press **Allow**.

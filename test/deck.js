@@ -73,6 +73,24 @@ try {
   const shot = (name) => process.env.SHOTS && page.screenshot({ path: path.join(process.env.SHOTS, `${name}.png`) }), mine = (what) => page.evaluate(async (w) => (await import('/js/voice.js')).call[w], what), pref = (what) => page.evaluate(async (w) => (await import('/js/store.js')).prefs[w], what);
   const answer = (response) => app.evaluate(({ dialog }, r) => { global.asked = 0; dialog.showMessageBox = async () => { global.asked++; return { response: r }; }; }, response), asked = () => app.evaluate(() => global.asked);
 
+  console.log('· the app offers the plugin before it is installed');
+  await page.getByRole('button', { name: 'Settings', exact: true }).first().click();
+  await page.getByRole('tab', { name: 'Shortcuts' }).click();
+  await page.getByRole('button', { name: 'Send to Stream Deck' }).click();
+  if (process.platform === 'linux') await page.getByText("The Stream Deck software wasn't found on this computer.").waitFor();
+  await shot('deck-install');
+  await app.evaluate(({ shell }) => { shell.openPath = async (file) => { global.opened = file; return ''; }; });
+  await page.getByRole('button', { name: 'Install the plugin' }).click();
+  await until(() => app.evaluate(() => global.opened), 'the plugin is handed to the Stream Deck software');
+  const packed = await app.evaluate(() => global.opened);
+  assert.match(packed, /White Rabbit\.streamDeckPlugin$/);
+  assert.ok(fs.statSync(packed).size > 10_000);
+  const close = async () => { while (await page.locator('dialog').count()) { await page.keyboard.press('Escape'); await page.waitForTimeout(200); } };
+  await close();
+  await page.evaluate(async () => (await import('/js/soundboard.js')).openSoundboard());
+  await page.getByRole('button', { name: 'Send to Stream Deck' }).waitFor();
+  await close();
+
   console.log('· nothing works before the person allowed it');
   await answer(1);
   await start();
