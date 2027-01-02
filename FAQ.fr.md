@@ -64,5 +64,8 @@ Cliquez sur le bouton en forme de bouclier et ouvrez la page des mises à jour. 
 ### Comment faire une sauvegarde ?
 Arrêtez le serveur et copiez tout son dossier. Gardez cette copie privée, car elle peut contenir la clé de votre certificat.
 
+### Où est le manuel ?
+Dans l'app. Cliquez sur votre nom en bas à gauche et choisissez **Manuel**, ou écrivez un mot dans le champ de recherche en haut. Les personnes qui aident à gérer le serveur y trouvent aussi un manuel d'administration, en anglais.
+
 ### Où signaler un bug ou poser une autre question ?
 Ouvrez un ticket sur [GitHub](https://github.com/lapintong/white-rabbit/issues). Le [guide complet](https://github.com/lapintong/white-rabbit#readme), en anglais, explique chaque fonction.
