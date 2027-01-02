@@ -64,6 +64,8 @@ export function Dialog({ title, children, wide, huge, bare, cls = '' }) {
 }
 /** Says at the top of a page what it covers. The two never mix: a community has the highlight color, the server its own. */
 export const Scope = ({ g, title, children }) => html`<div class=${`scope ${g ? '' : 'of-server'}`}><span class="scope-mark">${g ? (g.icon ? html`<img src=${`/files/${g.icon}`} alt="" />` : initials(g.name)) : html`<${Icon} name="shield" size=${20} />`}</span><div><b>${title ?? g?.name ?? state.config.name}</b><small>${children}</small></div></div>`;
+/** Says whether what follows belongs to the server or to one community. Used wherever roles and permissions of both stand together. */
+export const KindHead = ({ server, title, name }) => html`<span class=${`kind ${server ? 'of-server' : ''}`}><${Icon} name=${server ? 'shield' : 'users'} size=${16} /><span>${title}<small>${name}</small></span></span>`;
 export const Modals = () => state.modals.map(({ Component, props, key }) => h(Component, { ...props, key }));
 
 function ConfirmDialog({ title, text, action, onYes }) {
@@ -118,7 +120,7 @@ export function notify(heading, body, tag, open) {
 /* ---------- menus ---------- */
 
 /** An item is null for a divider, or one of these. Other falsy entries are skipped.
- *    [label, onClick, { icon, danger, side, disabled, title, check, keep }]   `check` draws a tick or its empty place, `keep` leaves the menu open
+ *    [label, onClick, { icon, danger, side, disabled, title, check, radio, keep }]   `check` draws a tick or its empty place, `keep` leaves the menu open
  *    [label, () => items, { sub: true, icon, danger }]                       opens another list beside it
  *    { Piece, ...props }                                                     anything else, such as a slider or a box to write in
  *  A function instead of the list is asked again each time the app redraws, so that ticks follow what they stand for. */
@@ -161,8 +163,8 @@ function MenuList({ items, place, label, back }) {
   return html`<div class="menu" role="menu" aria-label=${label} ref=${ref} onKeyDown=${key}>${list.map((i, n) => {
     if (i === null) return n > 0 && n < list.length - 1 && list[n - 1] !== null && html`<hr />`;
     if (i.Piece) { const { Piece, ...props } = i; return html`<div class="menu-piece" key=${props.key} onPointerEnter=${() => over(n, false)}><${Piece} ...${props} /></div>`; }
-    const [text, act, { icon, danger, side, disabled, title, check, keep, sub } = {}] = i, button = () => [...ref.current.children].map((x) => x.firstElementChild).find((x) => x?.dataset.n === String(n));
-    return html`<div class="menu-entry" key=${`${n} ${text}`} onPointerEnter=${(e) => e.pointerType !== 'touch' && over(n, sub)}><button type="button" role=${check === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked=${check} aria-haspopup=${sub && 'menu'} aria-expanded=${sub && open?.i === n} data-n=${n} title=${title} disabled=${disabled}
+    const [text, act, { icon, danger, side, disabled, title, check, radio, keep, sub } = {}] = i, button = () => [...ref.current.children].map((x) => x.firstElementChild).find((x) => x?.dataset.n === String(n));
+    return html`<div class="menu-entry" key=${`${n} ${text}`} onPointerEnter=${(e) => e.pointerType !== 'touch' && over(n, sub)}><button type="button" role=${check === undefined ? 'menuitem' : radio ? 'menuitemradio' : 'menuitemcheckbox'} aria-checked=${check} aria-haspopup=${sub && 'menu'} aria-expanded=${sub && open?.i === n} data-n=${n} title=${title} disabled=${disabled}
         class=${danger ? 'danger' : ''} onClick=${() => { clearTimeout(wait.current); if (sub) setOpen({ i: n, focus: true }); else { if (!keep) set({ menu: null }); act(); } }}>
         ${check !== undefined && html`<span class="tick">${check && html`<${Icon} name="check" size=${15} />`}</span>`}${icon && html`<${Icon} name=${icon} size=${16} />`}<span>${text}</span>${side && html`<small>${side}</small>`}${sub && html`<span class="more"><${Icon} name="down" size=${14} /></span>`}</button>
       ${sub && open?.i === n && html`<${SubMenu} items=${act} label=${text} focus=${open.focus} button=${button} back=${() => { setOpen(null); button()?.focus(); }} />`}</div>`;

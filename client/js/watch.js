@@ -1,8 +1,10 @@
 // Watch2Gether channels: the website w2g.tv in the middle of the desktop app. The app draws it over this page, so this file only
 // says where. A web browser isn't allowed to show the site inside another page, so there it opens in a tab of its own.
 import { tr } from './i18n.js';
-import { desktop, findChannel, go, peopleOver, prefs, set, setPrefs, state, toast } from './store.js';
+import { desktop, findChannel, go, guild, peopleOver, prefs, set, setPrefs, state, toast } from './store.js';
 import { Icon, IconButton, html, useEffect, useRef, useState } from './ui.js';
+import { SearchPanel } from './chat.js';
+import { SearchBox } from './manual.js';
 import { MembersButton, SideMembers } from './members.js';
 import { vault } from './crypto.js';
 
@@ -76,8 +78,8 @@ export function WatchPane({ c }) {
   // It is one browser for all Watch2Gether channels, so it carries on in the one that was opened last.
   if (site && site.channelId !== c.id) Object.assign(site, { channelId: c.id, guildId: c.guildId });
   return html`<section class="pane" aria-label=${c.name}><header class="top"><${IconButton} icon="menu" label="Open channel list" onClick=${() => set({ drawer: true })} />
-      <div class="title"><${Icon} name="tv" /><h1>${c.name}</h1></div><div class="actions"><${MembersButton} /></div></header>
-    <div class="columns">${site ? html`<${Site} site=${site} />` : html`<${Warning} c=${c} />`}<${SideMembers} /></div></section>`;
+      <div class="title"><${Icon} name="tv" /><h1>${c.name}</h1></div><div class="actions"><${MembersButton} /><${SearchBox} /></div></header>
+    <div class="columns">${site ? html`<${Site} site=${site} />` : html`<${Warning} c=${c} />`}${state.search ? html`<${SearchPanel} c=${c} g=${guild()} />` : html`<${SideMembers} />`}</div></section>`;
 }
 /** Below the channels, while the site carries on behind another page. */
 export function WatchBar() {

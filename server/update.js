@@ -24,18 +24,19 @@ const chosenFile = path.join(config.dataDir, 'update.json'), dir = path.join(con
 /* ---------- what the SuperAdmin allowed ---------- */
 
 const chosen = () => { try { return JSON.parse(fs.readFileSync(chosenFile, 'utf8')); } catch { return {}; } };
-const saveYes = () => fs.writeFileSync(chosenFile, JSON.stringify({ agreed: true }), { mode: 0o600 });
+/** `pre` is the version that GitHub calls a pre-release, if this server has one or is about to. */
+const saveYes = (pre = chosen().pre) => fs.writeFileSync(chosenFile, JSON.stringify({ agreed: true, pre }), { mode: 0o600 });
 // The downloads used to be private, and this file held a key for them.
 if (chosen().key) saveYes();
 export function allowUpdates() {
   saveYes();
-  latest = null; problem = null;
+  latest = steady = null; problem = null;
 }
 export function forbidUpdates() {
   fs.rmSync(chosenFile, { force: true });
   fs.rmSync(dir, { recursive: true, force: true });
   changeSettings({ autoUpdate: false });
-  latest = null; problem = null;
+  latest = steady = null; problem = null;
 }
 
 /* ---------- GitHub ---------- */
@@ -58,16 +59,30 @@ async function release(which) {
   if (which === 'latest' && !newer(version, VERSION)) return null;
   const asset = found.assets.find((a) => a.name === 'update.json'), known = releases.get(version);
   // The files for a kind of computer can join a release later. Its list is then a new one.
-  if (known && known.list === asset?.id) return Object.assign(known, { at: Date.now() });
+  if (known && known.list === asset?.id) return Object.assign(known, { at: Date.now(), pre: !!found.prerelease });
   if (!asset) fail(502, `Version ${version} was published without a signature, so it has to be installed by hand.`);
   const text = await (await ask(`${api}/repos/${HOME}/releases/assets/${asset.id}`, 'application/octet-stream')).text();
   let checked;
   try { checked = readRelease(text, keys); } catch (e) { fail(502, e.message); }
   if (checked.server !== version) fail(502, "The update isn't the version it claims to be, so it was thrown away.");
-  const result = { ...checked, text, list: asset.id, at: Date.now(), assets: Object.fromEntries(found.assets.map((a) => [a.name, a.id])) };
+  const result = { ...checked, text, list: asset.id, at: Date.now(), pre: !!found.prerelease, assets: Object.fromEntries(found.assets.map((a) => [a.name, a.id])) };
   releases.set(version, result);
   return result;
 }
+/** The newest versions above this one: any at all, and any that isn't a pre-release. GitHub's own "latest" release is never a pre-release. */
+async function newest() {
+  if (!settings.preReleases) { const r = await release('latest'); return [r, r]; }
+  const list = (await (await ask(`${api}/repos/${HOME}/releases?per_page=50`)).json()).filter((x) => !x.draft).map((x) => ({ version: String(x.tag_name).replace(/^v/, ''), pre: !!x.prerelease })).filter((x) => newer(x.version, VERSION));
+  const top = (l) => l.reduce((a, b) => (a && newer(a.version, b.version) ? a : b), null), fetched = (x) => (x ? release(`tags/v${x.version}`) : null), any = top(list), finished = top(list.filter((x) => !x.pre));
+  const first = await fetched(any);
+  return [first, finished === any ? first : await fetched(finished)];
+}
+/** Whether the version that runs here is a pre-release. It can become a normal release later. */
+async function checkOwn() {
+  const { prerelease } = await (await ask(`${api}/repos/${HOME}/releases/tags/v${VERSION}`)).json();
+  if (!!prerelease !== isPre()) saveYes(prerelease ? VERSION : null);
+}
+const isPre = () => chosen().pre === VERSION;
 const jobs = new Map(); // file → { part, done }
 /** After a failure, the next attempt starts anew. */
 const settled = async (name, promise) => { try { return await promise; } catch (e) { jobs.delete(name); throw e; } };
@@ -97,7 +112,7 @@ function fetchFile(r, name) {
 /* ---------- the desktop app ---------- */
 
 /** The app that was tested with this server, and whether people can get it here. */
-export const appUpdate = () => ({ app: APP, ready: !!chosen().agreed });
+export const appUpdate = () => ({ app: APP, ready: !!chosen().agreed, pre: isPre() });
 const own = () => release(`tags/v${VERSION}`);
 /** Starts to fetch the app for one kind of computer, or tells how far that is. */
 export async function appDownload(kind) {
@@ -109,19 +124,20 @@ export async function appDownload(kind) {
 
 /* ---------- this server ---------- */
 
-let latest = null, checked = null, problem = null, installing = null;
+let latest = null, steady = null, checked = null, problem = null, installing = null;
 const how = () => (contained ? 'self' : config.networkLocked ? 'docker' : !managed || !packaged(root) ? 'source' : 'self');
 function lastResult() { try { return JSON.parse(fs.readFileSync(path.join(process.env.WHITE_RABBIT_PROGRAM ?? path.join(root, 'update'), 'result.json'), 'utf8')); } catch { return null; } }
 export const updateReport = () => ({
-  version: VERSION, app: APP, agreed: !!chosen().agreed, how: how(), latest: latest && { server: latest.server, app: latest.app }, checked, problem, last: lastResult(),
-  docker: config.networkLocked, auto: settings.autoUpdate, admins: settings.adminUpdates,
+  version: VERSION, app: APP, agreed: !!chosen().agreed, how: how(), pre: isPre(), latest: latest && { server: latest.server, app: latest.app, pre: latest.pre }, checked, problem, last: lastResult(),
+  docker: config.networkLocked, auto: settings.autoUpdate, admins: settings.adminUpdates, preReleases: settings.preReleases,
   installing: installing && { version: installing.version, step: installing.step, error: installing.error, part: installing.job?.part ?? 0, ...(installing.at && { in: Math.max(0, installing.at - Date.now()) }) },
 });
 /** Looks for a newer version. Unless `now` is set, what was found in the last hour counts. */
 export async function lookForUpdate(now) {
   if (!chosen().agreed || (!now && checked > Date.now() - 3600_000)) return;
   problem = null;
-  try { latest = await release('latest'); } catch (e) { latest = null; problem = e.message; }
+  try { [latest, steady] = await newest(); } catch (e) { latest = steady = null; problem = e.message; }
+  if (!problem) await checkOwn().catch(() => {}); // a version that was never published is none
   checked = Date.now();
 }
 /** SuperAdmins always may. They decide whether admins may as well. */
@@ -131,19 +147,21 @@ export const mayUpdate = (rank) => rank === 'superadmin' || (rank === 'admin' &&
 const WAIT = Number(process.env.UPDATE_TEST_WAIT ?? 300_000), SHORT = Math.min(WAIT, 10_000), EVERY = Number(process.env.UPDATE_TEST_EVERY ?? 600_000);
 /** Fetches the new version, warns everyone, and then hands it to the program that started this server. That one makes the copy to go
  *  back to, replaces the files and starts everything again. */
-export function installUpdate({ now = false } = {}) {
+export function installUpdate({ now = false, r = latest } = {}) {
   if (how() !== 'self') fail(400, 'This server has to be updated by hand.');
   if (installing && !installing.error) fail(409, 'The update is already being installed.');
-  const r = latest ?? fail(409, 'There is no newer version.');
-  const name = serverFile(r.server, system()), job = installing = { version: r.server, step: 'fetch', error: null, job: null, at: null };
+  if (!r) fail(409, 'There is no newer version.');
+  const name = serverFile(r.server, system()), job = installing = { version: r.server, pre: r.pre, step: 'fetch', error: null, job: null, at: null };
   (async () => {
     job.job = fetchFile(r, name);
     const file = await settled(name, job.job.done);
     if (installing !== job) return; // called off
     await new Promise((go) => { const ms = now ? SHORT : WAIT; Object.assign(job, { step: 'wait', at: Date.now() + ms, go }); planRestart(r.server, ms, go); });
     Object.assign(job, { step: 'install', at: null });
+    const before = chosen().pre;
+    saveYes(r.pre ? r.server : null); // the new version knows what it is without asking again
     const { error } = await askManager({ update: { file, release: r.text } });
-    if (error) { refused.add(r.server); throw new Error(error); }
+    if (error) { saveYes(before ?? null); refused.add(r.server); throw new Error(error); }
   })().catch((e) => { job.error = e.message; cancelRestart(); console.error(`The update to ${r.server} failed: ${e.message}`); });
 }
 /** Until the last moment, an update can be called off, or started without waiting for the full five minutes. */
@@ -163,18 +181,24 @@ export function callOffUpdate() {
   return version;
 }
 
+/** After a change of which versions are wanted, what was found doesn't count any more. A pre-release that waits for its restart is called off when they aren't wanted. */
+export function versionsChanged() {
+  latest = steady = checked = problem = null;
+  return !settings.preReleases && installing?.pre && !installing.error && installing.step !== 'install' ? callOffUpdate() : null;
+}
+
 /* ---------- by itself ---------- */
 
 const refused = new Set();
-/** With automatic updates on, a new version is installed as soon as it is out. One that didn't work isn't tried again. */
+/** With automatic updates on, a new version is installed as soon as it is out, but never a pre-release. One that didn't work isn't tried again. */
 async function updateAlone() {
   if (!settings.autoUpdate || !chosen().agreed || how() !== 'self' || (installing && !installing.error)) return;
   await lookForUpdate(true);
-  const last = lastResult();
-  if (!latest || !settings.autoUpdate || (installing && !installing.error) || refused.has(latest.server) || (last && !last.ok && last.version === latest.server)) return;
+  const last = lastResult(), r = steady;
+  if (!r || !settings.autoUpdate || (installing && !installing.error) || refused.has(r.server) || (last && !last.ok && last.version === r.server)) return;
   const owner = get("SELECT id FROM users WHERE rank = 'superadmin'")?.id;
-  if (owner) log(owner, 'started an automatic update of the server', null, `to ${latest.server}`);
-  installUpdate();
+  if (owner) log(owner, 'started an automatic update of the server', null, `to ${r.server}`);
+  installUpdate({ r });
 }
 const alone = () => updateAlone().catch((e) => console.error(`Automatic update: ${e.message}`));
 /** Called when the server is up. */

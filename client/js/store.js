@@ -3,7 +3,7 @@ import { LANGUAGES, heard, setLanguage, tr } from './i18n.js';
 import * as e2e from './crypto.js';
 import { clean, cleanSound } from './clean.js';
 import { checkedKeys } from './keys.js';
-import { TEMPLATES, cleanLook, wear, wearForum } from './look.js';
+import { TEMPLATES, ownLook, wear, wearForum } from './look.js';
 
 export const state = {
   phase: 'loading', info: null, me: null, config: null, connected: false,
@@ -34,7 +34,7 @@ const PREFS = { theme: 'dark', look: TEMPLATES[0], looks: [], wallpaper: false, 
   cam: { height: 720, fps: 30, background: 'none', mirror: true, preview: true }, camOwn: [],
   share: { mic: true, sound: true, height: 1080, fps: 60, style: 'motion', hardware: true }, keys: {} };
 export const prefs = { ...PREFS, ...JSON.parse(localStorage.getItem('prefs') ?? '{}') };
-const checked = (looks) => (Array.isArray(looks) ? looks : []).flatMap((x) => { try { return [cleanLook(x)]; } catch { return []; } });
+const checked = (looks) => (Array.isArray(looks) ? looks : []).flatMap((x) => { try { return [ownLook(x)]; } catch { return []; } });
 prefs.looks = checked(prefs.looks);
 prefs.keys = checkedKeys(prefs.keys);
 prefs.look = checked([prefs.look])[0] ?? TEMPLATES[0];

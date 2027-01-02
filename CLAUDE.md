@@ -45,6 +45,7 @@ client/            web client, served as it is
   js/actions.js    everything keys, the tray icon and the Stream Deck can do      js/deck.js  Stream Deck
   js/crypto.js     encryption and keys                       js/i18n.js, js/lang/fr.js   languages
   js/notes.js      patch notes of the current version        app.css     all styles
+  js/manual.js     manual, search box at the top, "Show me"  js/manual/   texts of the manuals: en.js, fr.js, admin.js, places.js
   vendor/          third-party code, never edit by hand
 desktop/           Electron app; client/, release.js and deck.streamDeckPlugin in it are generated and not in git
 streamdeck/        plugin for the Stream Deck software; build.js packs it with a profile for each model
@@ -92,7 +93,8 @@ scripts/           release, packaging, load test, camera backgrounds
 | A new routes file | Its import in `server/index.js` |
 | The interface between app and server | `API` in `server/version.js` **and** `client/js/version.js`; `OLDEST_APP` only if older apps break |
 | A new file in `desktop/` | `build.files` in `desktop/package.json` |
-| A feature people see | Its section in `README.md` |
+| A feature people see | Its section in `README.md`, and its topic in `client/js/manual/` (`en.js` and `fr.js`, or `admin.js` for the server) |
+| A page or a button in the settings | `client/js/manual/places.js`, which the search box and "Show me" use |
 
 ### Text in the app
 
@@ -115,6 +117,7 @@ scripts/           release, packaging, load test, camera backgrounds
   1. a new server version in `package.json` (and `package-lock.json`),
   2. if `client/` or `desktop/` changed, a new app version in `client/js/version.js`, `desktop/package.json` and its lock file,
   3. new patch notes in `client/js/notes.js`, in English and French, with the app's version,
-  4. `node scripts/release.js v<last version>` without errors,
-  5. for desktop changes, the "Test" workflow with "desktop" ticked, and then "Build downloads".
+  4. both manuals in `client/js/manual/` brought up to date, and `node scripts/manual.js <folder>` for the copies on the owner's website,
+  5. `node scripts/release.js v<last version>` without errors,
+  6. for desktop changes, the "Test" workflow with "desktop" ticked, and then "Build downloads".
 - `SIGNING_KEY` is a GitHub secret. Never print it, and never change `KEYS` in `server/release.js` unless asked.

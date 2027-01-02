@@ -1,10 +1,11 @@
 // Member list, profile cards and moderation.
 import { tr } from './i18n.js';
 import { api, attempt, colorIn, guild, go, memberOf, nameIn, prefs, relation, set, setPrefs, silencedUntil, state, toast, togglePeople, update } from './store.js';
-import { Avatar, Dialog, Field, Form, Icon, IconButton, Toggle, Scope, closeModal, confirm, copy, html, openMenu, openModal, percent, shownPeople, STATUS_LABEL, untilWhen, useEffect, useRef, useState, when } from './ui.js';
+import { Avatar, Dialog, Field, Form, Icon, IconButton, Toggle, KindHead, Scope, closeModal, confirm, copy, html, openMenu, openModal, percent, shownPeople, STATUS_LABEL, untilWhen, useEffect, useRef, useState, when } from './ui.js';
 import { applyOutput, call, isHushed, join, toggleHush } from './voice.js';
 import { P, PERM_GROUPS, permsOf, standingOf } from './perms.js';
-import { BanPerson, LEVEL, RANK, level } from './staff.js';
+import { BanPerson, LEVEL, RANK, RANK_MEANS, level, rankItems } from './staff.js';
+import { CopiedRoles, copiedIn } from './communities.js';
 import { DmPanel, quickMessage } from './dms.js';
 import { report } from './chat.js';
 import { UserSettings, knows } from './settings.js';
@@ -99,7 +100,16 @@ const GroupName = ({ text }) => html`<span class="menu-name">${text}</span>`;
 function roleItems(g, m, top) {
   const url = `/guilds/${g.id}/members/${m.user.id}`, list = g.roles.filter((r) => r.id !== g.id && (r.position < top || m.roles.includes(r.id)));
   return list.map((r) => { const on = m.roles.includes(r.id), fixed = r.position >= top; return [html`<i class="swatch" style=${{ background: r.color || 'var(--faint)' }}></i>${r.name}`, () => attempt(api('PATCH', url, { roles: on ? m.roles.filter((x) => x !== r.id) : [...m.roles, r.id] })),
-    { check: on, keep: true, disabled: fixed, title: fixed ? tr('This role is not below yours.') : undefined }]; });
+    { check: on, keep: true, disabled: fixed, title: fixed ? tr('This role is not below yours.') : undefined, side: copiedIn(g).includes(r.id) && tr('copied from the server') }]; });
+}
+/** Server role and community roles in one list, each under its own name and with a line between them. */
+function bothRoles(g, user, community) {
+  const u = state.users.get(user.id) ?? user, now = g && state.guilds.get(g.id), me = now && memberOf(now, state.me.id), m = memberOf(now, user.id);
+  const own = community && m && me, top = own ? roleTop(now, me) : 0, copied = own && copiedIn(now).some((id) => now.roles.some((r) => r.id === id && r.position < top));
+  return [
+    { Piece: KindHead, key: 'server', server: true, title: tr('Server role'), name: state.config.name }, ...rankItems(u),
+    ...(own ? [null, { Piece: KindHead, key: 'community', title: tr('Community roles'), name: now.name }, ...roleItems(now, m, top), copied && [tr('Merge or remove the copied role…'), () => openModal(CopiedRoles, { id: now.id }), { icon: 'edit' }]] : []),
+  ];
 }
 /** Permissions for this person alone. It shows which role gives each of the others, and those only the roles can take away. */
 function PermissionsDialog({ id, userId }) {
@@ -114,7 +124,12 @@ function PermissionsDialog({ id, userId }) {
       ${source && html`<small class="from"><i style=${{ background: from ? from.color || 'var(--faint)' : 'var(--accent)' }}></i>${source}</small>`}
       <input type="checkbox" role="switch" checked=${on} disabled=${given || lacking} onChange=${() => setOwn(own ^ bit)} /></label>`;
   };
-  return html`<${Dialog} title=${tr`Permissions of ${name}`} wide><${Scope} g=${g}>These permissions count in this community only.<//>
+  const u = state.users.get(userId) ?? m.user, rank = u.rank ?? '', ranks = rankItems(u);
+  return html`<${Dialog} title=${tr`Permissions of ${name}`} wide>
+    <section class="block of-server"><${KindHead} server title=${tr('Server permissions')} name=${state.config.name} />
+      <p><b>${tr(RANK[rank])}</b>${ranks.length > 1 && html` <button type="button" class="link" aria-haspopup="menu" onClick=${(e) => openMenu(e, () => rankItems(state.users.get(userId) ?? m.user))}>Change</button>`}</p>
+      <ul class="points">${RANK_MEANS[rank].map((x) => html`<li key=${x}>${tr(x)}</li>`)}</ul><p><small class="muted">The server role decides these. They can't be switched one by one.</small></p></section>
+    <hr class="between" /><${KindHead} title=${tr('Community permissions')} name=${g.name} />
     <${Form} action="Save" quiet=${html`<button type="button" class="btn quiet" onClick=${closeModal}>Cancel</button>`} onSubmit=${async () => { if (own !== (m.allow ?? 0)) await api('PATCH', `/guilds/${g.id}/members/${userId}`, { allow: own }); closeModal(); }}>
       ${PERM_GROUPS.map(([group, list]) => html`<h3>${tr(group)}</h3><div class="perm-box">${list.filter(([k]) => knows(k)).map(row)}</div>`)}<//><//>`;
 }
@@ -133,6 +148,7 @@ export function memberItems(user, { id: guildId } = {}) {
     over && can(P.KICK) && [tr('Kick'), () => confirm({ title: tr`Kick ${name}?`, text: tr('They can come back with a new invite.'), action: tr('Kick'), onYes: () => attempt(api('DELETE', `/guilds/${g.id}/members/${user.id}`)) }), { icon: 'exit', danger: true }],
     over && can(P.BAN) && [tr('Ban'), () => openModal(BanDialog, { g, m }), { icon: 'shield', danger: true }],
   ].filter(Boolean);
+  const ranks = !self && u.standing !== 'deleted' && level() >= 2 && LEVEL[u.rank ?? ''] < level();
   const moves = g && mayMove(g, user.id) && placesToGo(g, user.id).length > 0;
   // Visitors can't give themselves roles: one of them could open a private channel.
   const mayAssign = assigns && !(self && me.visiting), top = me ? roleTop(g, me) : 0, roles = mayAssign && g.roles.some((r) => r.id !== g.id && r.position < top);
@@ -147,9 +163,9 @@ export function memberItems(user, { id: guildId } = {}) {
     !self && { Piece: VolumePiece, key: 'volume', id: user.id, name },
     !self && [isHushed(user.id) ? tr('Hear them again') : tr('Mute for me'), () => { toggleHush(user.id); toast(isHushed(user.id) ? tr`You no longer hear ${name}. They are not told.` : tr`You hear ${name} again.`); }, { icon: isHushed(user.id) ? 'volume' : 'volumeoff' }],
     null,
-    (roles || (over && can(P.MANAGE_ROLES)) || moderation.length > 0 || moves) && { Piece: GroupName, key: 'in', text: tr`In ${g?.name}` },
+    (roles || (m && ranks) || (over && can(P.MANAGE_ROLES)) || moderation.length > 0 || moves) && { Piece: GroupName, key: 'in', text: tr`In ${g?.name}` },
     moves && [tr('Move to'), () => placesToGo(g, user.id).map((c) => [c.name, () => moveTo(g, user.id, c.id), { icon: 'volume' }]), { sub: true, icon: 'move' }],
-    roles && [tr('Roles'), () => { const now = state.guilds.get(g.id); return roleItems(now, memberOf(now, user.id) ?? m, top); }, { sub: true, icon: 'crown' }],
+    (roles || ranks) && [tr('Roles'), () => bothRoles(g, u, roles), { sub: true, icon: 'crown' }],
     over && can(P.MANAGE_ROLES) && state.info?.api >= 7 && [tr('Permissions…'), () => openModal(PermissionsDialog, { id: g.id, userId: user.id }), { icon: 'sliders' }],
     moderation.length > 0 && [tr('Moderation'), () => moderation, { sub: true, icon: 'shield', danger: true }],
     null,
@@ -192,12 +208,12 @@ function Profile({ user, g }) {
         <div><strong>${nameIn(g, u)}</strong><span class="muted">@${u.username}</span><span>${u.customStatus || tr(STATUS_LABEL[u.status])}</span></div></div>
       ${u.bio && html`<section><h3>About</h3><p class="prewrap">${u.bio}</p></section>`}
       ${u.tags?.length > 0 && html`<section><h3>Tags</h3><div class="chips">${u.tags.map((t) => html`<span class="chip tag">${t}</span>`)}</div></section>`}
-      ${m && html`<section class="block"><h3>${tr`In the community ${g.name}`}</h3>${stance && html`<p><b>${stance}</b></p>`}<div class="chips">
+      ${m && html`<section class="block"><h3><${KindHead} title=${tr('Community roles')} name=${g.name} /></h3>${stance && html`<p><b>${stance}</b></p>`}<div class="chips">
         ${roles.map((r) => html`<span class="chip"><i style=${{ background: r.color || 'var(--faint)' }}></i>${r.name}
           ${canRoles && r.position < mine && html`<button type="button" aria-label=${tr`Remove ${r.name}`} onClick=${() => give(r.id)}><${Icon} name="x" size=${12} /></button>`}</span>`)}
         ${addable.length > 0 && html`<select class="chip" aria-label="Add a role" value="" onChange=${(e) => { give(e.target.value); e.target.value = ''; }}><option value="">+ Add role</option>${addable.map((r) => html`<option value=${r.id}>${r.name}</option>`)}</select>`}
       </div><p class="muted">${tr('Joined')} ${when(m.joined)}${m.timeoutUntil > Date.now() ? tr` · timed out until ${when(m.timeoutUntil)}` : ''}${[['noVoice', tr('Voice silenced')], ['noText', tr('Messages silenced')]].map(([k, label]) => (silencedUntil(m, k) ? ` · ${label} ${untilWhen(m[k])}` : ''))}</p>${self && u.rank === 'superadmin' && state.info?.api >= 8 && html`<${Movers} g=${g} />`}</section>`}
-      ${(u.rank || mayBan) && html`<section class="block of-server"><h3>${tr`On the server ${state.config.name}`}</h3><p><b>${tr(RANK[u.rank ?? ''])}</b></p>${mayBan && html`<button type="button" class="btn quiet" onClick=${() => openModal(BanPerson, { user: u })}>Ban from the server…</button>`}</section>`}
+      ${(u.rank || mayBan) && html`<section class="block of-server"><h3><${KindHead} server title=${tr('Server role')} name=${state.config.name} /></h3><p><b>${tr(RANK[u.rank ?? ''])}</b></p>${mayBan && html`<button type="button" class="btn quiet" onClick=${() => openModal(BanPerson, { user: u })}>Ban from the server…</button>`}</section>`}
       ${!self && mutual.length > 0 && html`<section><h3>Communities you share</h3><p>${mutual.map((x) => x.name).join(', ')}</p></section>`}
       ${!self && html`<${Toggle} label="Mute for me" hint="You don't hear their voice or their soundboard, in any call. Only on this device, and they are not told." checked=${isHushed(u.id)} onChange=${() => toggleHush(u.id)} />`}
       ${here && !self && html`<section><h3>Volume for you</h3><input type="range" min="0" max="1" step="0.05" value=${prefs.volumes[u.id] ?? 1} aria-label="Volume"

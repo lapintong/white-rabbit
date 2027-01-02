@@ -4,9 +4,10 @@
 import { language, tr } from './i18n.js';
 import { api, attempt, chat, colorIn, findChannel, go, guild, memberOf, nameIn, on, prefs, relation, server, set, setChat, state, toast, markRead } from './store.js';
 import { Avatar, Dialog, Field, Form, Icon, IconButton, closeModal, confirm, copy, dayOf, fullTime, html, openMenu, openModal, pickFile, useEffect, useLayoutEffect, useRef, useState, when, Extras } from './ui.js';
-import { Attachment, LOCKED, PICTURE, Placed, muteItem, PendingFiles, Reactions, SearchBox, SearchPanel, Sealed, emojiBySlug, focused, mentionsIn, pickEmoji, react, report, useFiles } from './chat.js';
+import { Attachment, LOCKED, PICTURE, Placed, muteItem, PendingFiles, Reactions, SearchPanel, Sealed, emojiBySlug, focused, mentionsIn, pickEmoji, react, report, useFiles } from './chat.js';
 import { openAll, openFile, seal, wantHistory } from './crypto.js';
 import { Markdown, decode, encode, said } from './md.js';
+import { SearchBox } from './manual.js';
 import { MembersButton, SideMembers, memberMenu, openProfile, standingIn } from './members.js';
 import { LookCard } from './lookpanel.js';
 import { lookIn } from './look.js';
@@ -306,7 +307,7 @@ function Post({ c, g, m, first, n, count, fresh, target, locked, onReply, word }
       ${m.replyTo && !editing && html`<blockquote class="quoted">${m.replyTo.deleted ? html`<i>Original message was deleted</i>` : html`<button type="button" class="link" onClick=${() => here(c, `t${m.topicId}-p${m.replyTo.id}`)}>${tr`${nameIn(g, m.replyTo.author)} wrote`}</button><p>${m.replyTo.locked ? tr('Message you can’t open') : said(m.replyTo, g).slice(0, 400) || tr('Attachment')}</p>`}</blockquote>`}
       ${m.locked ? html`<p class="locked"><${Icon} name="lock" size=${14} /> ${tr(LOCKED[m.locked])}</p>`
       : editing ? html`<${Writer} c=${c} g=${g} title=${starts ? m.title ?? '' : undefined} text=${decode(addSpots(m.content, places), g)} files=${m.attachments} places=${places} poll=${m.ask} label="Edit post" action="Save" send=${save} cancel=${() => setEditing(false)} focus />`
-        : look ? html`<${LookCard} look=${look} />` : places.length ? html`<${Markdown} text=${addSpots(m.content, places)} guild=${g} everyone=${m.everyone} picture=${(i) => places[i] && html`<${Placed} key=${places[i].file} file=${m.attachments.find((f) => f.id === places[i].file)} ...${{ side: places[i].side, width: places[i].width }} />`} />` : m.content && html`<${Markdown} text=${m.content} guild=${g} everyone=${m.everyone} />`}
+        : look ? html`<${LookCard} look=${look} files=${m.attachments} />` : places.length ? html`<${Markdown} text=${addSpots(m.content, places)} guild=${g} everyone=${m.everyone} picture=${(i) => places[i] && html`<${Placed} key=${places[i].file} file=${m.attachments.find((f) => f.id === places[i].file)} ...${{ side: places[i].side, width: places[i].width }} />`} />` : m.content && html`<${Markdown} text=${m.content} guild=${g} everyone=${m.everyone} />`}
       ${m.ask && !m.locked && html`<${PollCard} m=${m} c=${c} />`}
       ${!editing && html`<${Previews} m=${m} />`}
       ${!editing && below.length > 0 && html`<div class="attachments">${below.map((f) => html`<${Attachment} key=${f.id} file=${f} />`)}</div>`}

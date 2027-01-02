@@ -44,10 +44,11 @@ function readStates(userId, where, arg) {
   ).map(({ id, ...rest }) => [id, rest]));
 }
 
-/** The roles from the update to 1.1 that still need a decision, for someone who may take it for all of them. */
+/** The roles that the update to 1.1 made, for those who manage roles. While nobody has decided about them, whoever may do so for all of them is asked. */
 function copied(g, ctx) {
   const ids = ctx.base & P.MANAGE_ROLES && !ctx.visiting ? JSON.parse(g.copied_roles) : [], rows = ids.map((id) => get('SELECT position FROM roles WHERE id = ? AND guild_id = ?', id, g.id));
-  return rows.some(Boolean) && rows.every((r) => !r || r.position < ctx.top) ? { copiedRoles: ids.filter((_, i) => rows[i]) } : {};
+  const there = ids.filter((_, i) => rows[i]);
+  return { ...(there.length && { copied: there }), ...(there.length && !g.copied_decided && rows.every((r) => !r || r.position < ctx.top) && { copiedRoles: there }) };
 }
 /** Who let themselves be moved by this person, and for a SuperAdmin their own choice. */
 function movers(g, userId, ctx) {
@@ -68,6 +69,7 @@ export function guild(guildId, userId, memberList = members(guildId)) {
   const visible = channels.filter((c) => c.perms & P.VIEW || parents.has(c.row.id));
   return {
     id: g.id, name: g.name, icon: g.icon, ownerId: g.owner_id, perms: ctx.base, top: ctx.owner ? 1e9 : ctx.top, limits: limitsOf(guildId).limits, ...(ctx.base & P.MANAGE_GUILD && { forumRules: JSON.parse(g.forum_rules) }), ...(g.suspended && { suspended: true }),
+    ...(g.banner && { banner: { id: g.banner, at: JSON.parse(g.banner_at) } }),
     ...copied(g, ctx), ...movers(g, userId, ctx),
     ...(g.afk_channel && { afk: { channelId: g.afk_channel, minutes: g.afk_minutes } }),
     roles: all('SELECT id, name, color, perms, position, hoist, mentionable FROM roles WHERE guild_id = ? ORDER BY position DESC', guildId),

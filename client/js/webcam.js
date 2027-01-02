@@ -1,20 +1,22 @@
 // The camera, with a blurred or replaced background. Everything happens on this device: the others only ever receive the
 // finished picture. When the background can't be hidden, nothing is sent at all, so nobody's room is shown by mistake.
 import { tr } from './i18n.js';
+import { limits } from './outline.js';
 
-const FIND = 256; // the size of the picture the model looks at
+/** The size of the picture that the model looks at. Wide cameras keep their shape, so that nobody gets squeezed. */
+const findSize = (w, h) => (w > h ? [256, 144] : [256, 256]);
 const PASS = `#version 300 es
 out vec2 at; void main() { vec2 p = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0; at = p; gl_Position = vec4(p * 2.0 - 1.0, 0, 1); }`;
 const HEAD = `#version 300 es
-precision highp float; in vec2 at; out vec4 color; uniform sampler2D frame, mask, back; uniform vec2 step_, crop, shift; uniform bool blurred;`;
+precision highp float; in vec2 at; out vec4 color; uniform sampler2D frame, mask, back; uniform vec2 step_, crop, shift, dots, sure; uniform bool blurred;`;
 /** Leaves the person out before blurring, so that no glow of them surrounds the edge. */
 const ROOM = `${HEAD} void main() { float room = 1.0 - smoothstep(0.1, 0.5, texture(mask, at).r); color = vec4(texture(frame, at).rgb * room, room); }`;
 const BLUR = `${HEAD} void main() { vec4 sum = vec4(0); float all = 0.0; for (int i = -8; i <= 8; i++) { float w = exp(-float(i * i) / 32.0); sum += texture(back, at + step_ * float(i)) * w; all += w; } color = sum / all; }`;
 /** The mask is coarse. Nearby dots of a similar color count most, which makes the edge follow hair and shoulders. */
 const EDGE = `${HEAD} void main() {
   vec3 here = texture(frame, at).rgb; float sum = 0.0, all = 0.0;
-  for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) { vec2 q = at + vec2(x, y) * 1.2 / ${FIND}.0; vec3 d = texture(frame, q).rgb - here; float w = exp(-dot(d, d) * 45.0 - float(x * x + y * y) * 0.18); sum += texture(mask, q).r * w; all += w; }
-  color = vec4(smoothstep(0.35, 0.8, sum / all)); }`;
+  for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) { vec2 q = at + vec2(x, y) * 1.2 / dots; vec3 d = texture(frame, q).rgb - here; float w = exp(-dot(d, d) * 45.0 - float(x * x + y * y) * 0.18); sum += texture(mask, q).r * w; all += w; }
+  color = vec4(smoothstep(sure.x, sure.y, sum / all)); }`;
 const JOIN = `${HEAD} void main() { vec2 p = vec2(at.x, 1.0 - at.y); vec4 b = texture(back, blurred ? p : (p - 0.5) * crop + 0.5 + shift); color = vec4(mix(blurred ? b.rgb / max(b.a, 0.004) : b.rgb, texture(frame, p).rgb, texture(mask, p).r), 1); }`;
 
 function painter(canvas) {
@@ -49,15 +51,17 @@ function painter(canvas) {
     /** Keeps the frame that the mask is being made for, so both belong together. */
     frame(video) { use(0, frame); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video); },
     picture(source) { use(2, picture); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source); },
-    paint(person, { strength, crop, shift }) {
+    paint(person, size, sure, { strength, crop, shift }) {
       if (w !== canvas.width || h !== canvas.height) {
         [w, h] = [canvas.width, canvas.height];
         for (const s of [half, ...small]) { use(2, s.t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, Math.ceil(w / s.part), Math.ceil(h / s.part), 0, gl.RGBA, gl.UNSIGNED_BYTE, null); gl.bindFramebuffer(gl.FRAMEBUFFER, s.f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, s.t, 0); }
       }
       use(0, frame);
       use(1, mask);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, FIND, FIND, 0, gl.RED, gl.UNSIGNED_BYTE, person);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, ...size, 0, gl.RED, gl.UNSIGNED_BYTE, person);
       gl.useProgram(edge.p);
+      edge.set('dots', ...size);
+      edge.set('sure', ...sure);
       draw(half.f, [Math.ceil(w / 2), Math.ceil(h / 2)]);
       if (strength) {
         const area = [Math.ceil(w / 4), Math.ceil(h / 4)];
@@ -138,10 +142,9 @@ export function fit(media, out, { zoom = 1, x = 0, y = 0 } = {}) {
 function effect({ fps, onProblem }) {
   const canvas = document.createElement('canvas'), video = Object.assign(document.createElement('video'), { muted: true, playsInline: true }), look = document.createElement('canvas'), brush = painter(canvas);
   const worker = new Worker(new URL('./cutout.js', import.meta.url), { type: 'module' }), seen = look.getContext('2d', { willReadFrequently: true });
-  let track = null, background = null, media = null, waiting = false, at = -1, closed = false, first, failed, began = 0, slow = 0, part = 1;
+  let track = null, background = null, media = null, waiting = false, at = -1, closed = false, first, failed, began = 0, slow = 0, part = 1, sure = limits();
   const started = new Promise((ok, bad) => { first = ok; failed = bad; });
   started.catch(() => {});
-  look.width = look.height = FIND;
   const problem = (text) => { if (closed) return; console.info('background', text); const e = new Error(tr("The background can't be hidden on this device right now, so your camera stays off.")); failed(e); onProblem(e); };
   canvas.addEventListener('webglcontextlost', () => problem('the graphics stopped'));
   worker.onerror = (e) => problem(e.message);
@@ -159,8 +162,10 @@ function effect({ fps, onProblem }) {
     const width = Math.round(video.videoWidth * part), height = Math.round(video.videoHeight * part);
     if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
     brush.frame(video);
-    seen.drawImage(video, 0, 0, FIND, FIND);
-    const image = seen.getImageData(0, 0, FIND, FIND);
+    const [w, h] = findSize(width, height);
+    if (look.width !== w || look.height !== h) Object.assign(look, { width: w, height: h });
+    seen.drawImage(video, 0, 0, w, h);
+    const image = seen.getImageData(0, 0, w, h);
     worker.postMessage({ image }, [image.data.buffer]);
   };
   worker.onmessage = ({ data }) => {
@@ -171,7 +176,7 @@ function effect({ fps, onProblem }) {
     waiting = false;
     const picture = media?.frame();
     if (picture) brush.picture(picture);
-    brush.paint(data.mask, media ? fit(media, canvas, background) : { strength: BLURS[background.id] });
+    brush.paint(data.mask, [data.width, data.height], sure, media ? fit(media, canvas, background) : { strength: BLURS[background.id] });
     first();
   };
   worker.postMessage({ fps });
@@ -183,6 +188,7 @@ function effect({ fps, onProblem }) {
       media?.close();
       [media, background] = [loaded, next];
     },
+    edge(next) { sure = limits(next); },
     /** The finished track, once the first picture with a hidden background exists. */
     async track() { await started; return (track ??= canvas.captureStream(fps).getVideoTracks()[0]); },
     close() { closed = true; failed(new Error('closed')); worker.terminate(); media?.close(); video.srcObject = null; track?.stop(); brush.gl.getExtension('WEBGL_lose_context')?.loseContext(); },
@@ -195,7 +201,7 @@ const NONE = 'none', rules = ({ camera, height, fps }) => ({ video: { deviceId: 
 const same = (a, b) => ['camera', 'height', 'fps'].every((k) => a[k] === b[k]);
 
 /**
- * Opens the camera. `wanted` holds camera, height, fps and background: { id: 'none' | 'blur' | 'strong' } or { id, url, file, type, zoom, x, y }.
+ * Opens the camera. `wanted` holds camera, height, fps, edge (see outline.js) and background: { id: 'none' | 'blur' | 'strong' } or { id, url, file, type, zoom, x, y }.
  * The stream stays the same object while its track is swapped. Whoever uses it sets onTrack(new, old), onEnd() and onProblem(error).
  */
 export async function openCam(wanted) {
@@ -228,6 +234,7 @@ export async function openCam(wanted) {
     } else {
       const made = magic ?? effect({ fps: Math.min(30, next.fps), onProblem: (e) => cam.onProblem(e) });
       try {
+        made.edge(next.edge);
         await made.show(next.background);
         if (made !== magic) await made.source(raw);
         const track = await made.track();

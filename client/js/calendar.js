@@ -4,7 +4,8 @@ import { tr, locale } from './i18n.js';
 import { api, attempt, colorIn, findChannel, go, guild, isMuted, markRead, nameIn, on, prefs, relation, setChat, setPrefs, set, state, toast, update } from './store.js';
 import { Avatar, Dialog, Field, Form, Icon, IconButton, Toggle, closeModal, confirm, dayOf, html, notify, openModal, timeOf, useEffect, useMemo, useState, when, Extras } from './ui.js';
 import { openAll, seal, wantHistory } from './crypto.js';
-import { muteItem, Sealed, report } from './chat.js';
+import { SearchPanel, muteItem, Sealed, report } from './chat.js';
+import { SearchBox } from './manual.js';
 import { MembersButton, SideMembers, openProfile } from './members.js';
 import { Markdown } from './md.js';
 import { ReportDialog } from './staff.js';
@@ -279,13 +280,13 @@ export function CalendarPane({ c }) {
   const turn = (n) => setAt(n > 0 ? addDays(`${at}-01`, 31).slice(0, 7) : addDays(`${at}-01`, -1).slice(0, 7)), locked = now?.list.filter((m) => m.locked).length ?? 0;
   return html`<section class="pane" aria-label=${c.name}><header class="top"><${IconButton} icon="menu" label="Open channel list" onClick=${() => set({ drawer: true })} />
       <div class="title"><${Icon} name="calendar" /><h1>${c.name}</h1><${Sealed} c=${c} />${c.topic && html`<p title=${c.topic}>${c.topic}</p>`}</div>
-      <div class="actions"><${Extras} items=${[{ icon: 'clock', label: tr('Calendar reminders'), onClick: () => openModal(RemindDialog) }, muteItem(c)]} /><${MembersButton} /></div></header>
+      <div class="actions"><${Extras} items=${[{ icon: 'clock', label: tr('Calendar reminders'), onClick: () => openModal(RemindDialog) }, muteItem(c)]} /><${MembersButton} /><${SearchBox} /></div></header>
     <div class="columns"><div class="calendar scroll">
       <div class="calendar-bar"><h2 aria-live="polite">${monthName(`${at}-01`)}</h2><div class="turn"><${IconButton} icon="arrowleft" label="Previous month" onClick=${() => turn(-1)} /><button type="button" class="btn quiet" onClick=${() => setAt(today().slice(0, 7))}>Today</button><${IconButton} icon="arrowright" label="Next month" onClick=${() => turn(1)} /></div>
         <div class="seg">${[['month', tr('Month')], ['list', tr('List')]].map(([k, l]) => html`<button type="button" aria-pressed=${mode === k} onClick=${() => setMode(k)}>${l}</button>`)}</div>${can(c, P.SEND) && html`<button type="button" class="btn" onClick=${() => openModal(EditDialog, { c, day: at === today().slice(0, 7) ? undefined : `${at}-01` })}><${Icon} name="plus" size=${16} /> New event</button>`}</div>
       ${now?.error && !now.loaded ? html`<div class="empty"><h2>The calendar didn't load</h2><p>${now.error}</p><button type="button" class="btn" onClick=${() => load(c)}>Try again</button></div>` : !now?.loaded ? html`<p class="muted" role="status">Loading…</p>` : html`<${mode === 'month' ? Month : Agenda} c=${c} list=${now.list} at=${at} />`}
       ${locked > 0 && html`<p class="muted">${locked === 1 ? tr("1 event can't be shown, because it was added before you could read this calendar or its keys are missing.") : tr`${locked} events can't be shown, because they were added before you could read this calendar or their keys are missing.`}</p>`}
-    </div>${html`<${SideMembers} />`}</div></section>`;
+    </div>${state.search ? html`<${SearchPanel} c=${c} g=${guild()} />` : html`<${SideMembers} />`}</div></section>`;
 }
 function RemindDialog() {
   return html`<${Dialog} title="Calendar reminders"><${Field} label="Remind me of events" hint="For events you are invited to, or that you said you go to. It covers all calendars on this device, and only works while White Rabbit is open, because the server can't read when events take place."><select value=${prefs.remind} onChange=${(e) => { setPrefs({ remind: Number(e.target.value) }); remind(); }}>${REMIND().map(([v, l]) => html`<option value=${v}>${l}</option>`)}</select><//>

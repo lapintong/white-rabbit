@@ -3,6 +3,7 @@ import { tr } from './i18n.js';
 import { on, prefs, server, setPrefs, state, toast } from './store.js';
 import { Dialog, Field, Form, Icon, IconButton, Toggle, closeModal, confirm, html, openModal, pickFile, useEffect, useRef, useState } from './ui.js';
 import { openCam } from './webcam.js';
+import { EDGE } from './outline.js';
 import { call, changeCam, toggleCam } from './voice.js';
 
 const THEMES = [
@@ -70,7 +71,7 @@ async function wanted(choice = current()) {
   const { background: id, camera } = choice, own = choice.own.find((o) => o.id === id);
   if (id.startsWith('own-') && !own) throw new Error(tr('This background is no longer on this device. Choose another one.'));
   const background = own ? { ...own, ...(await ownFile(id)) } : { id, ...(!['none', 'blur', 'strong'].includes(id) && { url: `/backgrounds/${id}.svg` }) };
-  return { camera, ...allowed(choice), background };
+  return { camera, ...allowed(choice), edge: choice.edge, background };
 }
 export const startCam = async () => openCam(await wanted());
 
@@ -91,7 +92,7 @@ function usePreview(choice, running) {
   const show = (next) => { Object.assign(kept, { busy: next.busy, problem: next.problem }); setNow(next); };
   const stop = () => { kept.turn++; kept.cam?.stop(); kept.cam = null; };
   useEffect(() => stop, []);
-  const key = JSON.stringify([running, choice.camera, choice.height, choice.fps, choice.background, choice.own.find((o) => o.id === choice.background)]);
+  const key = JSON.stringify([running, choice.camera, choice.height, choice.fps, choice.edge, choice.background, choice.own.find((o) => o.id === choice.background)]);
   useEffect(() => {
     if (!running) { stop(); return show({ cam: null, busy: false, problem: '' }); }
     const turn = ++kept.turn, late = () => turn !== kept.turn;
@@ -150,11 +151,16 @@ function Backgrounds({ choice, put }) {
   const remove = (o) => confirm({ title: tr`Delete ${o.name}?`, text: tr('It is removed from this device.'), action: tr('Delete'), onYes: () => { dropOwn(o.id).catch((e) => toast(e.message, true)); put({ own: choice.own.filter((x) => x.id !== o.id) }); } });
   const adjust = (key, label, min, max) => html`<label class="setting"><span>${label}</span><input type="range" min=${min} max=${max} step="0.02" value=${own[key]} onInput=${(e) => put({ own: choice.own.map((o) => (o === own ? { ...o, [key]: Number(e.target.value) } : o)) })} /></label>`;
   const tile = (id, name, face, hint) => html`<${Tile} key=${id} name=${name} hint=${hint} chosen=${choice.background === id} onPick=${() => pick(id)}>${face}<//>`;
+  const edge = choice.edge ?? EDGE, outline = html`<div class="outline"><label class="setting"><span>Edge around you</span><input type="range" min="0" max="1" step="0.05" value=${edge} aria-describedby="edge-ends" onInput=${(e) => put({ edge: Number(e.target.value) })} /></label>
+    <p id="edge-ends" class="ends"><small>Hide more of the room</small><small>Keep more of me</small></p>
+    <p class="callout">Further right, parts of your room can show.</p>
+    <p><small>Chairs are hidden as well as your device can tell them from you. A dark chair behind dark clothes may still show.</small></p></div>`;
   return html`<h3>Background</h3>
     <ul class="backs">${tile('none', tr('None'), html`<${Icon} name="x" size=${26} />`)}${tile('blur', tr('Blur'), html`<i class="blurry"></i>`)}${tile('strong', tr('Strong blur'), html`<i class="blurry strong"></i>`)}
       ${choice.own.map((o) => html`<${Tile} key=${o.id} name=${o.name} chosen=${choice.background === o.id} onPick=${() => pick(o.id)} remove=${choice.background !== o.id && prefs.cam.background !== o.id && (() => remove(o))}><${OwnFace} own=${o} /><//>`)}
       ${choice.own.length < MOST && html`<li key="add"><button type="button" class="back add" disabled=${busy} onClick=${add}><span class="back-face"><${Icon} name="plus" size=${26} /></span><b>${busy ? tr('Adding…') : tr('Add your own')}</b></button></li>`}</ul>
     ${own && html`<div class="adjust" role="group" aria-label="Position of your background">${adjust('zoom', tr('Zoom'), 1, 4)}${adjust('x', tr('Left or right'), -1, 1)}${adjust('y', tr('Up or down'), -1, 1)}</div>`}
+    ${choice.background !== 'none' && outline}
     <p><small>Your own can be a picture, a GIF or a video of up to ${LARGEST} MB. It stays on this device${server !== location.origin ? tr(', for this server') : ''}. The background is replaced on your device too, so your room never leaves it.</small></p>
     ${THEMES.map(([theme, scenes]) => html`<h4>${tr(theme)}</h4><ul class="backs">${scenes.map(([id, name, game]) => tile(id, tr(name), html`<img src=${`/backgrounds/${id}.svg`} alt="" loading="lazy" />`, game && tr`Inspired by ${game}`))}</ul>`)}
     <p><small>Drawn by White Rabbit. Not made or approved by the makers of these games, who own their names.</small></p>`;

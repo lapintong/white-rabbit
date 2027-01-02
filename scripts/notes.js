@@ -6,7 +6,7 @@ import { VERSION as server } from '../server/version.js';
 
 if (NOTES.version !== app) { console.error(`client/js/notes.js has the notes of ${NOTES.version}, but the app is ${app}. Write the new ones first.`); process.exit(1); }
 const pre = process.argv.includes('--pre'), part = (n) => `${n.intro}\n\n${n.parts.map(([name, list]) => `### ${name}\n\n${list.map((x) => `- ${x}`).join('\n')}`).join('\n\n')}`;
-console.log(`${pre ? '**This is a pre-release, for those who want to try it early.** Servers and apps of earlier versions are not offered it. / **Ceci est une préversion, pour celles et ceux qui veulent l\'essayer en avance.** Elle n\'est pas proposée aux serveurs et applications des versions précédentes.\n\n' : ''}*[Français plus bas](#fr)*
+console.log(`${pre ? '**This is a pre-release, for those who want to try it early.** Only servers that are set to pre-releases are offered it. / **Ceci est une préversion, pour celles et ceux qui veulent l\'essayer en avance.** Seuls les serveurs réglés sur les préversions la proposent.\n\n' : ''}*[Français plus bas](#fr)*
 
 ## ${NOTES.en.title}
 

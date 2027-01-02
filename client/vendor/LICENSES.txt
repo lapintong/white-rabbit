@@ -923,7 +923,7 @@ License: CC-BY-SA-3.0
       applicable law.
 
 ------------------------------------------------------------------------------
-MediaPipe Tasks Vision 0.10.35 and its selfie segmentation model (finds the person in a camera picture)
+MediaPipe Tasks Vision 0.10.35 and its two selfie segmentation models (find the person in a camera picture)
 Copyright The MediaPipe Authors. Apache License 2.0, copied at the top of this file.
 The open source parts inside MediaPipe and their licenses are in mediapipe/NOTICE.txt.
 

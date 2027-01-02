@@ -72,11 +72,11 @@ All settings are explained in [`config.example.env`](config.example.env). Copy i
 | Approve newcomers, handle reports, delete messages, kick, ban | yes | yes | yes |
 | Name server assistants and managers | | yes | yes |
 | See the report of everyone with who invited and who approved them, and the audit log. Both can be saved as CSV. | | yes | yes |
-| Take away a server manager's rank, change the server's name and logo, server settings, ports, relay, 4K streaming, file size, and limits on codecs, resolution and frame rate | | | yes |
+| Take away a server manager's role, change the server's name and logo, server settings, ports, relay, 4K streaming, file size, and limits on codecs, resolution and frame rate | | | yes |
 | Say who may create a community, set limits for each, suspend or delete one | | | yes |
 | Largest file | 500 MB, or less if the SuperAdmin lowers it | 2 GB | no limit |
 
-Members have the same file limit as server assistants. Staff find all of this behind the shield button at the top left, in the **Server administration**. These are ranks of the **server**. They give no power inside a community, and they never open private channels or direct messages.
+Members have the same file limit as server assistants. Staff find all of this behind the shield button at the top left, in the **Server administration**. These are roles on the **server**. They can also be changed from a person's menu, under **Roles**, where the server role stands above the line and the community's roles below it. Server roles give no power inside a community, and they never open private channels or direct messages.
 
 Communities have **roles** instead. Every page says at the top whether it is about the server or about one community, a profile shows the two in separate blocks, and the right-click menu of a person only holds what belongs to the community. **Permissions** in that menu opens a window that groups the permissions and says which role gives each one.
 
@@ -88,7 +88,7 @@ A server hosts as many communities as you like. Each has its own owner, members,
 - **Limits.** For each community the SuperAdmin can limit the members, the storage, the largest file and the resolution and frame rate of streams. Its own admins can set lower limits in the community's settings, and not higher ones.
 - **What the SuperAdmin sees** of a community they aren't in is its name, its owner, and how many members and how much storage it has. They can suspend or delete it.
 - **Let me join any community** is a switch for the SuperAdmin, off at first. With it they can join any community with the rights of an admin. Its admins get a message each time, it goes into the community's audit log, and everyone sees them in the list of members. Private channels still need an invitation from inside, and direct messages stay closed. Turning it off ends the visits.
-- **Coming from version 1.0?** Moderators and admins of the server had power in the communities they were in. They keep it there through ordinary roles called Moderator and Admin. Version 1.1.1 asks the community's owner once whether to merge these into roles that exist already, to delete them or to keep them.
+- **Coming from version 1.0?** Moderators and admins of the server had power in the communities they were in. They keep it there through ordinary roles called Moderator and Admin. Version 1.1.1 asks the community's owner once whether to merge these into roles that exist already, to delete them or to keep them. From 1.1.2 on, **Merge or remove** beside such a role in the community's settings does the same at any time.
 
 **Joining and bans.** New people need an invite link, and then a server assistant approves them. Until then they see nothing. A ban signs the person out, cancels their invites, and can send everyone they invited back for approval. Newcomers can't send files, invite others or write to strangers for the first day. No email, phone number, internet address or device is recorded to recognize someone. A banned person can still talk somebody into inviting and approving a new account, but it shows who did. The SuperAdmin can change all of this under General, up to a fully open server.
 
@@ -208,6 +208,16 @@ cd desktop && npm ci && npm run dist
 
 The "Build downloads" workflow in the Actions tab builds all of them, and the server downloads, and puts them on the [Releases page](https://github.com/lapintong/white-rabbit/releases) with checksums. They are not signed with a paid certificate, so Windows and macOS show a warning the first time they are opened.
 
+## Manual and search
+
+The app has a manual of its own, in English and French, with a chapter for those who run a community. Open it with a press on your name, then **Manual**, from the sign-in page, or with the question mark beside the name of a settings page, which opens the topic for that page. People who help run the server also find the admin manual there. It is in English and names the French buttons too.
+
+**Show me** under a topic opens the right page and points at the button.
+
+**The search box at the top** finds three things while you type: topics of the manual, settings that you may open, and messages. Enter opens the first result. Shift+Enter, or the last line, searches the messages of the whole community, or of the open conversation. `from:username`, `in:channel` and `has:file` narrow that down. It forgives accents and small typos. All of it happens on your device, and the server doesn't learn what you look for.
+
+The texts are in `client/js/manual/`. `node scripts/manual.js <folder>` writes them as Markdown, for a website.
+
 ## What is protected, and what isn't
 
 Message text, attachments (names included) and call setup are encrypted on your device, and only the people who can see a channel get the keys. Calls are encrypted between the participants. The cryptography is the Matrix project's [matrix-sdk-crypto](https://github.com/matrix-org/matrix-rust-sdk) library, unmodified (Olm and Megolm, with cross-signed devices). White Rabbit's own use of it has not been independently audited.
@@ -220,6 +230,7 @@ Whoever runs the server **can't** read messages or files. They **can** see:
 - names and topics of communities, channels and threads, names of categories and separators, names and descriptions of forum sections, the banner of a forum and the names and style of its levels, profiles with their tags, avatars, logos and custom emoji
 - which forum topic a post belongs to, and which topics are pinned or locked, but not their titles
 - links that people post in channels and forums, for a moment, if link previews are on. It keeps no record of them. See [Link previews](#link-previews)
+- pictures above the channels of communities and of the server, and templates that people add to the server, with their picture if they included it, and who added them
 - sounds that people add to the soundboard, with their names and who added them, but not who plays which sound in a call
 - which messages hold a poll, how many answers it has, who has voted and the totals per answer, but not the question, the words of the answers or who chose what
 - who added an event to a calendar and when, who is invited by name and who answered, but not the event, its date or the answers
@@ -250,7 +261,7 @@ The server only fetches public addresses on the usual web ports, never ones insi
 
 **Keyboard shortcuts** are under Settings, Shortcuts. Every action can have a key or a combination: microphone, sound, camera, leaving a call, the soundboard and each of its sounds, going from channel to channel and more. A few have keys from the start, and **Reset all** brings those back. In the desktop app, a switch beside each makes it work while another program is in front, such as a game. Only these combinations are registered with your system, so White Rabbit doesn't see what else you type. In a browser they work while its tab is in front.
 
-**Stream Deck.** The desktop app for Windows and Mac works with Elgato's Stream Deck, with its software in version 7.1 or later. If that is on your computer, a Stream Deck button appears under Settings, Shortcuts, and in the soundboard. This part is new and has only been tested on a simulated Stream Deck so far.
+**Stream Deck.** The desktop app for Windows and Mac works with Elgato's Stream Deck, with its software in version 7.1 or later. The **Send to Stream Deck** button is under Settings, Shortcuts, and in the soundboard. Known problem: some keys and dials can keep showing the white rabbit instead of their own picture. They still work, and restarting White Rabbit brings the pictures back. Version 1.1.3 will fix it.
 
 1. Press **Send to Stream Deck** and **Install the plugin**. The Stream Deck software asks whether to install it.
 2. White Rabbit asks whether to let the Stream Deck in. Press **Allow**.
@@ -314,7 +325,7 @@ The camera button shows a preview first, where you choose the camera, its qualit
 
 Your own background can be a PNG, JPEG, WebP or GIF picture, or an MP4 or WebM video, of up to 25 MB, and you can keep 20. You can zoom and move it. It stays on your device, and in the desktop app on the server where you added it.
 
-**Your room never leaves your device.** The app finds you in the picture and replaces the rest before anything is sent. If it can't, for example because the graphics support is missing or a background was deleted, the camera stays off instead of showing the room. The edge around you isn't perfect: things you hold, fast movements and poor light can let bits of the room through. This uses the part of Google's open source MediaPipe that finds people, in version 0.10.35. It is included in the app and contacts nobody. **Don't update it to version 1.0 or later without a closer look: those report usage to Google.** The first use loads about 11 MB from your server in a browser. The desktop app has it already.
+**Your room never leaves your device.** The app finds you in the picture and replaces the rest before anything is sent. If it can't, for example because the graphics support is missing or a background was deleted, the camera stays off instead of showing the room. **Edge around you** decides how tightly the outline follows you: to the left it hides more of the room, to the right it keeps more of you and of what you wear, such as a headset. The edge isn't perfect: things you hold, fast movements and poor light can let bits of the room through, and a dark chair behind dark clothes may still show. This uses the part of Google's open source MediaPipe that finds people, in version 0.10.35. It is included in the app and contacts nobody. **Don't update it to version 1.0 or later without a closer look: those report usage to Google.** The first use loads about 11 MB from your server in a browser. The desktop app has it already.
 
 The scenes are our own drawings, made by `scripts/backgrounds.js`. Four are inspired by Diablo IV, Elite Dangerous, DCS World and Grand Theft Auto VI, and hold no artwork or logos from them, for the reasons under [Your own look](#your-own-look).
 
@@ -357,6 +368,16 @@ w2g.tv isn't part of White Rabbit, and the app says so before it opens. The site
 
 In a web browser, a button opens the site in a new tab, because it doesn't allow browsers to show it inside another page.
 
+## Pictures above the channels
+
+The strip above the channel list can show a picture. There are three, and the first one that is set is shown:
+
+1. **The community's.** Whoever manages a community sets it in its settings, under Overview.
+2. **The server's.** Server managers and the SuperAdmin set it behind the shield button, under General. It also shows in direct messages.
+3. **Your own.** Choose it in **Change the look**, under "Scene above the channels". It belongs to your look and stays on your device. The desktop app shows it on all your servers, a browser only on the server where you chose it.
+
+Without any of them you see the drawing of your template. Nobody can switch off the pictures of the community and the server for themselves. The sign-in page keeps its drawing. PNG, JPEG and WebP pictures can have up to 20 MB and are cut and made small on your device. GIFs keep moving and can have up to 5 MB. They stand still for people who asked their device for less motion. Pictures of communities and of the server are not encrypted.
+
 ## Your own look
 
 Everyone chooses how their own app looks: click your name, then **Change the look**. Start from a template (Classic, Wonder, Lagoon, Citrus, Ink, Old School, Lucky, Lucky-extra, Tibz, Zeltragh, Rupture, thirteen inspired by well-known games such as Diablo IV, Elite Dangerous and DCS World, or six video game styles, each in light and dark) and change colors, shapes, message style, font, text size and background while you see the result. Save it as your own template, and change or rename it whenever you like.
@@ -365,9 +386,9 @@ Everyone chooses how their own app looks: click your name, then **Change the loo
 
 **Games.** The templates inspired by real games use our own drawings, colors and free fonts, and hold no artwork, logos or fan art. The studios' fan rules cover things like fan sites and videos, not files handed out inside an app. White Rabbit isn't made or approved by those studios, and the names belong to their owners. To see official artwork or fan art, use a picture you have as your own background: it stays on your device.
 
-**Sharing.** "Share with people here" posts a template to a channel or conversation, where others get a button to use it. It is an ordinary message, so it is end-to-end encrypted and only people who can read that channel see it. For someone on another server, copy it as text.
+**Sharing.** "Share with people here" offers two ways. "Send in a channel" posts a template to a channel or conversation, where others get a button to use it. It is an ordinary message, so it is end-to-end encrypted and only people who can read that channel see it. "Add to this server" puts it in everyone's look editor, under "From this server". That one is not encrypted. Everyone may add up to 10, newcomers after the same wait as for sounds, and a server holds up to 200. The SuperAdmin can change both numbers under General. You can replace and remove your own, and server assistants and managers can remove any. Whoever uses a template keeps a copy. Your own picture above the channels only goes along if you tick "Include my own picture". For someone on another server, copy the template as text.
 
-Unless you share it, your look stays on your device. The server never learns it either way. A template only holds colors and choices. It can't run code or load anything from the internet, so using one from someone else is safe. Your own background picture isn't uploaded and isn't part of a template. The desktop app uses one look for all your servers, but a background picture only on the server where you chose it. The red screen that tells the SuperAdmin about a server nobody can reach stays red in every look.
+Unless you share it, your look stays on your device. The server only learns a template that you add to it. A template only holds colors and choices. It can't run code or load anything from the internet, so using one from someone else is safe. Your own background picture isn't uploaded and isn't part of a template. The desktop app uses one look for all your servers, but a background picture only on the server where you chose it. The red screen that tells the SuperAdmin about a server nobody can reach stays red in every look.
 
 ## Languages
 
@@ -396,6 +417,7 @@ The server and the app have their own version numbers. The server options (shiel
 - Everyone is told 5 minutes before, 1 minute before, and in the last 10 seconds. You can also choose to update right away, with 10 seconds of warning, or call it off.
 - **Server managers can update the server** lets them use the button too. It is off until the SuperAdmin turns it on.
 - **Automatic updates** installs each new version as soon as it is out, with the same warnings, also while people are there. The server then asks GitHub every 10 minutes. It is off until you turn it on.
+- **Which versions?** decides between **Releases**, which are finished, and **Pre-releases too**, which come out early and may still have faults. The SuperAdmin chooses, and the choice covers the server and everyone's apps. Automatic updates never install a pre-release: someone who may update the server presses the button. A small “pre-release” label then stands next to the version. There is no way back to an older version, so after going back to releases the server keeps the pre-release until a newer release is out.
 - With Docker it works the same way from version 1.0.0 on. The new version is kept in the data volume, and the container starts it from there, so the image itself only has to be rebuilt now and then for a newer Node.js. Get to 1.0.0 once [by hand](#update-a-server-by-hand).
 - In a copy of this repository without Docker, the page shows the commands instead.
 
@@ -469,7 +491,7 @@ Once, make the key that signs updates. In a server download's folder on Windows,
 
 Save the private part as a secret called `SIGNING_KEY` in the repository's [Actions secrets](https://github.com/lapintong/white-rabbit/settings/secrets/actions), and keep a copy in a safe place. Anyone who has it can sign updates, and without it installed copies have to be updated by hand again. The public part goes into `KEYS` in `server/release.js`. To change the key, publish one release that lists both.
 
-To publish a release, raise the server version in `package.json`. If the app changed, raise it in `client/js/version.js` and `desktop/package.json` too. Write the patch notes in `client/js/notes.js`, in every language: the app shows them once after the update, and the workflow puts them on the release page. Then start "Build downloads". It refuses to run with an old number, or with an app that doesn't fit the server. To publish without waiting for a Mac at GitHub, untick "With the Mac files". "Add the Mac files" then builds them from the same code and adds them to that release. Until then, Mac copies are told that there is nothing for their kind of computer. Tick "As a pre-release" for a version that only those who fetch it by hand should get. Servers look for GitHub's latest release, which a pre-release never is. To offer it to everyone later, untick **Set as a pre-release** on its page. When an update breaks older apps, raise `API` in `server/version.js` and `client/js/version.js`, and `OLDEST_APP`.
+To publish a release, raise the server version in `package.json`. If the app changed, raise it in `client/js/version.js` and `desktop/package.json` too. Write the patch notes in `client/js/notes.js`, in every language: the app shows them once after the update, and the workflow puts them on the release page. Then start "Build downloads". It refuses to run with an old number, or with an app that doesn't fit the server. To publish without waiting for a Mac at GitHub, untick "With the Mac files". "Add the Mac files" then builds them from the same code and adds them to that release. Until then, Mac copies are told that there is nothing for their kind of computer. Tick "As a pre-release" for a version that only servers set to **Pre-releases too**, and those who fetch it by hand, should get. Other servers look for GitHub's latest release, which a pre-release never is. To offer it to everyone later, untick **Set as a pre-release** on its page. When an update breaks older apps, raise `API` in `server/version.js` and `client/js/version.js`, and `OLDEST_APP`.
 
 ## Backups
 

@@ -30,7 +30,7 @@ export const memberCount = (guildId) => get('SELECT COUNT(*) AS n FROM members W
 /** The bytes of everything that was sent or added in a community. */
 export const storageOf = (guildId) => get(`SELECT
   (SELECT COALESCE(SUM(f.size), 0) FROM channels c JOIN messages m ON m.channel_id = c.id JOIN files f ON f.message_id = m.id WHERE c.guild_id = ?1)
-  + (SELECT COALESCE(SUM(size), 0) FROM files WHERE id IN (SELECT icon FROM guilds WHERE id = ?1 UNION SELECT id FROM emojis WHERE guild_id = ?1
+  + (SELECT COALESCE(SUM(size), 0) FROM files WHERE id IN (SELECT icon FROM guilds WHERE id = ?1 UNION SELECT banner FROM guilds WHERE id = ?1 UNION SELECT id FROM emojis WHERE guild_id = ?1
       UNION SELECT b.banner FROM forums b JOIN channels c ON c.id = b.channel_id WHERE c.guild_id = ?1)) AS n`, guildId).n;
 
 /** Fails when these uploads don't fit in the community any more. */

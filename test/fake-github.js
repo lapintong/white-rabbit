@@ -17,13 +17,15 @@ export const windows = process.platform === 'win32', program = windows ? 'whiter
 export const pair = () => { const k = crypto.generateKeyPairSync('ed25519'); return [k.privateKey.export({ type: 'pkcs8', format: 'der' }).toString('base64'), k.publicKey.export({ type: 'spki', format: 'der' }).toString('base64')]; };
 export const [secret, key] = pair(), sha = (data) => crypto.createHash('sha256').update(data).digest('hex');
 
-export const published = []; // { version, assets: { name: data } }
+export const published = []; // { version, pre, assets: { name: data } }
 export const github = http.createServer((q, r) => {
   const [, kind, id] = /\/releases\/(assets|tags|latest)\/?(.*)$/.exec(q.url) ?? [];
   if (kind === 'assets') { const [i, name] = id.split(':'); return r.end(published[i].assets[decodeURIComponent(name)]); }
-  const i = kind === 'latest' ? published.length - 1 : published.findIndex((p) => `v${p.version}` === id);
+  const say = (i) => ({ tag_name: `v${published[i].version}`, draft: false, prerelease: !!published[i].pre, assets: Object.keys(published[i].assets).map((name) => ({ name, id: `${i}:${encodeURIComponent(name)}` })) });
+  if (/\/releases\?/.test(q.url)) return r.end(JSON.stringify(published.map((_, i) => say(i)).reverse()));
+  const i = kind === 'latest' ? published.findLastIndex((p) => !p.pre) : published.findIndex((p) => `v${p.version}` === id);
   if (i < 0) return r.writeHead(404).end('{}');
-  return r.end(JSON.stringify({ tag_name: `v${published[i].version}`, assets: Object.keys(published[i].assets).map((name) => ({ name, id: `${i}:${encodeURIComponent(name)}` })) }));
+  return r.end(JSON.stringify(say(i)));
 });
 await new Promise((r) => github.listen(0, '127.0.0.1', r));
 
@@ -36,11 +38,11 @@ export function folder(version, change = () => {}) {
   change(at);
   return at;
 }
-export function publish(version, change) {
+export function publish(version, change, pre = false) {
   const at = folder(version, change), name = serverFile(version, system()), file = path.join(tmp, name);
   execFileSync(windows ? path.join(process.env.SystemRoot, 'System32', 'tar.exe') : 'tar', [windows ? '-acf' : '-czf', file, '-C', path.dirname(at), path.basename(at)]);
   const data = fs.readFileSync(file), files = { [name]: { size: data.length, sha256: sha(data) } };
-  published.push({ version, assets: { [name]: data, 'update.json': signRelease({ server: version, app: APP, files }, secret) } });
+  published.push({ version, pre, assets: { [name]: data, 'update.json': signRelease({ server: version, app: APP, files }, secret) } });
 }
 export function close() {
   github.close();

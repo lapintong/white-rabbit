@@ -64,5 +64,8 @@ Press the shield button and open **Updates**. One press makes a backup, installs
 ### How do I make a backup?
 Stop the server and copy its whole folder. Keep the copy private, because it can hold your certificate's key.
 
+### Where is the manual?
+In the app. Press your name at the bottom left and choose **Manual**, or type a word in the search box at the top. People who help run the server find an admin manual there too.
+
 ### Where can I report a bug or ask something else?
 Open an issue on [GitHub](https://github.com/lapintong/white-rabbit/issues). The [full guide](https://github.com/lapintong/white-rabbit#readme) explains every feature.

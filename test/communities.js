@@ -66,7 +66,22 @@ try {
   await item(ada, 'Roles').click();
   await item(ada, 'Anglers', 'menuitemcheckbox').click();
   await ada.locator('[role=menuitemcheckbox][aria-checked=true]', { hasText: 'Anglers' }).waitFor(); // the menu stays and shows it
+  // The server role stands above them, as a choice of its own.
+  const servers = item(ada, 'Member', 'menuitemradio'), places = await Promise.all([ada.getByText('Server role', { exact: false }).first().boundingBox(), servers.boundingBox(), ada.locator('.menu .menu hr').boundingBox(), ada.getByText('Community roles').boundingBox(), item(ada, 'Anglers', 'menuitemcheckbox').boundingBox()]);
+  assert.deepEqual(places.map((b) => b.y), places.map((b) => b.y).sort((x, y) => x - y), 'server role, a line, community roles');
+  assert.equal(await servers.getAttribute('aria-checked'), 'true');
+  assert.equal(await item(ada, 'SuperAdmin', 'menuitemradio').count(), 0, 'not given here');
+  await shot(ada, 'menu-roles');
+  await item(ada, 'Server assistant', 'menuitemradio').click();
+  await top(ada).getByRole('button', { name: 'Cancel' }).click();
+  await member(ada, 'Ben Okafor').click({ button: 'right' });
   await item(ada, 'Permissions…').click();
+  await top(ada).getByText('Server permissions').waitFor();
+  await top(ada).getByRole('button', { name: 'Change', exact: true }).click();
+  await item(ada, 'Server assistant', 'menuitemradio').click();
+  await shot(ada, 'server-role-ask');
+  await top(ada).getByRole('button', { name: 'Give the role' }).click();
+  await top(ada).getByText('Handles reports and bans from the server').waitFor();
   const permission = (name) => top(ada).locator('.perm', { hasText: name });
   await permission('Kick members').click();
   await permission('Kick members').getByText('given to Ben Okafor alone').waitFor();

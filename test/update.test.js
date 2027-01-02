@@ -10,7 +10,7 @@ import { system } from '../server/swap.js';
 import { VERSION } from '../server/version.js';
 import { close, folder, github, key, pair, program, publish, published, secret, sha, tmp, untilOf, windows } from './fake-github.js';
 
-const NEXT = '90.0.0', AFTER = '90.0.1', ALONE = '90.0.2', BROKEN = '90.0.3';
+const NEXT = '90.0.0', AFTER = '90.0.1', ALONE = '90.0.2', BROKEN = '92.0.0', EARLY = '91.0.0', EARLIER = '91.0.1';
 let running;
 after(async () => {
   if (running?.exitCode === null) { const ended = new Promise((r) => running.on('exit', r)); running.kill('SIGTERM'); await ended; }
@@ -90,9 +90,33 @@ test('a server updates itself twice, and goes back when a version does not start
     assert.ok(fs.readdirSync(path.join(tmp, 'config'), { recursive: true }).some((f) => /white-rabbit-server-\w{8}\.(desktop|service)$/.test(f)));
     assert.equal((await ask('PUT', '/staff/autostart', { on: false })).on, false);
   }
+  // Pre-releases are only offered to those who want them, and never install themselves.
+  publish(EARLY, undefined, true);
+  r = await ask('POST', '/staff/update/check', {});
+  assert.deepEqual([r.latest, r.pre, r.preReleases, r.problem], [null, false, false, null]);
+  await ask('PATCH', '/staff/settings', { preReleases: true, autoUpdate: true });
+  r = await ask('POST', '/staff/update/check', {});
+  assert.deepEqual([r.latest?.server, r.latest?.pre], [EARLY, true], r.problem);
+  await new Promise((w) => setTimeout(w, 3000));
+  r = await ask('GET', '/staff/update/progress');
+  assert.deepEqual([r.version, r.installing], [ALONE, null], 'nothing happened by itself');
+  await ask('PATCH', '/staff/settings', { autoUpdate: false });
+  r = await update(EARLY);
+  assert.deepEqual([r.version, r.pre], [EARLY, true]);
+  assert.equal((await ask('GET', '/update')).pre, true, 'everyone can see it');
+  publish(EARLIER, undefined, true);
+  await ask('POST', '/staff/update/check', {});
+  await ask('POST', '/staff/update/install');
+  await until('the countdown', async () => (await ask('GET', '/staff/update/progress')).installing?.step === 'wait');
+  await ask('PATCH', '/staff/settings', { preReleases: false });
+  r = await ask('POST', '/staff/update/check', {});
+  assert.deepEqual([r.installing, r.latest, r.version, r.pre], [null, null, EARLY, true], 'it is called off, and the server stays what it is');
+  published.find((p) => p.version === EARLY).pre = false;
+  assert.equal((await ask('POST', '/staff/update/check', {})).pre, false, 'a pre-release can become a release');
+  published.splice(published.findIndex((p) => p.version === EARLIER), 1);
   publish(BROKEN, (at) => fs.appendFileSync(path.join(at, 'server', 'index.js'), '\nthrow new Error("broken on purpose");\n'));
   r = await update(BROKEN);
-  assert.deepEqual([r.version, r.last.ok], [ALONE, false]);
+  assert.deepEqual([r.version, r.last.ok], [EARLY, false]);
   assert.match(r.last.error, /old one was put back/);
   assert.ok(!fs.existsSync(path.join(home, 'update', 'before'))); // no copy of the database stays behind
   if (!windows) {

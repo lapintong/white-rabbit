@@ -218,13 +218,27 @@ try {
   assert.equal(await ben.evaluate(async () => !!(await import('/js/voice.js')).call.channelId), true, 'still in the call');
 
   say('the server update: button, permission and warnings');
-  const report = { version: '1.0.0', app: '1.0.0', agreed: true, how: 'self', latest: { server: '1.0.1', app: '1.0.1' }, checked: Date.now(), problem: null, last: null, docker: false, auto: false, admins: false, installing: null };
+  const report = { version: '1.0.0', app: '1.0.0', agreed: true, how: 'self', latest: { server: '1.0.1', app: '1.0.1' }, checked: Date.now(), problem: null, last: null, docker: false, auto: false, admins: false, pre: false, preReleases: false, installing: null };
   await ada.route('**/api/staff/update**', (r) => { const m = r.request().method(); if (r.request().url().endsWith('/install')) report.installing = m === 'POST' ? { version: '1.0.1', step: 'wait', part: 1, in: 299_000 } : null; r.fulfill({ json: report }); });
   await manage(ada, 'Updates');
   await ada.locator('.server-btn').waitFor();
   await shot(ada, 'server-update');
   await ada.getByLabel('Server managers can update the server').click();
   await ada.waitForFunction(async () => (await (await import('/js/store.js')).api('GET', '/staff/settings')).settings.adminUpdates === true);
+  // Releases at first. Pre-releases only after a warning.
+  const setting = () => ada.evaluate(async () => (await (await import('/js/store.js')).api('GET', '/staff/settings')).settings.preReleases);
+  await ada.getByRole('radio', { name: /^Pre-releases too/ }).click();
+  const sure = dialog(ada, 'Get pre-releases too?');
+  await sure.waitFor();
+  assert.equal(await setting(), false);
+  assert.ok(await ada.getByRole('radio', { name: /^Releases/ }).isChecked());
+  await shot(ada, 'pre-releases-ask');
+  Object.assign(report, { pre: true, preReleases: true });
+  await can(sure, 'Get pre-releases').click();
+  await ada.getByText('If you go back to releases, this server keeps 1.0.0 until a newer release is out.').waitFor();
+  assert.equal(await setting(), true);
+  assert.equal(await ada.locator('.server-update .pre-label').count(), 1);
+  await shot(ada, 'pre-releases');
   await ada.locator('.server-btn').click();
   const start = dialog(ada, 'Update the server to version 1.0.1?');
   await start.waitFor();

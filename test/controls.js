@@ -56,8 +56,8 @@ await run('controls', async ({ say, first, shot }) => {
   await ada.getByRole('button', { name: 'More', exact: true }).first().click();
   await ada.getByRole('menuitem', { name: 'Pinned messages' }).click();
   await ada.getByRole('button', { name: 'Close', exact: false }).first().click();
-  await ada.getByRole('button', { name: 'Search messages' }).click();
-  await ada.getByRole('searchbox', { name: 'Search messages' }).waitFor();
+  await ada.getByRole('button', { name: 'Search', exact: true }).click();
+  await ada.getByLabel('Search the manual, settings and messages').waitFor();
   await ada.getByRole('button', { name: 'Close search' }).click();
   await ada.getByRole('button', { name: 'Open channel list' }).click();
   await ada.getByRole('button', { name: 'Settings', exact: true }).click();

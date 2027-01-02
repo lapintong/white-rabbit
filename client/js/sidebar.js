@@ -8,8 +8,9 @@ import { DmFace, FindDm, HomeList, dmItems, freshDms } from './dms.js';
 import { mayMove, moveTo, memberMenu, openProfile } from './members.js';
 import { call, isHushed, join, leave, toggleDeaf, toggleMute } from './voice.js';
 import { P, isPlace, topOrder } from './perms.js';
+import { openManual } from './manual.js';
 import { StaffDialog, level, waitingCount } from './staff.js';
-import { Scene } from './art.js';
+import { Above } from './above.js';
 import { WatchBar } from './watch.js';
 
 export const Badge = ({ n }) => n > 0 && html`<span class="badge" aria-label=${tr`${n} mentions`}>${n > 99 ? '99+' : n}</span>`;
@@ -182,14 +183,14 @@ export function Sidebar() {
   const g = guild(), me = state.users.get(state.me.id), where = call.channelId && findChannel(call.channelId);
   const status = (s) => [tr(STATUS_LABEL[s]), () => attempt(api('PATCH', '/me', { status: s }))];
   return html`<div class="sidebar">
-    ${prefs.look.banner !== 'off' && html`<div class="banner"><${Scene} kind=${prefs.look.banner} /></div>`}
+    <${Above} />
     ${g ? html`<button type="button" class="guild-name" onClick=${(e) => openMenu(e, guildItems(g))}><span><small title=${tr`Community on the server ${state.config.name}`}>Community on ${state.config.name}</small>${g.name}</span><${Icon} name="down" size=${18} /></button>` : level() === 3 ? html`<button type="button" class="guild-name" onClick=${(e) => openMenu(e, [[tr('Change name and logo'), () => openModal(StaffDialog, { open: 'General' }), { icon: 'edit' }], [tr('Server administration'), () => openModal(StaffDialog), { icon: 'shield' }]])}><span><small>Server</small>${state.config.name}</span><${Icon} name="down" size=${18} /></button>` : html`<div class="guild-name"><span><small>Server</small>${state.config.name}</span></div>`}
     ${!g && html`<button type="button" class="find-dm" onClick=${() => openModal(FindDm)}>Find or start a conversation</button>`}
     ${g && g.perms & P.INVITE ? html`<button type="button" class="btn invite-btn" onClick=${() => openModal(InviteDialog, { g })}><${Icon} name="adduser" size=${18} /> Invite people</button>` : null}
     <div class="scroll">${g ? html`<${GuildList} g=${g} />` : html`<${HomeList} />`}</div>
     ${where && html`<div class="in-call"><button type="button" onClick=${() => go(where.guildId, where.id)}><b>In call</b><span>${channelName(where)}</span></button><${IconButton} icon="music" label="Open the soundboard" onClick=${openSoundboard} /><${IconButton} icon="hangup" label="Leave call" danger onClick=${leave} /></div>`}
     <${WatchBar} />
-    <div class="me"><button type="button" onClick=${(e) => openMenu(e, [status('online'), status('idle'), status('dnd'), status('invisible'), null, [tr('Change the look'), () => set({ styling: true, drawer: false }), { icon: 'palette' }], [tr('Soundboard'), openSoundboard, { icon: 'music' }], [tr('Settings'), () => openModal(UserSettings), { icon: 'gear' }]])}>
+    <div class="me"><button type="button" onClick=${(e) => openMenu(e, [status('online'), status('idle'), status('dnd'), status('invisible'), null, [tr('Change the look'), () => set({ styling: true, drawer: false }), { icon: 'palette' }], [tr('Soundboard'), openSoundboard, { icon: 'music' }], [tr('Settings'), () => openModal(UserSettings), { icon: 'gear' }], [tr('Manual'), () => openManual(), { icon: 'book' }]])}>
       <${Avatar} user=${{ ...me }} size=${34} status /><span><b>${state.me.displayName}</b><small>${state.me.customStatus || tr(STATUS_LABEL[state.me.chosenStatus])}</small></span></button>
       <${IconButton} icon=${call.mute ? 'micoff' : 'mic'} size=${18} danger=${call.mute} label=${call.mute ? tr('Unmute') : tr('Mute')} onClick=${toggleMute} />
       <${IconButton} icon=${call.deaf ? 'deaf' : 'ear'} size=${18} danger=${call.deaf} label=${call.deaf ? tr('Undeafen') : tr('Deafen')} onClick=${toggleDeaf} />

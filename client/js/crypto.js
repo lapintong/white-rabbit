@@ -496,17 +496,19 @@ async function readFile(id, from, size) {
   }
 }
 const files = new Map();
-/** Fetch and open an attachment. Resolves to an address that works in this tab only. */
+/** Fetch and open an attachment. */
+export async function openBlob(f, type, progress) {
+  if (!f.key.parts) return new Blob([openBytes(await readFile(f.id), f.key)], { type });
+  const { at, size, key } = f.key.parts, list = JSON.parse(new TextDecoder().decode(openBytes(await readFile(f.id, at, size), key))), out = [];
+      let from = 0;
+  // Browsers move finished parts to the disk, so this needs little memory.
+  for (const [n, k] of list) { out.push(new Blob([openBytes(await readFile(f.id, from, n), k)])); from += n; progress?.(from / at); }
+  return new Blob(out, { type });
+}
+/** Resolves to an address of the opened file that works in this tab only. */
 export function openFile(f, type, progress) {
   if (!files.has(f.id)) {
-    const job = (async () => {
-      if (!f.key.parts) return URL.createObjectURL(new Blob([openBytes(await readFile(f.id), f.key)], { type }));
-      const { at, size, key } = f.key.parts, list = JSON.parse(new TextDecoder().decode(openBytes(await readFile(f.id, at, size), key))), out = [];
-      let from = 0;
-      // Browsers move finished parts to the disk, so this needs little memory.
-      for (const [n, k] of list) { out.push(new Blob([openBytes(await readFile(f.id, from, n), k)])); from += n; progress?.(from / at); }
-      return URL.createObjectURL(new Blob(out, { type }));
-    })();
+    const job = openBlob(f, type, progress).then(URL.createObjectURL);
     job.catch(() => files.delete(f.id));
     files.set(f.id, job);
   }

@@ -20,6 +20,7 @@ import './routes/calendar.js';
 import './routes/keys.js';
 import './routes/staff.js';
 import './routes/sounds.js';
+import './routes/looks.js';
 import './routes/speed.js';
 import { ownerNotice } from './ranks.js';
 import { keepRouterOpen, seen } from './reach.js';

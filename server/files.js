@@ -67,6 +67,12 @@ export function claimImage(id, userId, maxBytes = 8 * 1048576) {
   run('UPDATE files SET used = 1 WHERE id = ?', id);
   return id;
 }
+/** Claim an upload as a picture above the channels. `at` says which part of a moving picture is seen: x and y in percent, and the zoom. */
+export function claimAbove(picture, userId) {
+  const at = picture?.at ?? null;
+  if (at !== null && !(Array.isArray(at) && at.length === 3 && at.every(Number.isFinite) && at[0] >= 0 && at[0] <= 100 && at[1] >= 0 && at[1] <= 100 && at[2] >= 1 && at[2] <= 8)) fail(400, 'Choose the part of the picture again.');
+  return { id: claimImage(picture?.file, userId, 5 * MB), at };
+}
 /** Claim an upload for the soundboard. */
 export function claimSound(id, userId) {
   const f = typeof id === 'string' && get('SELECT * FROM files WHERE id = ? AND owner_id = ? AND used = 0 AND message_id IS NULL', id, userId);
